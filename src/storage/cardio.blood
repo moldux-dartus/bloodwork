@@ -1,0 +1,100 @@
+namespace gym_tracker.storage
+
+@derive(Eq, Show, std.Json)
+pub struct CreateCardioProtocolRequest {
+    pub name: str,
+    pub kind: str = "hiit",
+    pub description: str = "",
+    pub phases_json: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SaveCardioLogRequest {
+    pub mutation_id: str = "",
+    pub run_id: i64 = 0,
+    pub rel_day: i64 = 0,
+    pub cycle_number: i64 = 0,
+    pub protocol_id: i64 = 0,
+    pub protocol_name: str,
+    pub kind: str = "liss",
+    pub modality: str = "",
+    pub duration_sec: i64,
+    pub phases_json: str = "[]",
+    pub notes: str = "",
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct SaveCardioLogResult {
+    pub id: i64,
+    pub duplicate: bool,
+}
+// --- Cardio protocols & logs ---
+
+pub fn seed_cardio_protocols() needs { sql.Db } fails { sql.Error } {
+    let liss_phases = r#"[{"kind":"steady","label":"Steady State","duration_sec":1800,"hint":"20-40m · 130-140 HR · RPE 3-4"}]"#
+    let hiit_phases = r#"[{"kind":"warmup","label":"Warm-Up","duration_sec":300,"hint":"5m easy"},{"kind":"intervals","label":"Intervals","rounds":8,"work_sec":30,"rest_sec":60,"hint":"Hard effort / easy recovery"},{"kind":"cooldown","label":"Cooldown","duration_sec":300,"hint":"5m easy"}]"#
+    let hybrid_phases = r#"[{"kind":"warmup","label":"Warm-Up","duration_sec":300,"hint":"5m easy spin or jog"},{"kind":"intervals","label":"Short Sprints","rounds":6,"work_sec":20,"rest_sec":40,"hint":"Hard sprint / easy recovery"},{"kind":"rest","label":"Recovery","duration_sec":180,"hint":"3m easy or passive rest"},{"kind":"steady","label":"Steady State","duration_sec":900,"hint":"15m moderate Zone 2"},{"kind":"intervals","label":"Finisher Intervals","rounds":4,"work_sec":30,"rest_sec":30,"hint":"Brisk effort / easy recovery"},{"kind":"cooldown","label":"Cooldown","duration_sec":180,"hint":"3m easy"}]"#
+
+    let _ = sql"INSERT OR IGNORE INTO cardio_protocols(slug, name, kind, description, phases_json, is_builtin) VALUES('liss', 'LISS (Steady State)', 'liss', 'Low-intensity steady state cardio (130-140 HR, RPE 3-4).', $liss_phases, 1)".exec()?
+    let _ = sql"INSERT OR IGNORE INTO cardio_protocols(slug, name, kind, description, phases_json, is_builtin) VALUES('hiit-simple', 'Simple HIIT', 'hiit', 'Classic warm-up, work/recovery intervals, and cooldown.', $hiit_phases, 1)".exec()?
+    let _ = sql"INSERT OR IGNORE INTO cardio_protocols(slug, name, kind, description, phases_json, is_builtin) VALUES('sprint-steady-hybrid', 'Sprint & Steady Hybrid', 'hiit', 'Original hybrid conditioning: warm-up, 20s/40s sprints, recovery, steady-state block, and 30s/30s finisher.', $hybrid_phases, 1)".exec()?
+}
+
+pub fn list_cardio_protocols() -> Vec<CardioProtocolRow> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, slug, name, kind, description, phases_json, is_builtin FROM cardio_protocols ORDER BY is_builtin DESC, id ASC".query_as<CardioProtocolRow>()?
+}
+
+pub fn create_cardio_protocol(
+    req: CreateCardioProtocolRequest,
+) -> CardioProtocolRow needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let clean_name = req.name.trim()
+    if clean_name.len() == 0 {
+        fail sql.Error.Usage
+    }
+    let base_slug = slugify_name(clean_name)
+    let ts = now_epoch_sec()
+    let slug = "$base_slug-$ts"
+    let kind = if req.kind == "liss" { "liss" } else { "hiit" }
+    let desc = req.description.trim().clone()
+    let phases = if req.phases_json.trim().len() > 0 { req.phases_json.clone() } else { "[]" }
+    sql"INSERT INTO cardio_protocols(slug, name, kind, description, phases_json, is_builtin) VALUES($slug, $clean_name, $kind, $desc, $phases, 0) RETURNING id, slug, name, kind, description, phases_json, is_builtin".returning_one<CardioProtocolRow>()?
+}
+
+pub fn delete_cardio_protocol(protocol_id: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    let affected = sql"DELETE FROM cardio_protocols WHERE id = $protocol_id AND is_builtin = 0".exec()?
+    affected > 0
+}
+
+pub fn save_cardio_log(req: SaveCardioLogRequest) -> SaveCardioLogResult needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let ts = now_epoch_sec()
+    let kind = if req.kind == "liss" { "liss" } else { "hiit" }
+    let proto_name = if req.protocol_name.trim().len() > 0 { req.protocol_name.trim().clone() } else { "Cardio" }
+    let modality = req.modality.trim().clone()
+    let notes = req.notes.trim().clone()
+    let phases = if req.phases_json.trim().len() > 0 { req.phases_json.clone() } else { "[]" }
+    let dur: i64 = if req.duration_sec > 0 { req.duration_sec } else { 0 }
+
+    sql.tx_write<SaveCardioLogResult>({ mut tx: sql.Tx =>
+        provide { sql.InTx(tx.id()) } {
+            if req.mutation_id.len() > 0 {
+                let seen = sql"SELECT mutation_id FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
+                if seen.is_some() {
+                    return SaveCardioLogResult { id: 0, duplicate: true }
+                }
+                let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES(${req.mutation_id}, 'save_cardio', $ts)".exec()?
+            }
+            let row = sql"INSERT INTO cardio_logs(run_id, rel_day, cycle_number, protocol_id, protocol_name, kind, modality, duration_sec, phases_json, completed_at, notes) VALUES(${req.run_id}, ${req.rel_day}, ${req.cycle_number}, ${req.protocol_id}, $proto_name, $kind, $modality, $dur, $phases, $ts, $notes) RETURNING id".returning_one<IdRow>()?
+            SaveCardioLogResult { id: row.id, duplicate: false }
+        }
+    })?
+}
+
+pub fn list_cardio_logs(limit_n: i64) -> Vec<CardioLogRow> needs { sql.Db } fails { sql.Error } {
+    let lim: i64 = if limit_n > 0 && limit_n <= 200 { limit_n } else { 50 }
+    sql"SELECT id, run_id, rel_day, cycle_number, protocol_id, protocol_name, kind, modality, duration_sec, phases_json, completed_at, notes FROM cardio_logs ORDER BY completed_at DESC, id DESC LIMIT $lim".query_as<CardioLogRow>()?
+}
+
+pub fn delete_cardio_log(log_id: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    let affected = sql"DELETE FROM cardio_logs WHERE id = $log_id".exec()?
+    affected > 0
+}

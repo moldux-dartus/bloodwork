@@ -1,0 +1,1323 @@
+/// Bloodwork Epic. An 8-act (37.5s, 80 beats @ 128 BPM) hybrid 3D OpenPBR + crimson-halation
+/// vector showcase film inspired by the flagship `anomalyco/blood` visual language.
+/// Stage coordinates: 960 x 540 points (auto-scaled 2x to 1920 x 1080).
+namespace bloodshot.bloodwork_epic
+
+priv const BPM: f64 = 128.0
+priv const BEATS: u64 = 80
+priv const DURATION_MS: u64 = 37500
+priv const PLATE_R: f32 = 1.35
+priv const PI: f32 = 3.14159265
+priv const TAU: f32 = 6.28318530
+
+priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+priv fn p(radius: f32, height: f32) -> bloodshot.Profile3D { bloodshot.profile3d(radius, height) }
+priv fn pt(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, y) }
+priv fn clock() -> bloodshot.BeatGrid { bloodshot.BeatGrid.new(BPM) }
+
+// Fast deterministic trig helpers (avoid platform libm FFI assumptions)
+priv fn sinf(x_raw: f32) -> f32 {
+    let turns = (x_raw / TAU).to_i64().to_f32()
+    let x = x_raw - turns * TAU
+    if x > PI { x = x - TAU }
+    if x < -PI { x = x + TAU }
+    let s = if x > PI * 0.5 { PI - x } else if x < -PI * 0.5 { -PI - x } else { x }
+    let s2 = s * s
+    s * (1.0 - s2 * (0.16666667 - s2 * (0.00833333 - s2 * 0.00019841)))
+}
+
+priv fn cosf(x_raw: f32) -> f32 { sinf(x_raw + PI * 0.5) }
+
+priv fn ease_out_cubic(u_raw: f32) -> f32 {
+    let u = ui.clamp01(u_raw)
+    let inv = 1.0 - u
+    1.0 - inv * inv * inv
+}
+
+priv fn ease_in_out_cubic(u_raw: f32) -> f32 {
+    let u = ui.clamp01(u_raw)
+    if u < 0.5 { 4.0 * u * u * u } else { let k = -2.0 * u + 2.0; 1.0 - k * k * k * 0.5 }
+}
+
+priv fn act_env(t_ns: u64, start_beat: u64, end_beat: u64) -> f32 {
+    let g = clock()
+    let fade_in = bloodshot.ramp(t_ns, g.beat_ns(start_beat), bloodshot.ms(220))
+    let fade_out = 1.0 - bloodshot.ramp(t_ns, g.beat_ns(end_beat) - bloodshot.ms(200), bloodshot.ms(200))
+    ui.clamp01(fade_in * fade_out)
+}
+
+priv fn beat_pulse(t_ns: u64) -> f32 {
+    let g = clock()
+    let beat_f = (t_ns.to_f64() / 1_000_000_000.0) * (BPM / 60.0)
+    let idx = beat_f.to_i64().to_u64()
+    if idx >= BEATS { return 0.0 }
+    let f = bloodshot.flash(t_ns, g.beat_ns(idx), bloodshot.ms(260))
+    if idx > 0 {
+        let prev = bloodshot.flash(t_ns, g.beat_ns(idx - 1), bloodshot.ms(260))
+        if prev > f { prev } else { f }
+    } else {
+        f
+    }
+}
+
+// ── Strict crimson-on-obsidian palette ──────────────────────────────────────────
+priv fn c_void(a: f32) -> ui.Color { ui.Color.srgb(4u8, 2u8, 3u8, a) }
+priv fn c_card(a: f32) -> ui.Color { ui.Color.srgb(19u8, 6u8, 8u8, 0.88 * a) }
+priv fn c_card_hi(a: f32) -> ui.Color { ui.Color.srgb(38u8, 10u8, 14u8, 0.94 * a) }
+priv fn c_wire(a: f32) -> ui.Color { ui.Color.srgb(108u8, 22u8, 28u8, a) }
+priv fn c_wire_dim(a: f32) -> ui.Color { ui.Color.srgb(68u8, 14u8, 18u8, a) }
+priv fn c_crimson(a: f32) -> ui.Color { ui.Color.srgb(242u8, 38u8, 46u8, a) }
+priv fn c_hot(a: f32) -> ui.Color { ui.Color.srgb(255u8, 92u8, 96u8, a) }
+priv fn c_white(a: f32) -> ui.Color { ui.Color.srgb(255u8, 240u8, 240u8, a) }
+priv fn c_rose(a: f32) -> ui.Color { ui.Color.srgb(184u8, 142u8, 148u8, a) }
+priv fn c_dim_text(a: f32) -> ui.Color { ui.Color.srgb(138u8, 100u8, 106u8, a) }
+
+priv fn halo_crimson(flare: f32) -> bloodshot.HalationPass {
+    bloodshot.HalationPass {
+        tint: ui.Color { r: 0.98, g: 0.028, b: 0.012, a: 1.0 }
+        tight_radius_px: 8.0
+        tight_intensity: 0.34
+        wide_radius_px: 86.0
+        wide_intensity: 0.24
+        threshold: 0.14
+        knee: 0.12
+        flare
+    }
+}
+
+priv fn draw_stroke_rect(mut sk: bloodshot.Sketch, r: ui.Rect, st: ui.canvas.StrokeStyle) {
+    let x0 = r.x; let y0 = r.y; let x1 = r.x + r.w; let y1 = r.y + r.h
+    sk.line(pt(x0, y0), pt(x1, y0), st)
+    sk.line(pt(x1, y0), pt(x1, y1), st)
+    sk.line(pt(x1, y1), pt(x0, y1), st)
+    sk.line(pt(x0, y1), pt(x0, y0), st)
+}
+
+priv fn draw_corner_ticks(mut sk: bloodshot.Sketch, x: f32, y: f32, w: f32, h: f32, len: f32, col: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 1.2, ink: col, caps: ui.CAP_ROUND }
+    sk.line(pt(x, y + len), pt(x, y), st); sk.line(pt(x, y), pt(x + len, y), st)
+    sk.line(pt(x + w - len, y), pt(x + w, y), st); sk.line(pt(x + w, y), pt(x + w, y + len), st)
+    sk.line(pt(x, y + h - len), pt(x, y + h), st); sk.line(pt(x, y + h), pt(x + len, y + h), st)
+    sk.line(pt(x + w - len, y + h), pt(x + w, y + h), st); sk.line(pt(x + w, y + h), pt(x + w, y + h - len), st)
+}
+
+priv fn draw_check(mut sk: bloodshot.Sketch, cx: f32, cy: f32, s: f32, prog: f32, col: ui.Color) {
+    let u = ui.clamp01(prog)
+    if u <= 0.01 { return }
+    let st = ui.canvas.StrokeStyle { width: 2.0, ink: col, caps: ui.CAP_ROUND }
+    let a = pt(cx - s * 0.45, cy + s * 0.05)
+    let b = pt(cx - s * 0.12, cy + s * 0.38)
+    let c = pt(cx + s * 0.48, cy - s * 0.32)
+    if u < 0.45 {
+        let k = u / 0.45
+        sk.line(a, pt(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k), st)
+    } else {
+        let k = (u - 0.45) / 0.55
+        sk.line(a, b, st)
+        sk.line(b, pt(b.x + (c.x - b.x) * k, b.y + (c.y - b.y) * k), st)
+    }
+}
+
+priv fn draw_stage_chrome(
+    mut v: ui.View<bloodshot.PreviewMsg>,
+    mut stage: bloodshot.Stage,
+    mut sk: bloodshot.Sketch,
+    act_num: str,
+    label: str,
+    pulse: f32,
+    alpha: f32,
+) {
+    // Architectural corner registration ticks + subtle top/bottom hairline rules
+    draw_corner_ticks(mut sk, 22.0, 20.0, 916.0, 500.0, 12.0, c_wire_dim(0.85 * alpha))
+    let rule_st = ui.canvas.StrokeStyle { width: 0.75, ink: c_wire_dim(0.45 * alpha) }
+    sk.line(pt(22.0, 44.0), pt(938.0, 44.0), rule_st)
+    sk.line(pt(22.0, 498.0), pt(938.0, 498.0), rule_st)
+
+    let _ = bloodshot.draw_panel(mut v, "ch_dot", ui.Rect.new(36.0, 29.0, 5.0, 5.0), bloodshot.PanelSpec {
+        radius: 2.5, fill: c_crimson(alpha * (0.75 + 0.25 * pulse)),
+    })
+    bloodshot.draw_text(mut v, mut stage, "ch_lbl", label, bloodshot.TextSpec {
+        x: 47.0, y: 26.0, size_pt: 9.0, face: ui.FACE_MONO, ink: c_hot(0.92 * alpha), loose: 1.4,
+    })
+    bloodshot.draw_text(mut v, mut stage, "ch_act", act_num, bloodshot.TextSpec {
+        x: 882.0, y: 26.0, size_pt: 9.0, face: ui.FACE_TABULAR_MONO, ink: c_dim_text(0.88 * alpha), loose: 1.0,
+    })
+
+    // Subtle 4-bar techno beat visualizer bottom-right
+    for i in 0..4 {
+        let gain = if i == 1 || i == 2 { 13.0 } else { 8.5 }
+        let bh = 3.5 + pulse * gain
+        let bx = 894.0 + i.to_f32() * 6.5
+        let _ = bloodshot.draw_panel(mut v, "ch_eq$i", ui.Rect.new(bx, 514.0 - bh, 3.8, bh), bloodshot.PanelSpec {
+            radius: 1.5, fill: c_crimson(alpha * 0.85),
+        })
+    }
+    bloodshot.draw_text(mut v, mut stage, "ch_bpm", "128 BPM", bloodshot.TextSpec {
+        x: 836.0, y: 505.0, size_pt: 8.5, face: ui.FACE_TABULAR_MONO, ink: c_dim_text(0.75 * alpha), loose: 0.9,
+    })
+}
+
+priv fn draw_2d_bg(mut v: ui.View<bloodshot.PreviewMsg>, mut sk: bloodshot.Sketch, alpha: f32) {
+    let _ = bloodshot.draw_panel(mut v, "bg_void", ui.Rect.new(0.0, 0.0, 960.0, 540.0), bloodshot.PanelSpec {
+        fill: c_void(1.0),
+    })
+    // Subtle dark crimson architectural micro-grid (very low alpha so ink pops)
+    let gx_st = ui.canvas.StrokeStyle { width: 0.6, ink: c_wire_dim(0.16 * alpha) }
+    for i in 1..8 {
+        let x = i.to_f32() * 120.0
+        sk.line(pt(x, 44.0), pt(x, 498.0), gx_st)
+    }
+    for j in 1..5 {
+        let y = 44.0 + j.to_f32() * 90.0
+        sk.line(pt(22.0, y), pt(938.0, y), gx_st)
+    }
+}
+
+// ── 3D OpenPBR Olympic Barbell Geometry (used in Act 1 & Act 8) ─────────────────
+priv fn competition_plate() -> bloodshot.Mesh3D {
+    bloodshot.Mesh3D.lathe([
+        p(0.156, -0.112), p(0.36, -0.112), p(0.41, -0.058), p(1.00, -0.058)
+        p(1.06, -0.112), p(1.29, -0.112), p(PLATE_R, -0.072), p(PLATE_R, 0.072)
+        p(1.29, 0.112), p(1.06, 0.112), p(1.00, 0.058), p(0.41, 0.058)
+        p(0.36, 0.112), p(0.156, 0.112), p(0.156, -0.112)
+    ], 160)
+}
+
+priv fn olympic_barbell() -> bloodshot.Mesh3D {
+    bloodshot.Mesh3D.lathe([
+        p(0.0, 0.72), p(0.132, 0.72), p(0.150, 0.695), p(0.150, -0.92)
+        p(0.235, -0.92), p(0.242, -0.935), p(0.242, -1.035), p(0.235, -1.05)
+        p(0.088, -1.05), p(0.088, -4.40)
+        p(0.235, -4.40), p(0.242, -4.415), p(0.242, -4.515), p(0.235, -4.53)
+        p(0.150, -4.53), p(0.150, -5.65), p(0.132, -5.675), p(0.0, -5.675)
+    ], 128)
+}
+
+priv fn x_axis_at(x: f32) -> bloodshot.Transform3D {
+    bloodshot.Transform3D.align_y(v(x, PLATE_R, 0.0), v(1.0, 0.0, 0.0))
+}
+
+// Note: DisplayLine owns a Vec, so StageRig must NOT derive Copy.
+pub struct StageRig {
+    priv plate: bloodshot.MeshId
+    priv barbell: bloodshot.MeshId
+    priv hub_ring: bloodshot.MeshId
+    priv collar: bloodshot.MeshId
+    priv sweep: bloodshot.MeshId
+    priv card: bloodshot.MeshId
+    priv spp: u32
+    priv dl_brand: bloodshot.DisplayLine
+    priv dl_brand_sm: bloodshot.DisplayLine
+    priv dl_size: bloodshot.DisplayLine
+    priv dl_pass: bloodshot.DisplayLine
+    priv sub8_x: f32
+    priv meta8_x: f32
+}
+
+priv fn camera_intro(t: f32) -> bloodshot.Camera3D {
+    let u = ease_in_out_cubic(t / 3.75)
+    let eye = v(2.85 - 0.45 * u, 1.00 + 0.55 * u, 3.20 + 1.15 * u)
+    let aim = v(-0.35 - 0.18 * u, 1.34 + 0.04 * u, 0.0)
+    let focus_pt = v(0.0, 1.35, 0.90)
+    let fwd = aim.sub(eye).unit()
+    let distance = focus_pt.sub(eye).dot(fwd)
+    bloodshot.Camera3D.photograph(eye, aim, distance, 0.24, 0.44, 4.0)
+}
+
+priv fn camera_finale(t: f32) -> bloodshot.Camera3D {
+    let u = ease_out_cubic((t - 32.8125) / 4.6875)
+    let eye = v(2.35 - 0.70 * u, 1.50 + 1.05 * u, 4.40 + 1.80 * u)
+    let aim = v(-0.55 - 0.18 * u, 1.35 + 0.05 * u, 0.0)
+    let focus_pt = v(-0.20, 1.35, 0.75)
+    let fwd = aim.sub(eye).unit()
+    let distance = focus_pt.sub(eye).dot(fwd)
+    bloodshot.Camera3D.photograph(eye, aim, distance, 0.24, 0.44, 4.0)
+}
+
+priv fn expose_3d(rig: StageRig, t_ns: u64, mut s: bloodshot.Scene3D, open: bloodshot.Camera3D, close: bloodshot.Camera3D) {
+    let pulse = beat_pulse(t_ns)
+    s.begin_shutter(open, close, bloodshot.Trace3D {
+        spp: rig.spp, bounces: 5u32, sample_key: .Some(4242u64)
+        denoise_passes: 3u32, coverage_filter: 0.62
+        environment: v(0.010, 0.008, 0.012), exposure: 1.24
+    })
+
+    let crimson = bloodshot.Material3D {
+        albedo: v(0.48, 0.018, 0.026), metallic: 0.28, roughness: 0.23
+        base_ior: 1.50, clearcoat: 0.94, coat_roughness: 0.08, coat_ior: 1.54
+    }
+    let black_iron = bloodshot.Material3D {
+        albedo: v(0.032, 0.034, 0.042), metallic: 0.88, roughness: 0.42
+    }
+    let gunmetal = bloodshot.Material3D {
+        albedo: v(0.15, 0.16, 0.19), metallic: 0.95, roughness: 0.26
+    }
+    let chrome = bloodshot.Material3D {
+        albedo: v(0.84, 0.86, 0.90), metallic: 1.0, roughness: 0.15
+    }
+    let brass = bloodshot.Material3D {
+        albedo: v(0.84, 0.56, 0.19), metallic: 1.0, roughness: 0.20
+    }
+    let floor_mat = bloodshot.Material3D {
+        albedo: v(0.012, 0.010, 0.014), roughness: 0.30
+        clearcoat: 0.28, coat_roughness: 0.22, coat_ior: 1.48
+    }
+
+    s.instance(rig.plate, x_axis_at(0.0), crimson)
+    s.instance(rig.hub_ring, x_axis_at(0.0), chrome)
+    s.instance(rig.collar, x_axis_at(0.24), brass)
+    s.instance(rig.plate, x_axis_at(-0.25), black_iron)
+    s.instance(rig.plate, x_axis_at(-0.50), gunmetal)
+    s.instance(rig.plate, x_axis_at(-0.75), crimson)
+    s.instance(rig.barbell, x_axis_at(0.0), chrome)
+    s.instance(rig.plate, x_axis_at(-4.68), black_iron)
+    s.instance(rig.plate, x_axis_at(-4.93), crimson)
+    s.instance(rig.sweep, bloodshot.Transform3D {}, floor_mat)
+
+    let up = v(0.0, 1.0, 0.0)
+    let target = v(-0.2, 1.35, 0.0)
+    s.area_light(rig.card, v(-2.3, 5.1, 3.8), target, up, 3.6, 2.8, v(165.0, 168.0, 185.0))
+    let rim_gain = 1.0 + pulse * 2.2
+    s.area_light(rig.card, v(3.8, 2.5, -2.5), target, up, 2.4, 3.4, v(128.0 * rim_gain, 8.0 * rim_gain, 12.0 * rim_gain))
+    s.area_light(rig.card, v(-4.8, 2.7, -2.2), target, up, 2.2, 3.0, v(46.0, 10.0, 16.0))
+}
+
+priv fn flush_sketch(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, sk: bloodshot.Sketch) {
+    stage.record_dropped(sk.dropped.to_u64())
+    let cg = bloodshot.place(mut v, "sk_p", 0.0, 0.0, 960.0, 540.0)
+    v.canvas("sk", ui.Size { w: 960.0, h: 540.0 }, { mut c, _ => let _ = bloodshot.paint_sketch(sk, mut c) })
+    v.end(move cg)
+}
+
+// ── Act 1: 3D Macro Intro (Beats 0..8) ──────────────────────────────────────────
+priv fn draw_act1(r: StageRig, t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let t = bloodshot.secs(t_ns)
+    let g = clock()
+    let pulse = beat_pulse(t_ns)
+    expose_3d(r, t_ns, mut stage.scene3d, camera_intro(t), camera_intro(t + stage.shutter_s))
+    stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
+        log_contrast: 1.08, bloom_threshold: 1.12, bloom_intensity: 0.085
+        halation_intensity: 0.14, bloom_radius_px: 22.0, vignette: 0.26
+    })
+
+    let fade_out = 1.0 - bloodshot.ramp(t_ns, g.beat_ns(8) - bloodshot.ms(180), bloodshot.ms(180))
+    let tag_a = bloodshot.ramp(t_ns, g.beat_ns(2), bloodshot.ms(280)) * fade_out
+    if tag_a > 0.01 {
+        let _ = bloodshot.draw_panel(mut v, "a1_dot", ui.Rect.new(44.0, 32.0, 6.0, 6.0), bloodshot.PanelSpec {
+            radius: 3.0, fill: c_crimson(tag_a),
+        })
+        bloodshot.draw_text(mut v, mut stage, "a1_tag", "BUILT IN BLOOD v0.0.25", bloodshot.TextSpec {
+            x: 56.0, y: 29.0, size_pt: 9.5, face: ui.FACE_MONO, ink: c_hot(0.92 * tag_a), loose: 1.6,
+        })
+    }
+
+    let u = ease_out_cubic(bloodshot.ramp(t_ns, g.beat_ns(3), bloodshot.ms(540)))
+    let title_a = u * fade_out
+    if title_a > 0.01 {
+        let lift = (1.0 - u) * 20.0
+        let spot = bloodshot.DisplaySpot {
+            x: 44.0, y: 416.0 + lift, align: 0.0, scale: 1.0
+            ink: c_crimson(1.0), top_ink: .Some(c_hot(1.0)), alpha: title_a,
+        }
+        let refl = bloodshot.MirrorReflect {
+            gap_pt: 3.0, opacity: 0.30 * title_a, squash_y: 0.72, depth_cap: 0.85
+            blur_px: 2.2, ripple_x_px: 14.0, ripple_y_px: 2.0, ripple_time_s: t
+        }
+        refl.draw(mut stage, v, r.dl_brand, spot)
+        bloodshot.draw_halated(mut stage, v, halo_crimson(pulse * 0.42), title_a) { mut s =>
+            r.dl_brand.draw(mut s, spot)
+        }
+        let bar_w = 420.0 * bloodshot.ramp(t_ns, g.beat_ns(4), bloodshot.ms(380))
+        if bar_w > 1.0 {
+            let _ = bloodshot.draw_panel(mut v, "a1_rule", ui.Rect.new(46.0, 418.0 + lift, bar_w, 1.5), bloodshot.PanelSpec {
+                radius: 0.75, fill: c_crimson(title_a),
+            })
+        }
+        let sub_a = bloodshot.ramp(t_ns, g.beat_ns(5), bloodshot.ms(350)) * fade_out
+        if sub_a > 0.01 {
+            bloodshot.draw_text(mut v, mut stage, "a1_sub", "STRUCTURED TRAINING  ·  SINGLE NATIVE BINARY", bloodshot.TextSpec {
+                x: 46.0, y: 474.0, size_pt: 11.5, face: ui.FACE_MEDIUM, ink: c_white(0.92 * sub_a), loose: 1.5,
+            })
+        }
+    }
+}
+
+// ── Act 2: The 6.8 MB Brag (Beats 8..18) ────────────────────────────────────────
+priv fn draw_act2(r: StageRig, t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let t = bloodshot.secs(t_ns)
+    let g = clock()
+    let pulse = beat_pulse(t_ns)
+    let a = act_env(t_ns, 8, 18)
+    let sk = bloodshot.Sketch.new()
+    draw_2d_bg(mut v, mut sk, a)
+    draw_stage_chrome(mut v, mut stage, mut sk, "02 / 08", "FOOTPRINT  ·  NATIVE BINARY", pulse, a)
+
+    // Right side: 150 MB typical Docker/Node/Electron stack square vs tiny glowing 6.8 MB corner block
+    let sq_r = ui.Rect.new(520.0, 88.0, 360.0, 360.0)
+    let box_u = ease_out_cubic(bloodshot.ramp(t_ns, g.beat_ns(8), bloodshot.ms(460)))
+    let _ = bloodshot.draw_panel(mut v, "a2_outer", sq_r, bloodshot.PanelSpec {
+        radius: 6.0, fill: c_card(0.45 * a), border: c_wire(0.95 * a), border_w: 1.4,
+    })
+    draw_corner_ticks(mut sk, sq_r.x, sq_r.y, sq_r.w, sq_r.h, 16.0, c_crimson(0.85 * a))
+    // Diagonal faint hatch lines inside outer box to suggest bloat
+    let hatch = ui.canvas.StrokeStyle { width: 0.7, ink: c_wire_dim(0.28 * a) }
+    for i in 1..12 {
+        let off = i.to_f32() * 32.0
+        if off < 360.0 {
+            sk.line(pt(sq_r.x + off, sq_r.y), pt(sq_r.x, sq_r.y + off), hatch)
+        }
+        sk.line(pt(sq_r.x + 360.0, sq_r.y + off), pt(sq_r.x + off, sq_r.y + 360.0), hatch)
+    }
+    let comet_p = bloodshot.ramp(t_ns, g.beat_ns(9), bloodshot.ms(1400))
+    bloodshot.draw_rrect_perimeter_comets(mut sk, sq_r, bloodshot.PerimeterCometsSpec {
+        radius: 6.0, progress: comet_p, core_color: c_white(a), glow_color: c_crimson(a), alpha: a,
+    })
+
+    // Area-proportional 6.8 / 150 square: sqrt(6.8 / 150) * 360 ≈ 76.6 pt
+    let small_sz = 76.6 * ease_out_cubic(bloodshot.ramp(t_ns, g.beat_ns(11), bloodshot.ms(420)))
+    let sx = sq_r.x + 12.0
+    let sy = sq_r.y + sq_r.h - 12.0 - small_sz
+    if small_sz > 2.0 {
+        let _ = bloodshot.draw_panel(mut v, "a2_tiny", ui.Rect.new(sx, sy, small_sz, small_sz), bloodshot.PanelSpec {
+            radius: 3.0, fill: c_crimson((0.88 + 0.12 * pulse) * a), border: c_white(0.95 * a), border_w: 1.8,
+        })
+        sk.ripple(bloodshot.RippleSpec {
+            center_x: sx + small_sz * 0.5, center_y: sy + small_sz * 0.5
+            start_radius: 36.0, end_radius: 92.0, width: 1.8, color: c_crimson(0.85 * a)
+            progress: bloodshot.ramp(t_ns, g.beat_ns(12), bloodshot.ms(750)),
+        })
+    }
+
+    // Callout arrow inside box pointing at 6.8 MB block
+    let call_a = bloodshot.ramp(t_ns, g.beat_ns(12), bloodshot.ms(320)) * a
+    if call_a > 0.01 {
+        let ar_st = ui.canvas.StrokeStyle { width: 1.4, ink: c_hot(call_a), caps: ui.CAP_ROUND }
+        sk.line(pt(sx + small_sz + 8.0, sy + small_sz * 0.5), pt(sx + small_sz + 62.0, sy + small_sz * 0.5 - 24.0), ar_st)
+        sk.line(pt(sx + small_sz + 62.0, sy + small_sz * 0.5 - 24.0), pt(sx + small_sz + 148.0, sy + small_sz * 0.5 - 24.0), ar_st)
+    }
+
+    flush_sketch(mut v, mut stage, sk)
+
+    // Labels inside 150 MB comparison square
+    bloodshot.draw_text(mut v, mut stage, "a2_150", "150 MB TYPICAL STACK", bloodshot.TextSpec {
+        x: 696.0, y: 106.0, size_pt: 10.5, face: ui.FACE_TABULAR_MONO, ink: c_rose(0.85 * a * box_u), loose: 1.0,
+    })
+    bloodshot.draw_text(mut v, mut stage, "a2_150s", "NODE · DOCKER · ELECTRON · BUNDLER", bloodshot.TextSpec {
+        x: 642.0, y: 124.0, size_pt: 8.5, face: ui.FACE_MONO, ink: c_dim_text(0.75 * a * box_u), loose: 0.7,
+    })
+    if call_a > 0.01 {
+        bloodshot.draw_text(mut v, mut stage, "a2_tiny_lbl", "6.8 MB", bloodshot.TextSpec {
+            x: sx + 14.0, y: sy + small_sz * 0.5 - 7.0, size_pt: 12.0, face: ui.FACE_TABULAR_MONO, ink: c_white(call_a), loose: 0.5,
+        })
+        bloodshot.draw_text(mut v, mut stage, "a2_call", "ENTIRE APP + SQLITE", bloodshot.TextSpec {
+            x: sx + small_sz + 64.0, y: sy + small_sz * 0.5 - 42.0, size_pt: 9.5, face: ui.FACE_MONO, ink: c_white(call_a), loose: 0.9,
+        })
+        bloodshot.draw_text(mut v, mut stage, "a2_calls", "22x SMALLER FOOTPRINT", bloodshot.TextSpec {
+            x: sx + small_sz + 64.0, y: sy + small_sz * 0.5 - 16.0, size_pt: 9.0, face: ui.FACE_MONO, ink: c_hot(0.9 * call_a), loose: 0.8,
+        })
+    }
+
+    // Left column: giant BLOODWORK / 6.8 MB halated serif + rippled mirror
+    bloodshot.draw_text(mut v, mut stage, "a2_eye", "ZERO RUNTIME  ·  ZERO JS BUILD STEP", bloodshot.TextSpec {
+        x: 62.0, y: 88.0, size_pt: 10.0, face: ui.FACE_MONO, ink: c_hot(0.94 * a), loose: 1.5,
+    })
+    let br_spot = bloodshot.DisplaySpot {
+        x: 60.0, y: 170.0, align: 0.0, scale: 1.0
+        ink: c_white(1.0), top_ink: .Some(c_hot(1.0)), alpha: a,
+    }
+    bloodshot.draw_halated(mut stage, v, halo_crimson(pulse * 0.25), a) { mut s =>
+        r.dl_brand_sm.draw(mut s, br_spot)
+    }
+
+    let sz_u = ease_out_cubic(bloodshot.ramp(t_ns, g.beat_ns(9), bloodshot.ms(460)))
+    let sz_spot = bloodshot.DisplaySpot {
+        x: 58.0, y: 266.0 + (1.0 - sz_u) * 16.0, align: 0.0, scale: 1.0
+        ink: c_crimson(1.0), top_ink: .Some(c_hot(1.0)), alpha: a * sz_u,
+    }
+    let refl = bloodshot.MirrorReflect {
+        gap_pt: 3.0, opacity: 0.34 * a * sz_u, squash_y: 0.72, depth_cap: 0.82
+        blur_px: 2.0, ripple_x_px: 12.0, ripple_y_px: 2.0, ripple_time_s: t
+    }
+    refl.draw(mut stage, v, r.dl_size, sz_spot)
+    bloodshot.draw_halated(mut stage, v, halo_crimson(pulse * 0.45), a * sz_u) { mut s =>
+        r.dl_size.draw(mut s, sz_spot)
+    }
+
+    // Spec stack below 6.8 MB
+    let sp_a = bloodshot.ramp(t_ns, g.beat_ns(10), bloodshot.ms(380)) * a
+    if sp_a > 0.01 {
+        let _ = bloodshot.draw_panel(mut v, "a2_rule", ui.Rect.new(62.0, 338.0, 390.0 * sp_a, 1.5), bloodshot.PanelSpec {
+            fill: c_crimson(0.85 * sp_a),
+        })
+        bloodshot.draw_text(mut v, mut stage, "a2_s1", "SINGLE NATIVE EXECUTABLE", bloodshot.TextSpec {
+            x: 62.0, y: 352.0, size_pt: 12.0, face: ui.FACE_BOLD, ink: c_white(sp_a), loose: 1.2,
+        })
+        bloodshot.draw_text(mut v, mut stage, "a2_s2", "SQLITE WAL  +  EMBEDDED OFFLINE PWA", bloodshot.TextSpec {
+            x: 62.0, y: 378.0, size_pt: 10.5, face: ui.FACE_MONO, ink: c_rose(0.95 * sp_a), loose: 0.9,
+        })
+        bloodshot.draw_text(mut v, mut stage, "a2_s3", "5,038 LOC  ·  ZERO NODE / JVM / PYTHON", bloodshot.TextSpec {
+            x: 62.0, y: 402.0, size_pt: 10.5, face: ui.FACE_MONO, ink: c_hot(0.90 * sp_a), loose: 0.9,
+        })
+    }
+
+    // Bottom telemetry strip (beats 14..18)
+    let tel_a = bloodshot.ramp(t_ns, g.beat_ns(13), bloodshot.ms(380)) * a
+    if tel_a > 0.01 {
+        bloodshot.draw_text(mut v, mut stage, "a2_tel",
+            "5 PROGRAMS    ·    269 EXERCISES    ·    920 PRESCRIPTIONS    ·    534 DEMO LINKS",
+            bloodshot.TextSpec {
+                x: 62.0, y: 468.0, size_pt: 10.0, face: ui.FACE_TABULAR_MONO, ink: c_white(0.90 * tel_a), loose: 1.0,
+            })
+    }
+}
+
+// ── Act 3: Zero-Click Inline Benchmarks & Set Logging (Beats 18..30) ────────────
+priv fn draw_act3(t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let g = clock()
+    let pulse = beat_pulse(t_ns)
+    let a = act_env(t_ns, 18, 30)
+    let sk = bloodshot.Sketch.new()
+    draw_2d_bg(mut v, mut sk, a)
+    draw_stage_chrome(mut v, mut stage, mut sk, "03 / 08", "INLINE BENCHMARKING  ·  FATIGUE TAGS", pulse, a)
+
+    bloodshot.draw_text(mut v, mut stage, "a3_eye", "01 / ZERO-CLICK BENCHMARKING", bloodshot.TextSpec {
+        x: 62.0, y: 60.0, size_pt: 9.5, face: ui.FACE_MONO, ink: c_hot(0.92 * a), loose: 1.4,
+    })
+    bloodshot.draw_text(mut v, mut stage, "a3_h1", "NEVER GUESS YOUR TARGET WEIGHT.", bloodshot.TextSpec {
+        x: 62.0, y: 78.0, size_pt: 23.0, face: ui.FACE_BOLD, ink: c_white(a), loose: 0.4,
+    })
+
+    // Sleek crimson wireframe workout card
+    let card_r = ui.Rect.new(110.0, 126.0, 740.0, 336.0)
+    let _ = bloodshot.draw_panel(mut v, "a3_card", card_r, bloodshot.PanelSpec {
+        radius: 10.0, fill: c_card(a), border: c_wire(0.95 * a), border_w: 1.5,
+    })
+    draw_corner_ticks(mut sk, card_r.x, card_r.y, card_r.w, card_r.h, 14.0, c_crimson(0.85 * a))
+    bloodshot.draw_rrect_perimeter_comets(mut sk, card_r, bloodshot.PerimeterCometsSpec {
+        radius: 10.0, progress: bloodshot.ramp(t_ns, g.beat_ns(19), bloodshot.ms(1350))
+        core_color: c_white(a), glow_color: c_crimson(a), alpha: a,
+    })
+
+    // Card Header
+    let _ = bloodshot.draw_panel(mut v, "a3_targ", ui.Rect.new(306.0, 152.0, 76.0, 22.0), bloodshot.PanelSpec {
+        radius: 11.0, fill: c_card_hi(a), border: c_crimson(0.85 * a), border_w: 1.0,
+    })
+    let _ = bloodshot.draw_panel(mut v, "a3_swap", ui.Rect.new(750.0, 148.0, 74.0, 28.0), bloodshot.PanelSpec {
+        radius: 6.0, fill: c_card_hi(a), border: c_wire(0.95 * a), border_w: 1.0,
+    })
+
+    // Inline benchmark banner (muted rose-crimson wireframe, NOT yellow)
+    let ban_r = ui.Rect.new(136.0, 194.0, 688.0, 66.0)
+    let _ = bloodshot.draw_panel(mut v, "a3_ban", ban_r, bloodshot.PanelSpec {
+        radius: 7.0, fill: ui.Color.srgb(28u8, 8u8, 12u8, 0.90 * a), border: c_crimson(0.60 * a), border_w: 1.0,
+    })
+    let _ = bloodshot.draw_panel(mut v, "a3_sick", ui.Rect.new(392.0, 204.0, 56.0, 19.0), bloodshot.PanelSpec {
+        radius: 9.5, fill: c_crimson(0.92 * a),
+    })
+    let _ = bloodshot.draw_panel(mut v, "a3_auto", ui.Rect.new(684.0, 231.0, 120.0, 20.0), bloodshot.PanelSpec {
+        radius: 4.0, fill: c_card_hi(a), border: c_hot(0.75 * a), border_w: 0.9,
+    })
+
+    // 3 set rows slamming completed on beats 22, 24, 26
+    let set_beats = [22u64, 24u64, 26u64]
+    let set_reps = ["8", "7", "7"]
+    for i in 0..3 {
+        let ry = 282.0 + i.to_f32() * 52.0
+        let done_p = bloodshot.ramp(t_ns, g.beat_ns(set_beats[i]), bloodshot.ms(220))
+        let fl = bloodshot.flash(t_ns, g.beat_ns(set_beats[i]), bloodshot.ms(320))
+        let row_border = if done_p > 0.5 { c_crimson(a * (0.75 + 0.25 * fl)) } else { c_wire(0.75 * a) }
+        let row_fill = if done_p > 0.5 { ui.Color.srgb(42u8, 10u8, 14u8, (0.86 + 0.14 * fl) * a) } else { c_card_hi(0.72 * a) }
+        let _ = bloodshot.draw_panel(mut v, "a3_row$i", ui.Rect.new(136.0, ry, 688.0, 42.0), bloodshot.PanelSpec {
+            radius: 6.0, fill: row_fill, border: row_border, border_w: if done_p > 0.5 { 1.4 } else { 1.0 },
+        })
+        let chk_r = ui.Rect.new(774.0, ry + 7.0, 28.0, 28.0)
+        let _ = bloodshot.draw_panel(mut v, "a3_chk$i", chk_r, bloodshot.PanelSpec {
+            radius: 5.0
+            fill: if done_p > 0.5 { c_crimson(a) } else { c_card(a) }
+            border: if done_p > 0.5 { c_white(0.95 * a) } else { c_wire(0.95 * a) }
+            border_w: 1.2,
+        })
+        if done_p > 0.05 {
+            draw_check(mut sk, chk_r.x + 14.0, chk_r.y + 14.0, 14.0, done_p, c_white(a))
+        }
+        if fl > 0.04 {
+            sk.ripple(bloodshot.RippleSpec {
+                center_x: chk_r.x + 14.0, center_y: chk_r.y + 14.0
+                start_radius: 14.0, end_radius: 44.0, width: 1.6, color: c_hot(0.85 * a * fl)
+                progress: 1.0 - fl,
+            })
+        }
+    }
+
+    flush_sketch(mut v, mut stage, sk)
+
+    bloodshot.draw_text(mut v, mut stage, "a3_ex", "Bench Press", bloodshot.TextSpec {
+        x: 136.0, y: 148.0, size_pt: 22.0, face: ui.FACE_BOLD, ink: c_white(a),
+    })
+    bloodshot.draw_text(mut v, mut stage, "a3_t_txt", "3 x 6-8", bloodshot.TextSpec {
+        x: 322.0, y: 157.0, size_pt: 10.5, face: ui.FACE_TABULAR_MONO, ink: c_hot(a),
+    })
+    bloodshot.draw_text(mut v, mut stage, "a3_sw_t", "Swap", bloodshot.TextSpec {
+        x: 771.0, y: 156.0, size_pt: 10.5, face: ui.FACE_MEDIUM, ink: c_rose(a),
+    })
+
+    bloodshot.draw_text(mut v, mut stage, "a3_prev", "Prev Day 1:  7, 6, 6  @  160", bloodshot.TextSpec {
+        x: 154.0, y: 207.0, size_pt: 12.0, face: ui.FACE_TABULAR_MONO, ink: c_rose(0.95 * a),
+    })
+    bloodshot.draw_text(mut v, mut stage, "a3_sickt", "SICK", bloodshot.TextSpec {
+        x: 407.0, y: 208.0, size_pt: 9.5, face: ui.FACE_BOLD, ink: c_white(a), loose: 1.0,
+    })
+    bloodshot.draw_text(mut v, mut stage, "a3_clean", "Last Clean (Day 1):  8, 7, 7  @  180", bloodshot.TextSpec {
+        x: 154.0, y: 234.0, size_pt: 12.5, face: ui.FACE_TABULAR_MONO, ink: c_white(a),
+    })
+    bloodshot.draw_text(mut v, mut stage, "a3_autot", "AUTO-POPULATED", bloodshot.TextSpec {
+        x: 695.0, y: 236.0, size_pt: 9.0, face: ui.FACE_MONO, ink: c_hot(a), loose: 0.9,
+    })
+
+    for i in 0..3 {
+        let ry = 294.0 + i.to_f32() * 52.0
+        let sn = i + 1
+        bloodshot.draw_text(mut v, mut stage, "a3_sn$i", "SET $sn", bloodshot.TextSpec {
+            x: 158.0, y: ry + 2.0, size_pt: 10.5, face: ui.FACE_MONO, ink: c_dim_text(a), loose: 1.0,
+        })
+        bloodshot.draw_text(mut v, mut stage, "a3_wt$i", "180 lb", bloodshot.TextSpec {
+            x: 318.0, y: ry, size_pt: 15.0, face: ui.FACE_TABULAR_MONO, ink: c_white(a),
+        })
+        bloodshot.draw_text(mut v, mut stage, "a3_rx$i", "x", bloodshot.TextSpec {
+            x: 484.0, y: ry + 1.0, size_pt: 13.0, face: ui.FACE_MONO, ink: c_dim_text(a),
+        })
+        bloodshot.draw_text(mut v, mut stage, "a3_rp$i", "${set_reps[i]} reps", bloodshot.TextSpec {
+            x: 540.0, y: ry, size_pt: 15.0, face: ui.FACE_TABULAR_MONO, ink: c_white(a),
+        })
+        let done_p = bloodshot.ramp(t_ns, g.beat_ns(set_beats[i]), bloodshot.ms(220))
+        if done_p > 0.5 {
+            bloodshot.draw_text(mut v, mut stage, "a3_ok$i", "LOGGED", bloodshot.TextSpec {
+                x: 696.0, y: ry + 3.0, size_pt: 9.0, face: ui.FACE_MONO, ink: c_hot(0.95 * a), loose: 1.1,
+            })
+        }
+    }
+
+    bloodshot.draw_text(mut v, mut stage, "a3_foot",
+        "AD-HOC SWAPS & FATIGUE TAGS NEVER CORRUPT YOUR CLEAN PROGRESSION",
+        bloodshot.TextSpec {
+            x: 222.0, y: 474.0, size_pt: 9.5, face: ui.FACE_MONO, ink: c_rose(0.85 * a), loose: 1.1,
+        })
+}
+
+// ── Act 4: 5 Programs & Live Block Reordering (Beats 30..40) ────────────────────
+priv fn draw_act4(t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let g = clock()
+    let pulse = beat_pulse(t_ns)
+    let a = act_env(t_ns, 30, 40)
+    let sk = bloodshot.Sketch.new()
+    draw_2d_bg(mut v, mut sk, a)
+    draw_stage_chrome(mut v, mut stage, mut sk, "04 / 08", "RELATIVE CYCLES  ·  BLOCK EDITOR", pulse, a)
+
+    bloodshot.draw_text(mut v, mut stage, "a4_eye", "02 / RELATIVE DAY CYCLES  ·  NO CALENDAR LOCK-IN", bloodshot.TextSpec {
+        x: 62.0, y: 60.0, size_pt: 9.5, face: ui.FACE_MONO, ink: c_hot(0.92 * a), loose: 1.4,
+    })
+    bloodshot.draw_text(mut v, mut stage, "a4_h1", "5 PROGRAMS. REORDER ANY BLOCK.", bloodshot.TextSpec {
+        x: 62.0, y: 78.0, size_pt: 23.0, face: ui.FACE_BOLD, ink: c_white(a), loose: 0.4,
+    })
+
+    // Left: 5 seeded programs
+    let p_names = [
+        "Break-in Upper / Lower",
+        "UD2.0 Standard",
+        "UD2.0 Mass",
+        "The Taskmaster",
+        "Warlock Upper / Lower",
+    ]
+    let p_meta = ["7d cycle", "7d cycle", "14d cycle", "112d · 4 blocks", "56d cycle"]
+    for i in 0..5 {
+        let enter = ease_out_cubic(bloodshot.ramp(t_ns, g.beat_ns(30) + i * bloodshot.ms(140), bloodshot.ms(320)))
+        let px = 62.0 - (1.0 - enter) * 28.0
+        let py = 136.0 + i.to_f32() * 64.0
+        let is_tm = i == 3
+        let _ = bloodshot.draw_panel(mut v, "a4_p$i", ui.Rect.new(px, py, 376.0, 52.0), bloodshot.PanelSpec {
+            radius: 7.0
+            fill: if is_tm { c_card_hi(a * enter) } else { c_card(a * enter) }
+            border: if is_tm { c_crimson(a * enter) } else { c_wire(0.85 * a * enter) }
+            border_w: if is_tm { 1.6 } else { 1.0 },
+        })
+        if is_tm {
+            let _ = bloodshot.draw_panel(mut v, "a4_tm_bar", ui.Rect.new(px, py + 10.0, 3.5, 32.0), bloodshot.PanelSpec {
+                radius: 2.0, fill: c_hot(a * enter),
+            })
+        }
+    }
+
+    // Right: Taskmaster 4-block reorder schematic (LEGS arcs from Slot 4 -> Slot 1 on beats 34..36.5)
+    let panel_r = ui.Rect.new(486.0, 128.0, 412.0, 344.0)
+    let _ = bloodshot.draw_panel(mut v, "a4_rbox", panel_r, bloodshot.PanelSpec {
+        radius: 9.0, fill: c_card(0.75 * a), border: c_wire(0.9 * a), border_w: 1.2,
+    })
+    draw_corner_ticks(mut sk, panel_r.x, panel_r.y, panel_r.w, panel_r.h, 12.0, c_crimson(0.8 * a))
+
+    let mv = ease_in_out_cubic(bloodshot.ramp(t_ns, g.beat_ns(34) + bloodshot.ms(180), bloodshot.ms(940)))
+    let slot_y0 = 178.0
+    let slot_step = 66.0
+    let names = ["PUSH", "PULL", "ARMS", "LEGS"]
+    let days = ["28 DAYS", "28 DAYS", "28 DAYS", "28 DAYS"]
+    // Slots 0,1,2 shift down by mv * slot_step; draw LEGS (i == 3) AFTER their text so it floats cleanly above them
+    for i in 0..3 {
+        let bx = 524.0
+        let by = slot_y0 + (i.to_f32() + mv) * slot_step
+        let _ = bloodshot.draw_panel(mut v, "a4_blk$i", ui.Rect.new(bx, by, 336.0, 50.0), bloodshot.PanelSpec {
+            radius: 7.0
+            fill: c_card_hi(0.90 * a)
+            border: c_wire(0.90 * a)
+            border_w: 1.0,
+        })
+    }
+
+    // Glowing Bezier arc tracing LEGS moving from Slot 4 -> Slot 1
+    if mv > 0.02 && mv < 0.98 {
+        let p0 = pt(514.0, slot_y0 + 3.0 * slot_step + 25.0)
+        let p1 = pt(514.0, slot_y0 + 25.0)
+        let ctrl = pt(462.0, slot_y0 + 1.5 * slot_step + 25.0)
+        sk.bezier(p0, ctrl, p1, ui.canvas.StrokeStyle { width: 1.8, ink: c_crimson(0.55 * a), caps: ui.CAP_ROUND })
+        sk.pulse(p0, ctrl, p1, bloodshot.PulseSpec {
+            start: ui.clamp01(mv - 0.35), end: mv, feather_px: 26.0
+            stroke: ui.canvas.StrokeStyle { width: 3.0, ink: c_white(a), caps: ui.CAP_ROUND },
+        })
+    }
+    let lock_fl = bloodshot.flash(t_ns, g.beat_ns(36) + bloodshot.ms(180), bloodshot.ms(380))
+    if lock_fl > 0.03 {
+        sk.ripple(bloodshot.RippleSpec {
+            center_x: 692.0, center_y: slot_y0 + 25.0
+            start_radius: 40.0, end_radius: 170.0, width: 1.6, color: c_hot(0.70 * a * lock_fl)
+            progress: 1.0 - lock_fl,
+        })
+    }
+
+    flush_sketch(mut v, mut stage, sk)
+
+    // Left program text labels
+    for i in 0..5 {
+        let enter = ease_out_cubic(bloodshot.ramp(t_ns, g.beat_ns(30) + i * bloodshot.ms(140), bloodshot.ms(320)))
+        let px = 62.0 - (1.0 - enter) * 28.0
+        let py = 136.0 + i.to_f32() * 64.0
+        let is_tm = i == 3
+        bloodshot.draw_text(mut v, mut stage, "a4_pn$i", p_names[i], bloodshot.TextSpec {
+            x: px + 18.0, y: py + 17.0, size_pt: 13.0, face: ui.FACE_BOLD
+            ink: if is_tm { c_white(a * enter) } else { c_rose(0.95 * a * enter) },
+        })
+        bloodshot.draw_text(mut v, mut stage, "a4_pm$i", p_meta[i], bloodshot.TextSpec {
+            x: px + 266.0, y: py + 19.0, size_pt: 10.0, face: ui.FACE_TABULAR_MONO
+            ink: if is_tm { c_hot(a * enter) } else { c_dim_text(a * enter) },
+        })
+    }
+
+    // Right schematic labels (non-moving slots 0..2 first)
+    bloodshot.draw_text(mut v, mut stage, "a4_rh", "THE TASKMASTER  ·  BLOCK ORDER", bloodshot.TextSpec {
+        x: 524.0, y: 146.0, size_pt: 10.0, face: ui.FACE_MONO, ink: c_hot(0.95 * a), loose: 1.2,
+    })
+    for i in 0..3 {
+        let bx = 524.0
+        let by = slot_y0 + (i.to_f32() + mv) * slot_step
+        let slot_num = if mv > 0.5 { i + 2 } else { i + 1 }
+        bloodshot.draw_text(mut v, mut stage, "a4_bn$i", "B$slot_num", bloodshot.TextSpec {
+            x: bx + 18.0, y: by + 17.0, size_pt: 11.5, face: ui.FACE_TABULAR_MONO, ink: c_dim_text(a),
+        })
+        bloodshot.draw_text(mut v, mut stage, "a4_bt$i", names[i], bloodshot.TextSpec {
+            x: bx + 66.0, y: by + 15.0, size_pt: 14.5, face: ui.FACE_BOLD, ink: c_white(a), loose: 1.2,
+        })
+        bloodshot.draw_text(mut v, mut stage, "a4_bd$i", days[i], bloodshot.TextSpec {
+            x: bx + 252.0, y: by + 18.0, size_pt: 9.5, face: ui.FACE_TABULAR_MONO, ink: c_rose(0.85 * a),
+        })
+    }
+
+    // Moving LEGS card (i == 3) drawn on top with opaque fill so underlying slots never bleed through
+    let legs_x = 524.0 + sinf(mv * PI) * 58.0
+    let legs_y = slot_y0 + 3.0 * slot_step * (1.0 - mv)
+    let legs_slot: i64 = if mv > 0.5 { 1 } else { 4 }
+    let _ = bloodshot.draw_panel(mut v, "a4_blk3", ui.Rect.new(legs_x, legs_y, 336.0, 50.0), bloodshot.PanelSpec {
+        radius: 7.0
+        fill: ui.Color.srgb(42u8, 8u8, 12u8, 1.0 * a)
+        border: c_hot(a)
+        border_w: 1.8
+        shadow_alpha: 0.45 * a,
+    })
+    bloodshot.draw_text(mut v, mut stage, "a4_bn3", "B$legs_slot", bloodshot.TextSpec {
+        x: legs_x + 18.0, y: legs_y + 17.0, size_pt: 11.5, face: ui.FACE_TABULAR_MONO, ink: c_hot(a),
+    })
+    bloodshot.draw_text(mut v, mut stage, "a4_bt3", names[3], bloodshot.TextSpec {
+        x: legs_x + 66.0, y: legs_y + 15.0, size_pt: 14.5, face: ui.FACE_BOLD, ink: c_white(a), loose: 1.2,
+    })
+    bloodshot.draw_text(mut v, mut stage, "a4_bd3", days[3], bloodshot.TextSpec {
+        x: legs_x + 252.0, y: legs_y + 18.0, size_pt: 9.5, face: ui.FACE_TABULAR_MONO, ink: c_rose(0.85 * a),
+    })
+    bloodshot.draw_text(mut v, mut stage, "a4_rf", "NO BACK-TO-BACK REPEATS  ·  INSTANT DAY REMAP", bloodshot.TextSpec {
+        x: 526.0, y: 446.0, size_pt: 8.8, face: ui.FACE_MONO, ink: c_dim_text(0.92 * a), loose: 0.9,
+    })
+}
+
+// ── Act 5: Live Dual-Ring HIIT Cardio Dial (Beats 40..50) ───────────────────────
+priv fn draw_act5(t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let g = clock()
+    let pulse = beat_pulse(t_ns)
+    let a = act_env(t_ns, 40, 50)
+    let sk = bloodshot.Sketch.new()
+    draw_2d_bg(mut v, mut sk, a)
+    draw_stage_chrome(mut v, mut stage, mut sk, "05 / 08", "CARDIO TIMER  ·  STUBBORN FAT 2.0", pulse, a)
+
+    bloodshot.draw_text(mut v, mut stage, "a5_eye", "03 / LIVE GUIDED CARDIO", bloodshot.TextSpec {
+        x: 62.0, y: 66.0, size_pt: 9.5, face: ui.FACE_MONO, ink: c_hot(0.92 * a), loose: 1.4,
+    })
+    bloodshot.draw_text(mut v, mut stage, "a5_h1", "STUBBORN FAT 2.0", bloodshot.TextSpec {
+        x: 62.0, y: 88.0, size_pt: 28.0, face: ui.FACE_BOLD, ink: c_white(a), loose: 0.8,
+    })
+
+    // Stage ladder on the left
+    let flip_ns = g.beat_ns(45)
+    let is_rest = t_ns >= flip_ns
+    let stages = [
+        "1. Warm-Up  ·  5:00",
+        "2. Short Intervals  ·  5x (15s / 45s)",
+        "3. Recovery Rest  ·  5:00",
+        "4. Steady State  ·  30:00",
+        "5. Long Intervals  ·  5x (30s / 30s)",
+    ]
+    for i in 0..5 {
+        let sy = 152.0 + i.to_f32() * 52.0
+        let active = (i == 1 && !is_rest) || (i == 2 && is_rest)
+        let _ = bloodshot.draw_panel(mut v, "a5_st$i", ui.Rect.new(62.0, sy, 372.0, 40.0), bloodshot.PanelSpec {
+            radius: 6.0
+            fill: if active { c_card_hi(a) } else { c_card(0.68 * a) }
+            border: if active { c_crimson(a) } else { c_wire_dim(0.85 * a) }
+            border_w: if active { 1.4 } else { 0.9 },
+        })
+        if active {
+            let _ = bloodshot.draw_panel(mut v, "a5_bar$i", ui.Rect.new(62.0, sy + 8.0, 3.5, 24.0), bloodshot.PanelSpec {
+                radius: 2.0, fill: c_white(a),
+            })
+        }
+    }
+
+    // Right: Vector Dual-Ring Circular HIIT Dial
+    let cx = 684.0
+    let cy = 278.0
+    let r_out = 148.0
+    let r_in = 118.0
+    let start = -PI * 0.5
+    let prog_act = ui.clamp01((t_ns - g.beat_ns(40)).to_f32() / (g.beat_ns(50) - g.beat_ns(40)).to_f32())
+    let total_sweep = (0.22 + 0.16 * prog_act) * TAU
+
+    let sprint_u = ui.clamp01((t_ns - g.beat_ns(40)).to_f32() / (flip_ns - g.beat_ns(40)).to_f32())
+    let rest_u = if is_rest { ui.clamp01((t_ns - flip_ns).to_f32() / (g.beat_ns(50) - flip_ns).to_f32()) } else { 0.0 }
+    let inner_sweep = if !is_rest {
+        (0.20 * (1.0 - sprint_u) + 0.02) * TAU
+    } else {
+        (1.0 - 0.12 * rest_u) * TAU
+    }
+
+    // Track rings
+    sk.arc(bloodshot.ArcSpec { center: pt(cx, cy), radius: r_out, start_rad: 0.0, end_rad: TAU },
+        ui.canvas.StrokeStyle { width: 10.0, ink: c_wire_dim(0.65 * a) })
+    sk.arc(bloodshot.ArcSpec { center: pt(cx, cy), radius: r_in, start_rad: 0.0, end_rad: TAU },
+        ui.canvas.StrokeStyle { width: 14.0, ink: c_wire_dim(0.55 * a) })
+
+    // Live sweeping outer total progress ring
+    sk.arc(bloodshot.ArcSpec { center: pt(cx, cy), radius: r_out, start_rad: start, end_rad: start + total_sweep },
+        ui.canvas.StrokeStyle { width: 10.0, ink: c_crimson(0.92 * a), caps: ui.CAP_ROUND })
+
+    // Live sweeping inner interval ring
+    let inner_col = if !is_rest { c_white(a) } else { c_hot(a) }
+    let inner_glow = if !is_rest { c_crimson(0.55 * a) } else { c_crimson(0.35 * a) }
+    sk.arc(bloodshot.ArcSpec { center: pt(cx, cy), radius: r_in, start_rad: start, end_rad: start + inner_sweep },
+        ui.canvas.StrokeStyle { width: 22.0, ink: inner_glow, caps: ui.CAP_ROUND })
+    sk.arc(bloodshot.ArcSpec { center: pt(cx, cy), radius: r_in, start_rad: start, end_rad: start + inner_sweep },
+        ui.canvas.StrokeStyle { width: 12.0, ink: inner_col, caps: ui.CAP_ROUND })
+
+    // Snap ripple dead-on beat 45 when SPRINT flips to REST
+    let flip_fl = bloodshot.flash(t_ns, flip_ns, bloodshot.ms(620))
+    if flip_fl > 0.01 {
+        sk.ripple(bloodshot.RippleSpec {
+            center_x: cx, center_y: cy
+            start_radius: r_in, end_radius: r_out + 68.0, width: 3.0, color: c_white(0.90 * a * flip_fl)
+            progress: 1.0 - flip_fl,
+        })
+    }
+
+    // 12 radial dial ticks around perimeter
+    let tick_st = ui.canvas.StrokeStyle { width: 1.2, ink: c_wire(0.75 * a) }
+    for i in 0..12 {
+        let ang = i.to_f32() * (TAU / 12.0)
+        let dx = cosf(ang); let dy = sinf(ang)
+        sk.line(pt(cx + dx * 162.0, cy + dy * 162.0), pt(cx + dx * 169.0, cy + dy * 169.0), tick_st)
+    }
+
+    flush_sketch(mut v, mut stage, sk)
+
+    for i in 0..5 {
+        let sy = 152.0 + i.to_f32() * 52.0
+        let active = (i == 1 && !is_rest) || (i == 2 && is_rest)
+        bloodshot.draw_text(mut v, mut stage, "a5_sl$i", stages[i], bloodshot.TextSpec {
+            x: 80.0, y: sy + 13.0, size_pt: 11.5, face: if active { ui.FACE_BOLD } else { ui.FACE_REGULAR }
+            ink: if active { c_white(a) } else { c_dim_text(0.90 * a) },
+        })
+    }
+    bloodshot.draw_text(mut v, mut stage, "a5_foot", "LISS & HIIT  ·  ZERO EXTERNAL TIMER APPS", bloodshot.TextSpec {
+        x: 62.0, y: 428.0, size_pt: 9.5, face: ui.FACE_MONO, ink: c_rose(0.85 * a), loose: 1.0,
+    })
+
+    // Center dial readout
+    let phase_lbl = if !is_rest { "SPRINT" } else { "REST" }
+    let timer_txt = if !is_rest {
+        if sprint_u < 0.34 { "0:03" } else if sprint_u < 0.67 { "0:02" } else { "0:01" }
+    } else {
+        if rest_u < 0.42 { "0:45" } else if rest_u < 0.84 { "0:44" } else { "0:43" }
+    }
+    let elapsed_txt = if !is_rest { "06:12 / 48:00" } else { "06:15 / 48:00" }
+    bloodshot.draw_text(mut v, mut stage, "a5_ph", phase_lbl, bloodshot.TextSpec {
+        x: if !is_rest { cx - 38.0 } else { cx - 26.0 }, y: cy - 52.0, size_pt: 13.0, face: ui.FACE_BOLD
+        ink: if !is_rest { c_white(a) } else { c_hot(a) }, loose: 3.2,
+    })
+    bloodshot.draw_text(mut v, mut stage, "a5_tm", timer_txt, bloodshot.TextSpec {
+        x: cx - 72.0, y: cy - 22.0, size_pt: 52.0, face: ui.FACE_TABULAR_MONO, ink: c_white(a),
+    })
+    bloodshot.draw_text(mut v, mut stage, "a5_el", elapsed_txt, bloodshot.TextSpec {
+        x: cx - 48.0, y: cy + 44.0, size_pt: 10.5, face: ui.FACE_TABULAR_MONO, ink: c_rose(0.90 * a),
+    })
+}
+
+// ── Act 6: Language Flex #1 — Effects, Virtual Time & Contracts (Beats 50..60) ─
+priv fn draw_act6(t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let g = clock()
+    let pulse = beat_pulse(t_ns)
+    let a = act_env(t_ns, 50, 60)
+    let sk = bloodshot.Sketch.new()
+    draw_2d_bg(mut v, mut sk, a)
+    draw_stage_chrome(mut v, mut stage, mut sk, "06 / 08", "BLOOD LANGUAGE  ·  ALGEBRAIC EFFECTS", pulse, a)
+
+    bloodshot.draw_text(mut v, mut stage, "a6_eye", "04 / WHY BLOOD MAKES THIS BULLETPROOF", bloodshot.TextSpec {
+        x: 62.0, y: 60.0, size_pt: 9.5, face: ui.FACE_MONO, ink: c_hot(0.92 * a), loose: 1.4,
+    })
+    bloodshot.draw_text(mut v, mut stage, "a6_h1", "TYPED EFFECTS. CONTRACTS. VIRTUAL TIME.", bloodshot.TextSpec {
+        x: 62.0, y: 78.0, size_pt: 22.0, face: ui.FACE_BOLD, ink: c_white(a), loose: 0.4,
+    })
+
+    // Upper-left capability circuit schematic: [sql.Db], [std.sys.Clock], [std.Log] -> fn get_today_workout()
+    let caps = ["sql.Db", "std.sys.Clock", "std.Log"]
+    let fn_box = ui.Rect.new(300.0, 174.0, 268.0, 118.0)
+    let _ = bloodshot.draw_panel(mut v, "a6_fn", fn_box, bloodshot.PanelSpec {
+        radius: 8.0, fill: c_card_hi(a), border: c_crimson(a), border_w: 1.6,
+    })
+    draw_corner_ticks(mut sk, fn_box.x, fn_box.y, fn_box.w, fn_box.h, 10.0, c_hot(0.85 * a))
+
+    let t_local = bloodshot.secs(t_ns - g.beat_ns(50))
+    for i in 0..3 {
+        let cy = 148.0 + i.to_f32() * 68.0
+        let box_r = ui.Rect.new(62.0, cy, 148.0, 44.0)
+        let _ = bloodshot.draw_panel(mut v, "a6_cap$i", box_r, bloodshot.PanelSpec {
+            radius: 6.0, fill: c_card(a), border: c_wire(0.95 * a), border_w: 1.2,
+        })
+        let p0 = pt(box_r.x + box_r.w, cy + 22.0)
+        let p1 = pt(fn_box.x, fn_box.y + 30.0 + i.to_f32() * 28.0)
+        let ctrl = pt(255.0, (p0.y + p1.y) * 0.5)
+        sk.bezier(p0, ctrl, p1, ui.canvas.StrokeStyle { width: 1.3, ink: c_wire(0.85 * a) })
+        let u = (t_local * 0.85 + i.to_f32() * 0.31)
+        let frac = u - u.to_i64().to_f32()
+        sk.pulse(p0, ctrl, p1, bloodshot.PulseSpec {
+            start: ui.clamp01(frac - 0.32), end: frac, feather_px: 22.0
+            stroke: ui.canvas.StrokeStyle { width: 2.6, ink: c_white(a), caps: ui.CAP_ROUND },
+        })
+    }
+
+    // Right: Analog clock advancing +8 hours via Clock.Test.advance(8h)
+    let clk_x = 744.0
+    let clk_y = 228.0
+    let clk_r = 84.0
+    sk.arc(bloodshot.ArcSpec { center: pt(clk_x, clk_y), radius: clk_r, start_rad: 0.0, end_rad: TAU },
+        ui.canvas.StrokeStyle { width: 2.0, ink: c_crimson(0.95 * a) })
+    sk.arc(bloodshot.ArcSpec { center: pt(clk_x, clk_y), radius: clk_r + 8.0, start_rad: 0.0, end_rad: TAU },
+        ui.canvas.StrokeStyle { width: 0.8, ink: c_wire_dim(0.75 * a) })
+    for i in 0..12 {
+        let ang = i.to_f32() * (TAU / 12.0)
+        let dx = cosf(ang); let dy = sinf(ang)
+        let r0 = if i % 3 == 0 { clk_r - 12.0 } else { clk_r - 7.0 }
+        sk.line(pt(clk_x + dx * r0, clk_y + dy * r0), pt(clk_x + dx * (clk_r - 2.0), clk_y + dy * (clk_r - 2.0)),
+            ui.canvas.StrokeStyle { width: 1.4, ink: c_hot(0.85 * a), caps: ui.CAP_ROUND })
+    }
+    let adv = ease_in_out_cubic(bloodshot.ramp(t_ns, g.beat_ns(52), bloodshot.ms(1900)))
+    // Sweep hour hand +8h (240 deg) and minute hand 8 full turns
+    let hr_ang = -PI * 0.5 + (adv * 8.0 / 12.0) * TAU
+    let min_ang = -PI * 0.5 + (adv * 4.0) * TAU
+    let sweep_arc = (adv * 8.0 / 12.0) * TAU
+    if sweep_arc > 0.02 {
+        sk.arc(bloodshot.ArcSpec { center: pt(clk_x, clk_y), radius: clk_r - 20.0, start_rad: -PI * 0.5, end_rad: -PI * 0.5 + sweep_arc },
+            ui.canvas.StrokeStyle { width: 3.0, ink: c_crimson(0.55 * a), caps: ui.CAP_ROUND })
+    }
+    sk.line(pt(clk_x, clk_y), pt(clk_x + cosf(hr_ang) * 44.0, clk_y + sinf(hr_ang) * 44.0),
+        ui.canvas.StrokeStyle { width: 3.2, ink: c_white(a), caps: ui.CAP_ROUND })
+    sk.line(pt(clk_x, clk_y), pt(clk_x + cosf(min_ang) * 64.0, clk_y + sinf(min_ang) * 64.0),
+        ui.canvas.StrokeStyle { width: 1.8, ink: c_hot(a), caps: ui.CAP_ROUND })
+
+    // Bottom 3 code feature cards
+    let card_w = 264.0
+    for i in 0..3 {
+        let cx = 62.0 + i.to_f32() * 284.0
+        let _ = bloodshot.draw_panel(mut v, "a6_code$i", ui.Rect.new(cx, 374.0, card_w, 98.0), bloodshot.PanelSpec {
+            radius: 7.0, fill: c_card(a), border: c_wire(0.95 * a), border_w: 1.1,
+        })
+        let _ = bloodshot.draw_panel(mut v, "a6_ctop$i", ui.Rect.new(cx + 12.0, 374.0, 68.0, 2.5), bloodshot.PanelSpec {
+            fill: c_crimson(a),
+        })
+    }
+
+    flush_sketch(mut v, mut stage, sk)
+
+    for i in 0..3 {
+        let cy = 148.0 + i.to_f32() * 68.0
+        bloodshot.draw_text(mut v, mut stage, "a6_cl$i", caps[i], bloodshot.TextSpec {
+            x: 80.0, y: cy + 16.0, size_pt: 11.5, face: ui.FACE_MONO, ink: c_white(a),
+        })
+    }
+    bloodshot.draw_text(mut v, mut stage, "a6_fn1", "fn get_today_workout()", bloodshot.TextSpec {
+        x: 320.0, y: 196.0, size_pt: 13.5, face: ui.FACE_MONO, ink: c_white(a),
+    })
+    bloodshot.draw_text(mut v, mut stage, "a6_fn2", "needs { sql.Db, std.sys.Clock }", bloodshot.TextSpec {
+        x: 320.0, y: 226.0, size_pt: 10.5, face: ui.FACE_MONO, ink: c_hot(a),
+    })
+    bloodshot.draw_text(mut v, mut stage, "a6_fn3", "fails { ApiError, sql.Error }", bloodshot.TextSpec {
+        x: 320.0, y: 250.0, size_pt: 10.5, face: ui.FACE_MONO, ink: c_rose(0.95 * a),
+    })
+
+    let hrs = (adv * 8.0 + 0.05).to_i64()
+    bloodshot.draw_text(mut v, mut stage, "a6_clkt", "Clock.Test.advance(+${hrs}h)", bloodshot.TextSpec {
+        x: 658.0, y: 328.0, size_pt: 10.5, face: ui.FACE_TABULAR_MONO, ink: c_hot(a),
+    })
+    bloodshot.draw_text(mut v, mut stage, "a6_clks", "AUTO-FINALIZE  ·  ZERO SLEEPS", bloodshot.TextSpec {
+        x: 650.0, y: 348.0, size_pt: 8.8, face: ui.FACE_MONO, ink: c_dim_text(a), loose: 0.9,
+    })
+
+    // Bottom code cards text
+    bloodshot.draw_text(mut v, mut stage, "a6_t0", "REFINEMENT TYPE", bloodshot.TextSpec {
+        x: 78.0, y: 392.0, size_pt: 9.0, face: ui.FACE_MONO, ink: c_hot(a), loose: 1.2,
+    })
+    bloodshot.draw_text(mut v, mut stage, "a6_c0a", "type RelDay = i64", bloodshot.TextSpec {
+        x: 78.0, y: 416.0, size_pt: 11.5, face: ui.FACE_MONO, ink: c_white(a),
+    })
+    bloodshot.draw_text(mut v, mut stage, "a6_c0b", "where self >= 1 && self <= 366", bloodshot.TextSpec {
+        x: 78.0, y: 438.0, size_pt: 9.8, face: ui.FACE_MONO, ink: c_rose(a),
+    })
+
+    bloodshot.draw_text(mut v, mut stage, "a6_t1", "POSTCONDITION CONTRACT", bloodshot.TextSpec {
+        x: 362.0, y: 392.0, size_pt: 9.0, face: ui.FACE_MONO, ink: c_hot(a), loose: 1.2,
+    })
+    bloodshot.draw_text(mut v, mut stage, "a6_c1a", "ensures { r => r.0 >= 1 }", bloodshot.TextSpec {
+        x: 362.0, y: 416.0, size_pt: 11.5, face: ui.FACE_MONO, ink: c_white(a),
+    })
+    bloodshot.draw_text(mut v, mut stage, "a6_c1b", "for ... else clean fallback", bloodshot.TextSpec {
+        x: 362.0, y: 438.0, size_pt: 9.8, face: ui.FACE_MONO, ink: c_rose(a),
+    })
+
+    bloodshot.draw_text(mut v, mut stage, "a6_t2", "TYPED SQL + ERRORS", bloodshot.TextSpec {
+        x: 646.0, y: 392.0, size_pt: 9.0, face: ui.FACE_MONO, ink: c_hot(a), loose: 1.2,
+    })
+    bloodshot.draw_text(mut v, mut stage, "a6_c2a", "sql\"SELECT ... FROM logs\"", bloodshot.TextSpec {
+        x: 646.0, y: 416.0, size_pt: 11.2, face: ui.FACE_MONO, ink: c_white(a),
+    })
+    bloodshot.draw_text(mut v, mut stage, "a6_c2b", "fails { ApiError }  ·  @derive(Json)", bloodshot.TextSpec {
+        x: 646.0, y: 438.0, size_pt: 9.4, face: ui.FACE_MONO, ink: c_rose(a),
+    })
+}
+
+// ── Act 7: Verification Matrix & Zero Bloat (Beats 60..70) ──────────────────────
+priv fn draw_act7(r: StageRig, t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let t = bloodshot.secs(t_ns)
+    let g = clock()
+    let pulse = beat_pulse(t_ns)
+    let a = act_env(t_ns, 60, 70)
+    let sk = bloodshot.Sketch.new()
+    draw_2d_bg(mut v, mut sk, a)
+    draw_stage_chrome(mut v, mut stage, mut sk, "07 / 08", "VERIFICATION  ·  FUZZING  ·  LINT", pulse, a)
+
+    // Right side: 5x5 glowing crimson verification node matrix
+    let mx = 548.0; let my = 112.0; let step = 74.0
+    let box_r = ui.Rect.new(512.0, 78.0, 386.0, 382.0)
+    let _ = bloodshot.draw_panel(mut v, "a7_mbox", box_r, bloodshot.PanelSpec {
+        radius: 9.0, fill: c_card(0.65 * a), border: c_wire(0.90 * a), border_w: 1.2,
+    })
+    draw_corner_ticks(mut sk, box_r.x, box_r.y, box_r.w, box_r.h, 12.0, c_crimson(0.85 * a))
+
+    let grid_st = ui.canvas.StrokeStyle { width: 1.0, ink: c_wire_dim(0.70 * a) }
+    for row in 0..5 {
+        let y = my + row.to_f32() * step
+        sk.line(pt(mx, y), pt(mx + 4.0 * step, y), grid_st)
+    }
+    for col in 0..5 {
+        let x = mx + col.to_f32() * step
+        sk.line(pt(x, my), pt(x, my + 4.0 * step), grid_st)
+    }
+
+    // Animated tracer scanning across matrix nodes in snake order
+    let scan_p = bloodshot.ramp(t_ns, g.beat_ns(60), bloodshot.ms(3600))
+    let lit_count = (scan_p * 25.0).to_i64().to_u64()
+    for row in 0..5 {
+        for col in 0..5 {
+            let idx = row * 5 + (if row % 2 == 0 { col } else { 4 - col })
+            let nx = mx + col.to_f32() * step
+            let ny = my + row.to_f32() * step
+            let lit = idx <= lit_count
+            let is_head = idx == lit_count
+            if lit {
+                let rad = if is_head { 11.0 } else { 6.5 }
+                let col_n = if is_head { c_white(a) } else { c_crimson(0.95 * a) }
+                sk.arc(bloodshot.ArcSpec { center: pt(nx, ny), radius: rad, start_rad: 0.0, end_rad: TAU },
+                    ui.canvas.StrokeStyle { width: if is_head { 2.4 } else { 1.8 }, ink: col_n })
+                if is_head {
+                    sk.ripple(bloodshot.RippleSpec {
+                        center_x: nx, center_y: ny, start_radius: 10.0, end_radius: 36.0
+                        width: 1.5, color: c_hot(0.85 * a), progress: 0.45 + 0.35 * pulse,
+                    })
+                }
+            } else {
+                sk.arc(bloodshot.ArcSpec { center: pt(nx, ny), radius: 4.0, start_rad: 0.0, end_rad: TAU },
+                    ui.canvas.StrokeStyle { width: 1.2, ink: c_wire(0.70 * a) })
+            }
+        }
+    }
+
+    // Left: Passed stamp pill + 3 proof badges
+    let pass_u = ease_out_cubic(bloodshot.ramp(t_ns, g.beat_ns(62), bloodshot.ms(320)))
+    let _ = bloodshot.draw_panel(mut v, "a7_pill", ui.Rect.new(62.0, 236.0, 108.0, 32.0), bloodshot.PanelSpec {
+        radius: 16.0, fill: c_crimson(a * pass_u), border: c_white(0.85 * a * pass_u), border_w: 1.2,
+    })
+
+    let badges = [
+        ("blood lint --dead", "0 FINDINGS  ·  0 DEAD"),
+        ("VM TAPE FUZZER", "200 CASES  ·  678 EDGES"),
+        ("pkg/verify", "4 SUITES  ·  800 TRIALS"),
+    ]
+    for i in 0..3 {
+        let by = 292.0 + i.to_f32() * 56.0
+        let bu = ease_out_cubic(bloodshot.ramp(t_ns, g.beat_ns(63) + i * bloodshot.ms(220), bloodshot.ms(280)))
+        let _ = bloodshot.draw_panel(mut v, "a7_b$i", ui.Rect.new(62.0, by, 412.0, 46.0), bloodshot.PanelSpec {
+            radius: 7.0, fill: c_card(a * bu), border: c_wire(0.95 * a * bu), border_w: 1.1,
+        })
+        let _ = bloodshot.draw_panel(mut v, "a7_bd$i", ui.Rect.new(62.0, by + 10.0, 3.0, 26.0), bloodshot.PanelSpec {
+            radius: 1.5, fill: c_crimson(a * bu),
+        })
+    }
+
+    flush_sketch(mut v, mut stage, sk)
+
+    bloodshot.draw_text(mut v, mut stage, "a7_eye", "05 / VERIFIED AT COMPILE & TEST TIME", bloodshot.TextSpec {
+        x: 62.0, y: 80.0, size_pt: 9.5, face: ui.FACE_MONO, ink: c_hot(0.94 * a), loose: 1.4,
+    })
+    let hero_u = ease_out_cubic(bloodshot.ramp(t_ns, g.beat_ns(60), bloodshot.ms(460)))
+    let hero_spot = bloodshot.DisplaySpot {
+        x: 60.0, y: 186.0 + (1.0 - hero_u) * 14.0, align: 0.0, scale: 1.0
+        ink: c_crimson(1.0), top_ink: .Some(c_hot(1.0)), alpha: a * hero_u,
+    }
+    let refl = bloodshot.MirrorReflect {
+        gap_pt: 2.0, opacity: 0.28 * a * hero_u, squash_y: 0.65, depth_cap: 0.65
+        blur_px: 2.0, ripple_x_px: 10.0, ripple_y_px: 1.5, ripple_time_s: t
+    }
+    refl.draw(mut stage, v, r.dl_pass, hero_spot)
+    bloodshot.draw_halated(mut stage, v, halo_crimson(pulse * 0.45), a * hero_u) { mut s =>
+        r.dl_pass.draw(mut s, hero_spot)
+    }
+
+    bloodshot.draw_text(mut v, mut stage, "a7_pt", "PASSED", bloodshot.TextSpec {
+        x: 84.0, y: 245.0, size_pt: 12.5, face: ui.FACE_BOLD, ink: c_white(a * pass_u), loose: 2.2,
+    })
+
+    for i in 0..3 {
+        let by = 292.0 + i.to_f32() * 56.0
+        let bu = ease_out_cubic(bloodshot.ramp(t_ns, g.beat_ns(63) + i * bloodshot.ms(220), bloodshot.ms(280)))
+        let pair = badges[i]
+        bloodshot.draw_text(mut v, mut stage, "a7_bl$i", pair.0, bloodshot.TextSpec {
+            x: 80.0, y: by + 16.0, size_pt: 11.0, face: ui.FACE_MONO, ink: c_rose(a * bu),
+        })
+        bloodshot.draw_text(mut v, mut stage, "a7_bv$i", pair.1, bloodshot.TextSpec {
+            x: 256.0, y: by + 15.0, size_pt: 12.0, face: ui.FACE_TABULAR_MONO, ink: c_white(a * bu),
+        })
+    }
+
+    bloodshot.draw_text(mut v, mut stage, "a7_mf", "pkg/verify  ·  pkg/regex  ·  pkg/log  ·  Clock.Test", bloodshot.TextSpec {
+        x: 544.0, y: 440.0, size_pt: 9.0, face: ui.FACE_MONO, ink: c_rose(0.88 * a), loose: 0.7,
+    })
+}
+
+// ── Act 8: 3D OpenPBR Hero Crane Finale (Beats 70..80) ──────────────────────────
+priv fn draw_act8(r: StageRig, t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let t = bloodshot.secs(t_ns)
+    let g = clock()
+    let pulse = beat_pulse(t_ns)
+    expose_3d(r, t_ns, mut stage.scene3d, camera_finale(t), camera_finale(t + stage.shutter_s))
+    stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
+        log_contrast: 1.08, bloom_threshold: 1.12, bloom_intensity: 0.085
+        halation_intensity: 0.14, bloom_radius_px: 22.0, vignette: 0.26
+    })
+
+    let in_u = ease_out_cubic(bloodshot.ramp(t_ns, g.beat_ns(70), bloodshot.ms(520)))
+    let out_fade = 1.0 - bloodshot.ramp(t_ns, bloodshot.ms(36650), bloodshot.ms(850))
+    let a = in_u * out_fade
+    if a > 0.01 {
+        let spot = bloodshot.DisplaySpot {
+            x: 480.0, y: 382.0 + (1.0 - in_u) * 18.0, align: 0.5, scale: 1.0
+            ink: c_crimson(1.0), top_ink: .Some(c_hot(1.0)), alpha: a,
+        }
+        let refl = bloodshot.MirrorReflect {
+            gap_pt: 3.0, opacity: 0.34 * a, squash_y: 0.74, depth_cap: 0.90
+            blur_px: 2.4, ripple_x_px: 16.0, ripple_y_px: 2.5, ripple_time_s: t
+        }
+        refl.draw(mut stage, v, r.dl_brand, spot)
+        bloodshot.draw_halated(mut stage, v, halo_crimson(pulse * 0.48), a) { mut s =>
+            r.dl_brand.draw(mut s, spot)
+        }
+        let bar_w = 480.0 * ease_out_cubic(bloodshot.ramp(t_ns, g.beat_ns(71), bloodshot.ms(460)))
+        if bar_w > 1.0 {
+            let _ = bloodshot.draw_panel(mut v, "a8_rule", ui.Rect.new(480.0 - bar_w * 0.5, 384.0, bar_w, 1.5), bloodshot.PanelSpec {
+                radius: 0.75, fill: c_crimson(a),
+            })
+        }
+        let sub_a = bloodshot.ramp(t_ns, g.beat_ns(72), bloodshot.ms(420)) * out_fade
+        if sub_a > 0.01 {
+            bloodshot.draw_text(mut v, mut stage, "a8_sub", "TRAIN STRUCTURED.   SHIP NATIVE.", bloodshot.TextSpec {
+                x: r.sub8_x, y: 444.0, size_pt: 13.5, face: ui.FACE_BOLD, ink: c_white(0.96 * sub_a), loose: 2.0,
+            })
+            bloodshot.draw_text(mut v, mut stage, "a8_meta", "6.8 MB SINGLE BINARY   ·   WRITTEN IN BLOOD v0.0.25", bloodshot.TextSpec {
+                x: r.meta8_x, y: 472.0, size_pt: 10.0, face: ui.FACE_MONO, ink: c_hot(0.92 * sub_a), loose: 1.3,
+            })
+        }
+    }
+}
+
+impl bloodshot.Painter for StageRig {
+    fn draw(r: StageRig, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        v.stack("bloodwork_epic", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            let t_ns = sample.t_ns
+            let g = clock()
+            let is_2d = t_ns >= g.beat_ns(8) && t_ns < g.beat_ns(70)
+            if is_2d {
+                stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
+                    bloom_threshold: 0.48, bloom_intensity: 0.16, halation_intensity: 0.22
+                    bloom_radius_px: 22.0, vignette: 0.28, grain: 0.014
+                    grain_seed: (t_ns / 16_000_000u64).to_u32(),
+                })
+            }
+
+            if t_ns < g.beat_ns(8) {
+                draw_act1(r, t_ns, mut stage, mut v)
+            } else if t_ns < g.beat_ns(18) {
+                draw_act2(r, t_ns, mut stage, mut v)
+            } else if t_ns < g.beat_ns(30) {
+                draw_act3(t_ns, mut stage, mut v)
+            } else if t_ns < g.beat_ns(40) {
+                draw_act4(t_ns, mut stage, mut v)
+            } else if t_ns < g.beat_ns(50) {
+                draw_act5(t_ns, mut stage, mut v)
+            } else if t_ns < g.beat_ns(60) {
+                draw_act6(t_ns, mut stage, mut v)
+            } else if t_ns < g.beat_ns(70) {
+                draw_act7(r, t_ns, mut stage, mut v)
+            } else {
+                draw_act8(r, t_ns, mut stage, mut v)
+            }
+        }
+    }
+}
+
+priv fn parse_spp_env() -> u32 needs { std.sys.Env } {
+    let raw = std.sys.Env.var("BLOODSHOT_SPP") ?? ""
+    if raw.len() == 0 { return 28u32 }
+    let acc: u32 = 0u32
+    let saw_digit = false
+    for i in 0..raw.len() {
+        let b = raw.byte(i)
+        if b >= 48u8 && b <= 57u8 {
+            acc = acc * 10u32 + (b - 48u8).to_u32()
+            saw_digit = true
+        } else {
+            break
+        }
+    }
+    if saw_digit && acc >= 1u32 && acc <= 256u32 { acc } else { 28u32 }
+}
+
+priv fn build_scene(wav_path: str, spp: u32) -> bloodshot.Scene<StageRig> needs { bloodshot.TextHost } fails { bloodshot.Error } {
+    let g = bloodshot.Geometry3D {}
+    let dl_brand = bloodshot.DisplayLine.shape("BLOODWORK", bloodshot.DisplayFace {
+        slot: bloodshot.FACE_SERIF, size_pt: 96.0, squeeze: 0.72, tracking_em: 0.04,
+    })?
+    let dl_brand_sm = bloodshot.DisplayLine.shape("BLOODWORK", bloodshot.DisplayFace {
+        slot: bloodshot.FACE_SERIF, size_pt: 58.0, squeeze: 0.72, tracking_em: 0.04,
+    })?
+    let dl_size = bloodshot.DisplayLine.shape("6.8 MB", bloodshot.DisplayFace {
+        slot: bloodshot.FACE_SERIF, size_pt: 84.0, squeeze: 0.72, tracking_em: 0.03,
+    })?
+    let dl_pass = bloodshot.DisplayLine.shape("27 of 27", bloodshot.DisplayFace {
+        slot: bloodshot.FACE_SERIF, size_pt: 92.0, squeeze: 0.72, tracking_em: 0.02,
+    })?
+    let sub8_txt = "TRAIN STRUCTURED.   SHIP NATIVE."
+    let meta8_txt = "6.8 MB SINGLE BINARY   ·   WRITTEN IN BLOOD v0.0.25"
+    let sub8_w = bloodshot.exact_advance(sub8_txt, 13.5, ui.FACE_BOLD) + 31.0 * 2.0
+    let meta8_w = bloodshot.exact_advance(meta8_txt, 10.0, ui.FACE_MONO) + 50.0 * 1.3
+    let rig = StageRig {
+        plate: g.add(competition_plate())
+        barbell: g.add(olympic_barbell())
+        hub_ring: g.add(bloodshot.Mesh3D.ring(0.156, 0.36, 0.242, 0.016, 128))
+        collar: g.add(bloodshot.Mesh3D.ring(0.150, 0.31, 0.22, 0.025, 128))
+        sweep: g.add(bloodshot.Mesh3D.cyclorama(32.0, 12.0, -10.0, 4.0, 12.0))
+        card: g.add(bloodshot.Mesh3D.panel())
+        spp
+        dl_brand: move dl_brand
+        dl_brand_sm: move dl_brand_sm
+        dl_size: move dl_size
+        dl_pass: move dl_pass
+        sub8_x: 480.0 - sub8_w * 0.5
+        meta8_x: 480.0 - meta8_w * 0.5
+    }
+    let gr = clock()
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Intro")
+    seq.seek(gr.beat_ns(8));  let _ = seq.beat("Footprint")
+    seq.seek(gr.beat_ns(18)); let _ = seq.beat("Benchmark")
+    seq.seek(gr.beat_ns(30)); let _ = seq.beat("Programs")
+    seq.seek(gr.beat_ns(40)); let _ = seq.beat("HIIT")
+    seq.seek(gr.beat_ns(50)); let _ = seq.beat("Effects")
+    seq.seek(gr.beat_ns(60)); let _ = seq.beat("Verify")
+    seq.seek(gr.beat_ns(70)); let _ = seq.beat("Finale")
+    seq.seek(bloodshot.ms(DURATION_MS))
+    let clips: Vec<bloodshot.AudioClip> = if wav_path.len() > 0 {
+        [bloodshot.AudioClip.single(wav_path)]
+    } else {
+        []
+    }
+    bloodshot.Scene<StageRig> {
+        title: "Bloodwork Epic", duration_ns: bloodshot.ms(DURATION_MS), tl: seq.compile_timeline()?
+        spec: bloodshot.CanvasSpec.hd1080p60()
+        rig: move rig, geometry: move g, auto_glide: true, audio: clips
+    }
+}
+
+pub fn run(args: Vec<str>) -> u8 needs {
+    std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock,
+    ui.WindowHost, bloodshot.Host, bloodshot.TextHost
+} {
+    let params = try { bloodshot.FilmParams.parse(args)? } catch { u => return cli.report(u) }
+    try {
+        params.apply_cli_overrides()?
+        match params.finish()? {
+            .Some(opts) => {
+                let wav = std.sys.Env.var("BLOODWORK_WAV") ?? "dark_techno_37_5s.wav"
+                let wav_use = if std.sys.Fs.exists(wav) ?? false { wav } else { "" }
+                let spp = parse_spp_env()
+                bloodshot.run_scene_cli(build_scene(wav_use, spp)?, opts)
+            }
+            .None => 0u8
+        }
+    } catch {
+        e => { std.sys.Stdio.eprintln("Bloodwork Epic: ${e.detail}"); 1u8 }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        run(std.os.args())
+    }
+}

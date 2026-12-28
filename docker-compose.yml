@@ -1,0 +1,18 @@
+services:
+  bloodwork:
+    build: .
+    image: ghcr.io/moldux-dartus/bloodwork:latest
+    container_name: bloodwork
+    restart: unless-stopped
+    ports:
+      - "8083:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      GYM_PORT: "8080"
+      GYM_DB_PATH: /data/bloodwork.db
+      GYM_SEEDS_DIR: /app/seeds
+      GYM_WEB_DIR: /app/web
+      TZ: America/Chicago

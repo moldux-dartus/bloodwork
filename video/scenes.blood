@@ -1,0 +1,718 @@
+namespace gym_tracker_video
+
+pub const W: f32 = 1920.0
+pub const H: f32 = 1080.0
+pub const FPS: timeline.Fps = 60u32
+pub const BPM: f64 = 128.0
+pub const BEAT_S: f64 = 0.46875
+pub const TOTAL_BEATS: u64 = 32
+pub const DURATION_S: f64 = 15.0
+pub const TOTAL_FRAMES: u64 = 900
+
+pub fn beat_ns(b: f64) -> u64 {
+    timeline.sec(b * BEAT_S)
+}
+
+// --- Numeric formatting (safe for SVG: never emits NaN or scientific notation) ---
+pub fn clamp01(x: f32) -> f32 {
+    if x < 0.0 { 0.0 }
+    else if x > 1.0 { 1.0 }
+    else { x }
+}
+
+pub fn f1(x: f32) -> str {
+    let neg = x < 0.0
+    let mag = if neg { -x } else { x }
+    let capped = if mag > 99999.0 { 99999.0 } else { mag }
+    let tenths = (capped * 10.0 + 0.5).to_i64()
+    let whole = tenths / 10
+    let frac = tenths % 10
+    let sign = if neg && tenths > 0 { "-" } else { "" }
+    if frac == 0 {
+        "$sign$whole"
+    } else {
+        "$sign$whole.$frac"
+    }
+}
+
+pub fn f2(x: f32) -> str {
+    let neg = x < 0.0
+    let mag = if neg { -x } else { x }
+    let capped = if mag > 99999.0 { 99999.0 } else { mag }
+    let h = (capped * 100.0 + 0.5).to_i64()
+    let whole = h / 100
+    let frac = h % 100
+    let sign = if neg && h > 0 { "-" } else { "" }
+    if frac == 0 {
+        "$sign$whole"
+    } else if frac < 10 {
+        "$sign$whole.0$frac"
+    } else {
+        "$sign$whole.$frac"
+    }
+}
+
+priv fn hex_nibble(v: u8) -> u8 {
+    if v < 10u8 { 48u8 + v } else { 87u8 + v }
+}
+
+// Linear-light color interpolation using Blood's first-party `color` package.
+pub fn mix_hex(a: color.Rgb, b: color.Rgb, t_raw: f32) -> str {
+    let t = clamp01(t_raw)
+    let inv = 1.0 - t
+    let mixed = color.Rgb.new(
+        a.r * inv + b.r * t,
+        a.g * inv + b.g * t,
+        a.b * inv + b.b * t,
+    )
+    let rgb = mixed.to_srgb_u8()
+    let buf = std.bytes.Bytes.with_capacity(7)
+    buf.push_byte(35u8) // '#'
+    for ch in rgb {
+        buf.push_byte(hex_nibble(ch / 16u8))
+        buf.push_byte(hex_nibble(ch % 16u8))
+    }
+    buf.to_str() ?? "#ffffff"
+}
+
+pub fn rgb_hex(c: color.Rgb) -> str {
+    mix_hex(c, c, 0.0)
+}
+
+// Palette (in linear RGB via color.Rgb.from_srgb_u8)
+priv fn c_bg() -> color.Rgb { color.Rgb.from_srgb_u8(7u8, 10u8, 18u8) }
+priv fn c_crimson() -> color.Rgb { color.Rgb.from_srgb_u8(239u8, 68u8, 68u8) }
+priv fn c_indigo() -> color.Rgb { color.Rgb.from_srgb_u8(99u8, 102u8, 241u8) }
+priv fn c_emerald() -> color.Rgb { color.Rgb.from_srgb_u8(16u8, 185u8, 129u8) }
+priv fn c_cyan() -> color.Rgb { color.Rgb.from_srgb_u8(6u8, 182u8, 212u8) }
+priv fn c_coral() -> color.Rgb { color.Rgb.from_srgb_u8(251u8, 113u8, 133u8) }
+
+// Motion helpers powered by Blood's `motion` and `timeline` packages.
+priv fn spring_in(t_ns: u64, start_ns: u64, tok: motion.Token) -> f32 {
+    if t_ns <= start_ns {
+        return 0.0
+    }
+    let dt_s = timeline.to_secs_f32(t_ns - start_ns)
+    motion.sample(tok.enter, 0.0, 0.0, 1.0, dt_s).x
+}
+
+priv fn ease_in(t_ns: u64, start_ns: u64, dur_ms: u64, e: motion.Ease) -> f32 {
+    motion.curve_window(t_ns, start_ns, timeline.ms(dur_ms), e)
+}
+
+priv fn scene_opacity(t_ns: u64, s_ns: u64, e_ns: u64, fade_in_ms: u64, fade_out_ms: u64) -> f32 {
+    if t_ns < s_ns || t_ns > e_ns {
+        return 0.0
+    }
+    let a_in = if fade_in_ms == 0 { 1.0 } else { timeline.ramp(t_ns, s_ns, timeline.ms(fade_in_ms)) }
+    let a_out = if fade_out_ms == 0 {
+        1.0
+    } else {
+        let fo_ns = timeline.ms(fade_out_ms)
+        if t_ns + fo_ns <= e_ns { 1.0 } else { 1.0 - timeline.ramp(t_ns, e_ns - fo_ns, fo_ns) }
+    }
+    clamp01(a_in * a_out)
+}
+
+priv fn rect_svg(x: f32, y: f32, w: f32, h: f32, r: f32, fill: str, stroke: str, sw: f32, op: f32) -> str {
+    let sx = f1(x)
+    let sy = f1(y)
+    let sw_s = f1(w)
+    let sh = f1(h)
+    let sr = f1(r)
+    let sop = f2(clamp01(op))
+    if sw > 0.0 {
+        let ssw = f1(sw)
+        "<rect x=\"$sx\" y=\"$sy\" width=\"$sw_s\" height=\"$sh\" rx=\"$sr\" fill=\"$fill\" fill-opacity=\"$sop\" stroke=\"$stroke\" stroke-width=\"$ssw\" stroke-opacity=\"$sop\"/>\n"
+    } else {
+        "<rect x=\"$sx\" y=\"$sy\" width=\"$sw_s\" height=\"$sh\" rx=\"$sr\" fill=\"$fill\" fill-opacity=\"$sop\"/>\n"
+    }
+}
+
+priv fn text_svg(x: f32, y: f32, size: f32, weight: str, fill: str, anchor: str, font: str, body: str, op: f32, ls: f32) -> str {
+    let sx = f1(x)
+    let sy = f1(y)
+    let ss = f1(size)
+    let sop = f2(clamp01(op))
+    let ls_attr = if ls > 0.0 || ls < 0.0 { " letter-spacing=\"${f1(ls)}\"" } else { "" }
+    "<text x=\"$sx\" y=\"$sy\" font-family=\"$font\" font-size=\"$ss\" font-weight=\"$weight\" fill=\"$fill\" fill-opacity=\"$sop\" text-anchor=\"$anchor\"$ls_attr>$body</text>\n"
+}
+
+priv fn g_translate_scale(tx: f32, ty: f32, sc: f32, cx: f32, cy: f32, op: f32, inner: str) -> str {
+    let sop = f2(clamp01(op))
+    let stx = f1(tx)
+    let sty = f1(ty)
+    let ssc = f2(sc)
+    let scx = f1(cx)
+    let scy = f1(cy)
+    "<g opacity=\"$sop\" transform=\"translate($stx,$sty) translate($scx,$scy) scale($ssc) translate(-$scx,-$scy)\">\n$inner</g>\n"
+}
+
+priv fn push_defs(mut out: str) {
+    out.push("<defs>\n")
+    // Ambient radial glow gradients
+    out.push("<radialGradient id=\"glowCrimson\" cx=\"50%\" cy=\"50%\" r=\"50%\"><stop offset=\"0%\" stop-color=\"#ef4444\" stop-opacity=\"0.34\"/><stop offset=\"55%\" stop-color=\"#dc2626\" stop-opacity=\"0.10\"/><stop offset=\"100%\" stop-color=\"#070a12\" stop-opacity=\"0\"/></radialGradient>\n")
+    out.push("<radialGradient id=\"glowIndigo\" cx=\"50%\" cy=\"50%\" r=\"50%\"><stop offset=\"0%\" stop-color=\"#6366f1\" stop-opacity=\"0.32\"/><stop offset=\"55%\" stop-color=\"#4f46e5\" stop-opacity=\"0.09\"/><stop offset=\"100%\" stop-color=\"#070a12\" stop-opacity=\"0\"/></radialGradient>\n")
+    out.push("<radialGradient id=\"glowEmerald\" cx=\"50%\" cy=\"50%\" r=\"50%\"><stop offset=\"0%\" stop-color=\"#10b981\" stop-opacity=\"0.28\"/><stop offset=\"55%\" stop-color=\"#059669\" stop-opacity=\"0.08\"/><stop offset=\"100%\" stop-color=\"#070a12\" stop-opacity=\"0\"/></radialGradient>\n")
+    out.push("<radialGradient id=\"glowCyan\" cx=\"50%\" cy=\"50%\" r=\"50%\"><stop offset=\"0%\" stop-color=\"#06b6d4\" stop-opacity=\"0.30\"/><stop offset=\"55%\" stop-color=\"#0284c7\" stop-opacity=\"0.08\"/><stop offset=\"100%\" stop-color=\"#070a12\" stop-opacity=\"0\"/></radialGradient>\n")
+    out.push("<radialGradient id=\"glowCoral\" cx=\"50%\" cy=\"50%\" r=\"50%\"><stop offset=\"0%\" stop-color=\"#fb7185\" stop-opacity=\"0.34\"/><stop offset=\"55%\" stop-color=\"#e11d48\" stop-opacity=\"0.10\"/><stop offset=\"100%\" stop-color=\"#070a12\" stop-opacity=\"0\"/></radialGradient>\n")
+    // Accent gradients
+    out.push("<linearGradient id=\"barAccent\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"0%\"><stop offset=\"0%\" stop-color=\"#ef4444\"/><stop offset=\"52%\" stop-color=\"#a855f7\"/><stop offset=\"100%\" stop-color=\"#6366f1\"/></linearGradient>\n")
+    out.push("<linearGradient id=\"titleGrad\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"100%\"><stop offset=\"0%\" stop-color=\"#ffffff\"/><stop offset=\"100%\" stop-color=\"#cbd5e1\"/></linearGradient>\n")
+    out.push("<linearGradient id=\"cardBg\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\"><stop offset=\"0%\" stop-color=\"#131c31\" stop-opacity=\"0.96\"/><stop offset=\"100%\" stop-color=\"#0b1120\" stop-opacity=\"0.96\"/></linearGradient>\n")
+    out.push("<linearGradient id=\"cardHi\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"100%\"><stop offset=\"0%\" stop-color=\"#1e1b4b\" stop-opacity=\"0.95\"/><stop offset=\"100%\" stop-color=\"#0f172a\" stop-opacity=\"0.96\"/></linearGradient>\n")
+    // Subtle dot grid pattern
+    out.push("<pattern id=\"dotGrid\" width=\"48\" height=\"48\" patternUnits=\"userSpaceOnUse\"><circle cx=\"2\" cy=\"2\" r=\"1.3\" fill=\"#94a3b8\" fill-opacity=\"0.14\"/></pattern>\n")
+    out.push("<filter id=\"softGlow\" x=\"-30%\" y=\"-30%\" width=\"160%\" height=\"160%\"><feGaussianBlur stdDeviation=\"10\" result=\"b\"/><feMerge><feMergeNode in=\"b\"/><feMergeNode in=\"SourceGraphic\"/></feMerge></filter>\n")
+    out.push("</defs>\n")
+}
+
+priv fn push_backdrop(mut out: str, t_ns: u64) {
+    let t = timeline.to_secs_f32(t_ns)
+    out.push("<rect x=\"0\" y=\"0\" width=\"1920\" height=\"1080\" fill=\"#070a12\"/>\n")
+
+    // Slow drifting ambient blooms shifted by scene mood
+    let d1 = t * 18.0
+    let bx1 = 420.0 + d1
+    let by1 = 280.0 + (if t < 8.0 { t * 14.0 } else { (16.0 - t) * 14.0 })
+    let bx2 = 1520.0 - d1
+    let by2 = 760.0 - (if t < 8.0 { t * 12.0 } else { (16.0 - t) * 12.0 })
+
+    // Scene 4 uses emerald + coral/cyan, Scene 5 uses indigo + emerald
+    let g1_id = if t >= 7.8 && t < 10.9 {
+        if t < 9.375 { "glowCoral" } else { "glowCyan" }
+    } else {
+        "glowCrimson"
+    }
+    let g2_id = if t >= 7.8 && t < 13.6 { "glowEmerald" } else { "glowIndigo" }
+
+    out.push("<circle cx=\"${f1(bx1)}\" cy=\"${f1(by1)}\" r=\"640\" fill=\"url(#$g1_id)\"/>\n")
+    out.push("<circle cx=\"${f1(bx2)}\" cy=\"${f1(by2)}\" r=\"680\" fill=\"url(#$g2_id)\"/>\n")
+    out.push("<rect x=\"0\" y=\"0\" width=\"1920\" height=\"1080\" fill=\"url(#dotGrid)\"/>\n")
+
+    // Subtle horizontal scan hairline
+    out.push("<line x1=\"0\" y1=\"1074\" x2=\"1920\" y2=\"1074\" stroke=\"#1e293b\" stroke-width=\"6\"/>\n")
+    let prog_w = clamp01(t / DURATION_S.to_f32()) * 1920.0
+    out.push("<rect x=\"0\" y=\"1071\" width=\"${f1(prog_w)}\" height=\"9\" fill=\"url(#barAccent)\"/>\n")
+
+    // Persistent minimal chrome during content scenes (Scenes 2..5)
+    let hud_op = scene_opacity(t_ns, beat_ns(5.15), beat_ns(29.0), 300, 300)
+    if hud_op > 0.01 {
+        let sop = f2(hud_op)
+        out.push("<g opacity=\"$sop\">\n")
+        out.push("<circle cx=\"110\" cy=\"68\" r=\"7\" fill=\"#ef4444\"/>\n")
+        out.push(text_svg(128.0, 74.0, 19.0, "700", "#cbd5e1", "start", "Liberation Sans", "BLOODWORK", 1.0, 2.8))
+        out.push(text_svg(1816.0, 74.0, 17.0, "600", "#64748b", "end", "DejaVu Sans Mono", "BLOOD v0.0.25", 1.0, 1.5))
+        out.push("</g>\n")
+    }
+}
+
+// =========================================================================
+// Scene 1: Kinetic Title Drop (0.0s - 2.5s, beats 0 - 5)
+// =========================================================================
+priv fn render_scene1(t_ns: u64) -> str {
+    let s_ns = beat_ns(0.0)
+    let e_ns = beat_ns(5.4)
+    let sop = scene_opacity(t_ns, s_ns, e_ns, 0, 320)
+    if sop <= 0.005 { return "" }
+
+    let out = ""
+    // Pill badge
+    let b_p = spring_in(t_ns, beat_ns(0.1), motion.POP)
+    let b_y = (1.0 - b_p) * -28.0
+    let pill = rect_svg(780.0, 248.0, 360.0, 48.0, 24.0, "#1e1218", "#ef4444", 1.5, 1.0)
+    pill.push("<circle cx=\"812\" cy=\"272\" r=\"6\" fill=\"#ef4444\"/>\n")
+    pill.push(text_svg(972.0, 279.0, 19.0, "700", "#fca5a5", "middle", "DejaVu Sans Mono", "BUILT IN BLOOD v0.0.25", 1.0, 1.8))
+    out.push(g_translate_scale(0.0, b_y, 0.85 + 0.15 * b_p, 960.0, 272.0, clamp01(b_p * 1.4), pill))
+
+    // Main title slam
+    let t_p = spring_in(t_ns, beat_ns(0.5), motion.SNAP)
+    let t_sc = 0.78 + 0.22 * t_p
+    let t_y = (1.0 - t_p) * 38.0
+    let title = text_svg(960.0, 456.0, 152.0, "700", "url(#titleGrad)", "middle", "Liberation Sans", "BLOODWORK", 1.0, 7.5)
+    out.push(g_translate_scale(0.0, t_y, t_sc, 960.0, 418.0, clamp01(t_p * 1.6), title))
+
+    // Animated crimson -> indigo glowing divider rule
+    let bar_u = ease_in(t_ns, beat_ns(1.0), 420, motion.Ease.crisp())
+    let bar_w = bar_u * 680.0
+    let bar_x = 960.0 - bar_w * 0.5
+    if bar_w > 2.0 {
+        out.push("<rect x=\"${f1(bar_x)}\" y=\"498\" width=\"${f1(bar_w)}\" height=\"7\" rx=\"3.5\" fill=\"url(#barAccent)\" filter=\"url(#softGlow)\"/>\n")
+    }
+
+    // Tagline
+    let tag_u = ease_in(t_ns, beat_ns(1.4), 380, motion.Ease.glide())
+    let tag_y = (1.0 - tag_u) * 20.0
+    let tag = text_svg(960.0, 578.0, 32.0, "400", "#cbd5e1", "middle", "Liberation Sans", "Structured Training  ·  Single Native Binary  ·  Zero JS Build", 1.0, 0.5)
+    out.push(g_translate_scale(0.0, tag_y, 1.0, 960.0, 568.0, tag_u, tag))
+
+    // 4 staggered stat pills
+    let labels: Vec<str> = ["5 Programs", "269 Exercises", "SQLite WAL", "Offline PWA"]
+    let accents: Vec<str> = ["#ef4444", "#818cf8", "#10b981", "#22d3ee"]
+    let st = timeline.Stagger.new(beat_ns(2.0), beat_ns(0.35), 4u32)
+    let pill_w: f32 = 248.0
+    let gap: f32 = 26.0
+    let row_w = 4.0 * pill_w + 3.0 * gap
+    let start_x = 960.0 - row_w * 0.5
+    for i in 0..4 {
+        let p = spring_in(t_ns, st.at(i), motion.POP)
+        if p > 0.01 {
+            let px = start_x + i.to_f32() * (pill_w + gap)
+            let py: f32 = 668.0
+            let card = rect_svg(px, py, pill_w, 68.0, 16.0, "url(#cardBg)", accents[i], 1.5, 1.0)
+            card.push("<circle cx=\"${f1(px + 28.0)}\" cy=\"${f1(py + 34.0)}\" r=\"6\" fill=\"${accents[i]}\"/>\n")
+            card.push(text_svg(px + pill_w * 0.5 + 10.0, py + 42.0, 23.0, "700", "#f8fafc", "middle", "Liberation Sans", labels[i], 1.0, 0.4))
+            out.push(g_translate_scale(0.0, (1.0 - p) * 28.0, 0.86 + 0.14 * p, px + pill_w * 0.5, py + 34.0, clamp01(p * 1.5), card))
+        }
+    }
+
+    // Subtle exit zoom
+    let exit_u = ease_in(t_ns, beat_ns(4.7), 350, motion.Ease.exit())
+    g_translate_scale(0.0, 0.0, 1.0 + 0.04 * exit_u, 960.0, 540.0, sop, out)
+}
+
+// =========================================================================
+// Scene 2: Zero-Click Inline Benchmarks & Logging (2.5s - 5.5s, beats 5 - 11)
+// =========================================================================
+priv fn render_scene2(t_ns: u64) -> str {
+    let s_ns = beat_ns(5.0)
+    let e_ns = beat_ns(11.3)
+    let sop = scene_opacity(t_ns, s_ns, e_ns, 260, 280)
+    if sop <= 0.005 { return "" }
+
+    let out = ""
+    // Left editorial column
+    let h_p = spring_in(t_ns, beat_ns(5.1), motion.GLIDE)
+    let left = ""
+    left.push(text_svg(120.0, 326.0, 21.0, "700", "#f87171", "start", "DejaVu Sans Mono", "01  ·  INLINE BENCHMARKS", 1.0, 2.4))
+    left.push(text_svg(120.0, 424.0, 74.0, "700", "#f8fafc", "start", "Liberation Sans", "Know what you hit.", 1.0, -1.2))
+    left.push(text_svg(120.0, 512.0, 74.0, "700", "#94a3b8", "start", "Liberation Sans", "Never dig through", 1.0, -1.2))
+    left.push(text_svg(120.0, 600.0, 74.0, "700", "#94a3b8", "start", "Liberation Sans", "history.", 1.0, -1.2))
+    left.push(text_svg(120.0, 684.0, 26.0, "400", "#64748b", "start", "Liberation Sans", "Every card surfaces your last clean round,", 1.0, 0.2))
+    left.push(text_svg(120.0, 722.0, 26.0, "400", "#64748b", "start", "Liberation Sans", "sick/fatigue tags, and ad-hoc swaps inline.", 1.0, 0.2))
+    out.push(g_translate_scale((1.0 - h_p) * -36.0, 0.0, 1.0, 420.0, 500.0, clamp01(h_p * 1.4), left))
+
+    // Right floating workout card
+    let c_p = spring_in(t_ns, beat_ns(5.4), motion.SETTLE)
+    let cx: f32 = 900.0
+    let cy: f32 = 224.0
+    let cw: f32 = 900.0
+    let ch: f32 = 626.0
+    let card = ""
+    // Card shell
+    card.push(rect_svg(cx, cy, cw, ch, 26.0, "url(#cardBg)", "#334155", 1.6, 1.0))
+    // Top subtle highlight sheen
+    card.push("<line x1=\"${f1(cx + 30.0)}\" y1=\"${f1(cy + 1.0)}\" x2=\"${f1(cx + cw - 30.0)}\" y2=\"${f1(cy + 1.0)}\" stroke=\"#94a3b8\" stroke-width=\"1.2\" stroke-opacity=\"0.35\"/>\n")
+
+    // Card header: Bench Press + inline 3 × 6-8 + Swap
+    card.push(text_svg(cx + 46.0, cy + 80.0, 44.0, "700", "#f8fafc", "start", "Liberation Sans", "Bench Press", 1.0, -0.5))
+    card.push(rect_svg(cx + 332.0, cy + 44.0, 118.0, 44.0, 12.0, "#1e293b", "#475569", 1.2, 1.0))
+    card.push(text_svg(cx + 391.0, cy + 74.0, 22.0, "700", "#e2e8f0", "middle", "DejaVu Sans Mono", "3 × 6-8", 1.0, 0.0))
+    // Swap button
+    card.push(rect_svg(cx + cw - 156.0, cy + 40.0, 112.0, 50.0, 14.0, "#1e293b", "#475569", 1.2, 1.0))
+    card.push(text_svg(cx + cw - 100.0, cy + 73.0, 21.0, "600", "#cbd5e1", "middle", "Liberation Sans", "Swap", 1.0, 0.3))
+
+    // Neutral benchmark banner (fades in at beat 6.0)
+    let bm_u = ease_in(t_ns, beat_ns(6.0), 340, motion.Ease.crisp())
+    let bx = cx + 44.0
+    let by = cy + 126.0
+    let bw = cw - 88.0
+    let bm = ""
+    bm.push(rect_svg(bx, by, bw, 112.0, 16.0, "#172033", "#334155", 1.3, 1.0))
+    bm.push(rect_svg(bx, by + 18.0, 5.0, 76.0, 2.5, "#60a5fa", "", 0.0, 1.0))
+    bm.push(text_svg(bx + 26.0, by + 44.0, 23.0, "600", "#cbd5e1", "start", "Liberation Sans", "Prev Day 1:  7, 6, 6 @ 160", 1.0, 0.2))
+    bm.push(rect_svg(bx + 340.0, by + 21.0, 78.0, 32.0, 16.0, "#451a24", "#f43f5e", 1.2, 1.0))
+    bm.push(text_svg(bx + 379.0, by + 44.0, 18.0, "700", "#fda4af", "middle", "Liberation Sans", "Sick", 1.0, 0.2))
+    bm.push(text_svg(bx + 26.0, by + 86.0, 23.0, "700", "#34d399", "start", "Liberation Sans", "Last clean (Day 1):  8, 7, 7 @ 180", 1.0, 0.2))
+    card.push(g_translate_scale(0.0, (1.0 - bm_u) * 14.0, 1.0, cx + cw * 0.5, by + 56.0, bm_u, bm))
+
+    // Table header
+    let th_y = cy + 286.0
+    card.push(text_svg(cx + 68.0, th_y, 16.0, "700", "#64748b", "middle", "DejaVu Sans Mono", "#", 1.0, 1.5))
+    card.push(text_svg(cx + 228.0, th_y, 16.0, "700", "#64748b", "middle", "DejaVu Sans Mono", "WEIGHT", 1.0, 1.5))
+    card.push(text_svg(cx + 536.0, th_y, 16.0, "700", "#64748b", "middle", "DejaVu Sans Mono", "REPS", 1.0, 1.5))
+    card.push(text_svg(cx + 784.0, th_y, 16.0, "700", "#64748b", "middle", "DejaVu Sans Mono", "DONE", 1.0, 1.5))
+
+    // 3 animated set rows with steppers & checkmarks popping on beats 7, 8, 9
+    let reps_list: Vec<str> = ["8", "8", "7"]
+    let hit_beats: Vec<f64> = [7.0, 8.0, 9.0]
+    for i in 0..3 {
+        let ry = cy + 312.0 + i.to_f32() * 94.0
+        let hit_ns = beat_ns(hit_beats[i])
+        let done_p = spring_in(t_ns, hit_ns, motion.POP)
+        let is_done = t_ns >= hit_ns
+        let fl = timeline.flash(t_ns, hit_ns, timeline.ms(320))
+        let row_fill = mix_hex(color.Rgb.from_srgb_u8(15u8, 23u8, 42u8), color.Rgb.from_srgb_u8(10u8, 46u8, 36u8), if is_done { 0.72 + fl * 0.25 } else { 0.0 })
+        let row_stroke = mix_hex(color.Rgb.from_srgb_u8(51u8, 65u8, 85u8), c_emerald(), if is_done { 0.7 + fl * 0.3 } else { 0.0 })
+
+        card.push(rect_svg(cx + 44.0, ry, cw - 88.0, 74.0, 16.0, row_fill, row_stroke, 1.4, 1.0))
+        card.push(text_svg(cx + 68.0, ry + 46.0, 24.0, "700", "#94a3b8", "middle", "DejaVu Sans Mono", "${i + 1}", 1.0, 0.0))
+
+        // Weight input box
+        card.push(rect_svg(cx + 120.0, ry + 13.0, 216.0, 48.0, 11.0, "#0b1120", "#334155", 1.2, 1.0))
+        card.push(text_svg(cx + 228.0, ry + 46.0, 26.0, "700", "#f8fafc", "middle", "DejaVu Sans Mono", "180", 1.0, 0.5))
+
+        // Unified dark - / + Reps stepper
+        card.push(rect_svg(cx + 382.0, ry + 13.0, 62.0, 48.0, 11.0, "#0f172a", "#475569", 1.2, 1.0))
+        card.push(text_svg(cx + 413.0, ry + 45.0, 28.0, "700", "#cbd5e1", "middle", "DejaVu Sans Mono", "−", 1.0, 0.0))
+        card.push(rect_svg(cx + 454.0, ry + 13.0, 164.0, 48.0, 11.0, "#0b1120", "#334155", 1.2, 1.0))
+        card.push(text_svg(cx + 536.0, ry + 46.0, 26.0, "700", "#f8fafc", "middle", "DejaVu Sans Mono", reps_list[i], 1.0, 0.5))
+        card.push(rect_svg(cx + 628.0, ry + 13.0, 62.0, 48.0, 11.0, "#0f172a", "#475569", 1.2, 1.0))
+        card.push(text_svg(cx + 659.0, ry + 45.0, 28.0, "700", "#cbd5e1", "middle", "DejaVu Sans Mono", "+", 1.0, 0.0))
+
+        // Check button
+        let chk_sc = if is_done { 0.85 + 0.15 * done_p } else { 1.0 }
+        let chk_fill = mix_hex(color.Rgb.from_srgb_u8(30u8, 41u8, 59u8), c_emerald(), if is_done { 1.0 } else { 0.0 })
+        let chk_ink = if is_done { "#052e16" } else { "#64748b" }
+        let chk = rect_svg(cx + 748.0, ry + 13.0, 72.0, 48.0, 12.0, chk_fill, row_stroke, 1.2, 1.0)
+        chk.push(text_svg(cx + 784.0, ry + 46.0, 26.0, "700", chk_ink, "middle", "DejaVu Sans", "✓", 1.0, 0.0))
+        card.push(g_translate_scale(0.0, 0.0, chk_sc, cx + 784.0, ry + 37.0, 1.0, chk))
+    }
+
+    // Bottom subtle action footer
+    card.push(text_svg(cx + 46.0, cy + 598.0, 17.0, "600", "#64748b", "start", "DejaVu Sans Mono", "Edit Sets   ·   350ms debounced autosave", 1.0, 0.6))
+
+    out.push(g_translate_scale((1.0 - c_p) * 56.0, 0.0, 0.94 + 0.06 * c_p, cx + cw * 0.5, cy + ch * 0.5, clamp01(c_p * 1.4), card))
+    g_translate_scale(0.0, 0.0, 1.0, 960.0, 540.0, sop, out)
+}
+
+// =========================================================================
+// Scene 3: 5 Structured Programs & Block Reordering (5.5s - 8.5s, beats 11 - 17)
+// =========================================================================
+priv fn render_scene3(t_ns: u64) -> str {
+    let s_ns = beat_ns(11.0)
+    let e_ns = beat_ns(17.3)
+    let sop = scene_opacity(t_ns, s_ns, e_ns, 260, 280)
+    if sop <= 0.005 { return "" }
+
+    let out = ""
+    // Centered editorial header
+    let h_p = spring_in(t_ns, beat_ns(11.1), motion.GLIDE)
+    let hdr = ""
+    hdr.push(text_svg(960.0, 176.0, 21.0, "700", "#818cf8", "middle", "DejaVu Sans Mono", "02  ·  RELATIVE CYCLES", 1.0, 2.4))
+    hdr.push(text_svg(960.0, 258.0, 74.0, "700", "#f8fafc", "middle", "Liberation Sans", "No calendar lock-in. Real routines, built in.", 1.0, -1.2))
+    out.push(g_translate_scale(0.0, (1.0 - h_p) * 24.0, 1.0, 960.0, 220.0, clamp01(h_p * 1.5), hdr))
+
+    // 5 program cards (row of 5 across 1920px: 5*312 + 4*28 = 1672 -> start_x = 124)
+    let names: Vec<str> = ["Break-in U/L", "UD2.0 Standard", "UD2.0 Mass", "The Taskmaster", "Warlock 8w"]
+    let subs: Vec<str> = ["Lyle McDonald", "Lyle McDonald", "Lyle McDonald", "John Meadows", "John Meadows"]
+    let metas: Vec<str> = ["7-Day Cycle", "7-Day Cycle", "8-Day Cycle", "112d · 4 Blocks", "56d · 248 Videos"]
+    let badges: Vec<str> = ["4 Training Days", "Depletion + Power", "Mass Variant", "Reorderable", "Upper / Lower"]
+    let colors: Vec<str> = ["#64748b", "#38bdf8", "#a78bfa", "#ef4444", "#10b981"]
+    let st = timeline.Stagger.new(beat_ns(11.6), beat_ns(0.22), 5u32)
+    let card_w: f32 = 312.0
+    let gap: f32 = 28.0
+    let sx: f32 = 124.0
+    let cy: f32 = 336.0
+    let ch: f32 = 292.0
+    for i in 0..5 {
+        let p = spring_in(t_ns, st.at(i), motion.POP)
+        if p > 0.01 {
+            let px = sx + i.to_f32() * (card_w + gap)
+            let is_hi = i == 3
+            let bg = if is_hi { "url(#cardHi)" } else { "url(#cardBg)" }
+            let border = if is_hi { "#ef4444" } else { "#334155" }
+            let bw: f32 = if is_hi { 2.4 } else { 1.4 }
+            let pc = ""
+            pc.push(rect_svg(px, cy, card_w, ch, 22.0, bg, border, bw, 1.0))
+            // Top accent strip
+            pc.push(rect_svg(px + 28.0, cy + 28.0, 56.0, 6.0, 3.0, colors[i], "", 0.0, 1.0))
+            pc.push(text_svg(px + 28.0, cy + 92.0, 29.0, "700", "#f8fafc", "start", "Liberation Sans", names[i], 1.0, -0.3))
+            pc.push(text_svg(px + 28.0, cy + 128.0, 20.0, "400", "#94a3b8", "start", "Liberation Sans", subs[i], 1.0, 0.0))
+            pc.push(text_svg(px + 28.0, cy + 196.0, 24.0, "700", "#e2e8f0", "start", "DejaVu Sans Mono", metas[i], 1.0, 0.0))
+            pc.push(rect_svg(px + 28.0, cy + 224.0, card_w - 56.0, 38.0, 10.0, "#1e293b", colors[i], 1.0, 1.0))
+            pc.push(text_svg(px + card_w * 0.5, cy + 250.0, 17.0, "700", "#f1f5f9", "middle", "DejaVu Sans Mono", badges[i], 1.0, 0.4))
+            out.push(g_translate_scale(0.0, (1.0 - p) * 34.0, 0.9 + 0.1 * p, px + card_w * 0.5, cy + ch * 0.5, clamp01(p * 1.5), pc))
+        }
+    }
+
+    // Bottom 4-block reorder demonstration ribbon (Legs glides into slot 0 on beat 14!)
+    let rib_u = ease_in(t_ns, beat_ns(12.8), 320, motion.Ease.crisp())
+    let rib_x: f32 = 196.0
+    let rib_y: f32 = 708.0
+    let rib_w: f32 = 1528.0
+    let rib = ""
+    rib.push(rect_svg(rib_x, rib_y, rib_w, 212.0, 24.0, "url(#cardBg)", "#334155", 1.5, 1.0))
+    rib.push(text_svg(rib_x + 36.0, rib_y + 44.0, 17.0, "700", "#94a3b8", "start", "DejaVu Sans Mono", "CUSTOM BLOCK ORDER  ·  PREVENT BACK-TO-BACK REPEATS", 1.0, 1.6))
+
+    let swap_p = spring_in(t_ns, beat_ns(14.0), motion.GLIDE)
+    let swap_c = clamp01(swap_p)
+    let b_titles: Vec<str> = ["Back", "Chest &amp; Shoulders", "Legs", "Arms"]
+    let b_weeks: Vec<str> = ["Weeks 1–4", "Weeks 5–8", "Weeks 9–12", "Weeks 13–16"]
+    let b_cols: Vec<str> = ["#6366f1", "#38bdf8", "#ef4444", "#10b981"]
+    let slot_w: f32 = 344.0
+    let slot_gap: f32 = 26.0
+    let slot_x0 = rib_x + 36.0
+    let slot_y = rib_y + 76.0
+    for i in 0..4 {
+        let base_x = slot_x0 + i.to_f32() * (slot_w + slot_gap)
+        // Block 2 (Legs) arcs left into slot 0; Back shifts right +1; Chest & Shoulders shifts right +1; Arms stays
+        let dx: f32 = if i == 2 {
+            -2.0 * (slot_w + slot_gap) * swap_p
+        } else if i == 0 || i == 1 {
+            (slot_w + slot_gap) * swap_p
+        } else {
+            0.0
+        }
+        let dy: f32 = if i == 2 {
+            // Smooth parabolic lift arc during the move
+            -46.0 * (4.0 * swap_c * (1.0 - swap_c))
+        } else {
+            0.0
+        }
+        let is_legs = i == 2
+        let stroke = if is_legs && swap_p > 0.05 { "#ef4444" } else { b_cols[i] }
+        let sw: f32 = if is_legs && swap_p > 0.05 { 2.6 } else { 1.4 }
+        let blk = rect_svg(base_x + dx, slot_y + dy, slot_w, 104.0, 16.0, if is_legs { "#24131c" } else { "#111b2f" }, stroke, sw, 1.0)
+        blk.push(rect_svg(base_x + dx + 18.0, slot_y + dy + 20.0, 8.0, 64.0, 4.0, b_cols[i], "", 0.0, 1.0))
+        blk.push(text_svg(base_x + dx + 44.0, slot_y + dy + 50.0, 26.0, "700", "#f8fafc", "start", "Liberation Sans", b_titles[i], 1.0, -0.2))
+        blk.push(text_svg(base_x + dx + 44.0, slot_y + dy + 82.0, 18.0, "600", "#94a3b8", "start", "DejaVu Sans Mono", b_weeks[i], 1.0, 0.3))
+        if is_legs && swap_p > 0.25 {
+            blk.push(text_svg(base_x + dx + slot_w - 22.0, slot_y + dy + 36.0, 15.0, "700", "#fca5a5", "end", "DejaVu Sans Mono", "FOCUS", clamp01((swap_p - 0.25) * 2.0), 1.2))
+        }
+        rib.push(blk)
+    }
+    // Render Legs last if we wanted z-order, already clearly arched above!
+    out.push(g_translate_scale(0.0, (1.0 - rib_u) * 32.0, 1.0, 960.0, rib_y + 106.0, rib_u, rib))
+
+    g_translate_scale(0.0, 0.0, 1.0, 960.0, 540.0, sop, out)
+}
+
+// =========================================================================
+// Scene 4: Live Dual-Ring HIIT Cardio Dial (8.5s - 11.5s, beats 17 - 23)
+// =========================================================================
+priv fn render_scene4(t_ns: u64) -> str {
+    let s_ns = beat_ns(17.0)
+    let e_ns = beat_ns(23.3)
+    let sop = scene_opacity(t_ns, s_ns, e_ns, 260, 280)
+    if sop <= 0.005 { return "" }
+
+    let out = ""
+    let local_s = timeline.to_secs_f32(t_ns - s_ns)
+    // Flip from SPRINT -> REST right at beat 20 (10.0s, local_s = 1.5s)
+    let is_rest = t_ns >= beat_ns(20.0)
+    let flip_u = clamp01(timeline.ramp(t_ns, beat_ns(20.0), timeline.ms(260)))
+    let fl = timeline.flash(t_ns, beat_ns(20.0), timeline.ms(380))
+    let phase_color = mix_hex(c_coral(), c_cyan(), flip_u)
+    let phase_label = if is_rest { "REST" } else { "SPRINT" }
+
+    // Left editorial column
+    let h_p = spring_in(t_ns, beat_ns(17.1), motion.GLIDE)
+    let left = ""
+    left.push(text_svg(120.0, 310.0, 21.0, "700", "#34d399", "start", "DejaVu Sans Mono", "03  ·  GUIDED CARDIO", 1.0, 2.4))
+    left.push(text_svg(120.0, 408.0, 74.0, "700", "#f8fafc", "start", "Liberation Sans", "LISS &amp; HIIT.", 1.0, -1.2))
+    left.push(text_svg(120.0, 496.0, 74.0, "700", "#94a3b8", "start", "Liberation Sans", "Live dual-ring dial.", 1.0, -1.2))
+    left.push(text_svg(120.0, 570.0, 25.0, "400", "#64748b", "start", "Liberation Sans", "Web Audio chimes, haptics, Wake Lock,", 1.0, 0.2))
+    left.push(text_svg(120.0, 608.0, 25.0, "400", "#64748b", "start", "Liberation Sans", "and built-in Stubborn Fat Protocol 2.0.", 1.0, 0.2))
+
+    // 3 protocol chips
+    let p_names: Vec<str> = ["LISS Steady State · 30m", "Simple HIIT · 8 × 30s/60s", "Stubborn Fat 2.0 · Active"]
+    for i in 0..3 {
+        let py = 668.0 + i.to_f32() * 64.0
+        let active = i == 2
+        let fill = if active { "#0c2b24" } else { "#111827" }
+        let border = if active { "#10b981" } else { "#334155" }
+        let ink = if active { "#6ee7b7" } else { "#94a3b8" }
+        left.push(rect_svg(120.0, py, 396.0, 48.0, 14.0, fill, border, if active { 1.8 } else { 1.2 }, 1.0))
+        if active {
+            left.push("<circle cx=\"150\" cy=\"${f1(py + 24.0)}\" r=\"6\" fill=\"#10b981\"/>\n")
+        }
+        left.push(text_svg(if active { 170.0 } else { 146.0 }, py + 31.0, 20.0, "700", ink, "start", "Liberation Sans", p_names[i], 1.0, 0.2))
+    }
+    out.push(g_translate_scale((1.0 - h_p) * -36.0, 0.0, 1.0, 400.0, 520.0, clamp01(h_p * 1.4), left))
+
+    // Right dual-ring SVG dial centered at (1330, 540)
+    let d_p = spring_in(t_ns, beat_ns(17.3), motion.SETTLE)
+    let cx: f32 = 1330.0
+    let cy: f32 = 540.0
+    let r_out: f32 = 278.0
+    let r_in: f32 = 224.0
+    let c_out: f32 = 1746.7 // 2 * pi * 278
+    let c_in: f32 = 1407.4  // 2 * pi * 224
+
+    // Outer total progress smoothly sweeps from 0.22 -> 0.34
+    let outer_frac = clamp01(0.22 + (local_s / 3.0) * 0.14)
+    // Inner stage progress: sprint drains from 0.32 -> 0.0, then rest starts at 1.0 -> 0.90
+    let inner_frac = if !is_rest {
+        clamp01(0.32 * (1.0 - local_s / 1.5))
+    } else {
+        clamp01(1.0 - ((local_s - 1.5) / 1.5) * 0.10)
+    }
+
+    let dial = ""
+    // Soft dial housing card glow circle
+    dial.push("<circle cx=\"${f1(cx)}\" cy=\"${f1(cy)}\" r=\"344\" fill=\"#0b1120\" fill-opacity=\"0.88\" stroke=\"#1e293b\" stroke-width=\"1.5\"/>\n")
+
+    // Outer track + progress arc (emerald)
+    dial.push("<circle cx=\"${f1(cx)}\" cy=\"${f1(cy)}\" r=\"${f1(r_out)}\" fill=\"none\" stroke=\"#1e293b\" stroke-width=\"24\"/>\n")
+    let out_off = c_out * (1.0 - outer_frac)
+    dial.push("<circle cx=\"${f1(cx)}\" cy=\"${f1(cy)}\" r=\"${f1(r_out)}\" fill=\"none\" stroke=\"#10b981\" stroke-width=\"24\" stroke-linecap=\"round\" stroke-dasharray=\"${f1(c_out)}\" stroke-dashoffset=\"${f1(out_off)}\" transform=\"rotate(-90 ${f1(cx)} ${f1(cy)})\"/>\n")
+    // Outer glowing tip rotated by exact angle
+    let out_deg = outer_frac * 360.0
+    dial.push("<g transform=\"rotate(${f1(out_deg)} ${f1(cx)} ${f1(cy)})\"><circle cx=\"${f1(cx)}\" cy=\"${f1(cy - r_out)}\" r=\"9\" fill=\"#d1fae5\"/></g>\n")
+
+    // Inner track + progress arc (coral -> cyan)
+    dial.push("<circle cx=\"${f1(cx)}\" cy=\"${f1(cy)}\" r=\"${f1(r_in)}\" fill=\"none\" stroke=\"#172033\" stroke-width=\"20\"/>\n")
+    let in_off = c_in * (1.0 - inner_frac)
+    dial.push("<circle cx=\"${f1(cx)}\" cy=\"${f1(cy)}\" r=\"${f1(r_in)}\" fill=\"none\" stroke=\"$phase_color\" stroke-width=\"20\" stroke-linecap=\"round\" stroke-dasharray=\"${f1(c_in)}\" stroke-dashoffset=\"${f1(in_off)}\" transform=\"rotate(-90 ${f1(cx)} ${f1(cy)})\"/>\n")
+    let in_deg = inner_frac * 360.0
+    dial.push("<g transform=\"rotate(${f1(in_deg)} ${f1(cx)} ${f1(cy)})\"><circle cx=\"${f1(cx)}\" cy=\"${f1(cy - r_in)}\" r=\"8\" fill=\"#ffffff\"/></g>\n")
+
+    // Center readout
+    let countdown = if !is_rest {
+        if local_s < 0.38 { "0:04" }
+        else if local_s < 0.76 { "0:03" }
+        else if local_s < 1.14 { "0:02" }
+        else { "0:01" }
+    } else {
+        if local_s < 2.25 { "0:45" } else { "0:44" }
+    }
+    let pulse_sc = 1.0 + fl * 0.08
+    let badge_w: f32 = 160.0
+    dial.push(rect_svg(cx - badge_w * 0.5, cy - 118.0, badge_w, 40.0, 20.0, "#172033", phase_color, 1.5, 1.0))
+    dial.push(text_svg(cx, cy - 91.0, 20.0, "700", phase_color, "middle", "DejaVu Sans Mono", phase_label, 1.0, 2.2))
+    let time_txt = text_svg(cx, cy + 32.0, 108.0, "700", "#f8fafc", "middle", "DejaVu Sans Mono", countdown, 1.0, -2.0)
+    dial.push(g_translate_scale(0.0, 0.0, pulse_sc, cx, cy, 1.0, time_txt))
+    let total_txt = if local_s < 0.75 { "TOTAL  11:42 / 48:00" }
+        else if local_s < 1.5 { "TOTAL  11:43 / 48:00" }
+        else if local_s < 2.25 { "TOTAL  11:44 / 48:00" }
+        else { "TOTAL  11:45 / 48:00" }
+    dial.push(text_svg(cx, cy + 88.0, 22.0, "600", "#94a3b8", "middle", "DejaVu Sans Mono", total_txt, 1.0, 0.6))
+    dial.push(text_svg(cx, cy + 126.0, 18.0, "600", "#64748b", "middle", "Liberation Sans", "Short Intervals · Round 3 of 5", 1.0, 0.3))
+
+    out.push(g_translate_scale(0.0, 0.0, 0.84 + 0.16 * d_p, cx, cy, clamp01(d_p * 1.4), dial))
+    g_translate_scale(0.0, 0.0, 1.0, 960.0, 540.0, sop, out)
+}
+
+// =========================================================================
+// Scene 5: Pure Blood Under the Hood (11.5s - 14.5s, beats 23 - 29)
+// =========================================================================
+priv fn render_scene5(t_ns: u64) -> str {
+    let s_ns = beat_ns(23.0)
+    let e_ns = beat_ns(29.3)
+    let sop = scene_opacity(t_ns, s_ns, e_ns, 260, 280)
+    if sop <= 0.005 { return "" }
+
+    let out = ""
+    let h_p = spring_in(t_ns, beat_ns(23.1), motion.GLIDE)
+    let hdr = ""
+    hdr.push(text_svg(960.0, 178.0, 21.0, "700", "#f87171", "middle", "DejaVu Sans Mono", "04  ·  PURE BLOOD BACKEND", 1.0, 2.4))
+    hdr.push(text_svg(960.0, 260.0, 74.0, "700", "#f8fafc", "middle", "Liberation Sans", "Compile-time guarantees. Zero bloat.", 1.0, -1.2))
+    out.push(g_translate_scale(0.0, (1.0 - h_p) * 24.0, 1.0, 960.0, 220.0, clamp01(h_p * 1.5), hdr))
+
+    // Terminal card
+    let c_p = spring_in(t_ns, beat_ns(23.3), motion.SETTLE)
+    let tx: f32 = 210.0
+    let ty: f32 = 330.0
+    let tw: f32 = 1500.0
+    let th: f32 = 594.0
+    let term = ""
+    term.push(rect_svg(tx, ty, tw, th, 26.0, "#0b1120", "#334155", 1.8, 1.0))
+    // Title bar
+    term.push(rect_svg(tx, ty, tw, 64.0, 26.0, "#111a2e", "#1e293b", 1.0, 1.0))
+    term.push(rect_svg(tx, ty + 38.0, tw, 26.0, 0.0, "#111a2e", "", 0.0, 1.0))
+    term.push("<line x1=\"${f1(tx)}\" y1=\"${f1(ty + 64.0)}\" x2=\"${f1(tx + tw)}\" y2=\"${f1(ty + 64.0)}\" stroke=\"#1e293b\" stroke-width=\"1.5\"/>\n")
+    // Traffic light dots
+    term.push("<circle cx=\"${f1(tx + 38.0)}\" cy=\"${f1(ty + 32.0)}\" r=\"8\" fill=\"#ef4444\"/>\n")
+    term.push("<circle cx=\"${f1(tx + 66.0)}\" cy=\"${f1(ty + 32.0)}\" r=\"8\" fill=\"#f59e0b\"/>\n")
+    term.push("<circle cx=\"${f1(tx + 94.0)}\" cy=\"${f1(ty + 32.0)}\" r=\"8\" fill=\"#10b981\"/>\n")
+    term.push(text_svg(tx + tw * 0.5, ty + 39.0, 18.0, "600", "#64748b", "middle", "DejaVu Sans Mono", "bloodwork  —  blood v0.0.25", 1.0, 0.6))
+
+    let cmds: Vec<str> = [
+        "blood check",
+        "blood lint --dead",
+        "blood test --fuzz 200",
+        "blood build",
+    ]
+    let outs: Vec<str> = [
+        "ok: check",
+        "ok: 0 lint findings  ·  0 dead definitions",
+        "27/27 passed  ·  200 fuzz cases  ·  678 edges",
+        "ok: single native binary  (Clock.Test · verify · regex · log)",
+    ]
+    let out_cols: Vec<str> = ["#34d399", "#34d399", "#38bdf8", "#a78bfa"]
+    let beats: Vec<f64> = [23.8, 24.7, 25.6, 26.5]
+    for i in 0..4 {
+        let lp = spring_in(t_ns, beat_ns(beats[i]), motion.SNAP)
+        if lp > 0.01 {
+            let ly = ty + 132.0 + i.to_f32() * 110.0
+            let row = ""
+            row.push(text_svg(tx + 54.0, ly, 27.0, "700", "#f87171", "start", "DejaVu Sans Mono", "$", 1.0, 0.0))
+            row.push(text_svg(tx + 88.0, ly, 27.0, "700", "#f8fafc", "start", "DejaVu Sans Mono", cmds[i], 1.0, 0.2))
+            row.push(text_svg(tx + 88.0, ly + 40.0, 24.0, "600", out_cols[i], "start", "DejaVu Sans Mono", outs[i], 1.0, 0.1))
+            term.push(g_translate_scale((1.0 - lp) * -18.0, 0.0, 1.0, tx + 200.0, ly, clamp01(lp * 1.5), row))
+        }
+    }
+
+    // Bottom badge pills inside terminal
+    let bp = ease_in(t_ns, beat_ns(27.2), 340, motion.Ease.glide())
+    if bp > 0.01 {
+        let chips: Vec<str> = ["Refinement Types", "ensures Contracts", "Typed ApiError", "Effect Injection"]
+        let cw: f32 = 276.0
+        let cg: f32 = 22.0
+        let cx0 = tx + (tw - (4.0 * cw + 3.0 * cg)) * 0.5
+        let cy0 = ty + th - 72.0
+        let row = ""
+        for i in 0..4 {
+            let px = cx0 + i.to_f32() * (cw + cg)
+            row.push(rect_svg(px, cy0, cw, 42.0, 12.0, "#151f36", "#334155", 1.1, 1.0))
+            row.push(text_svg(px + cw * 0.5, cy0 + 28.0, 17.0, "700", "#cbd5e1", "middle", "DejaVu Sans Mono", chips[i], 1.0, 0.3))
+        }
+        term.push(g_translate_scale(0.0, (1.0 - bp) * 14.0, 1.0, 960.0, cy0 + 21.0, bp, row))
+    }
+
+    out.push(g_translate_scale(0.0, (1.0 - c_p) * 34.0, 0.94 + 0.06 * c_p, 960.0, ty + th * 0.5, clamp01(c_p * 1.4), term))
+    g_translate_scale(0.0, 0.0, 1.0, 960.0, 540.0, sop, out)
+}
+
+// =========================================================================
+// Scene 6: Outro Lockup (14.5s - 16.0s, beats 29 - 32)
+// =========================================================================
+priv fn render_scene6(t_ns: u64) -> str {
+    let s_ns = beat_ns(29.0)
+    let e_ns = beat_ns(32.0)
+    let sop = scene_opacity(t_ns, s_ns, e_ns, 220, 480)
+    if sop <= 0.005 { return "" }
+
+    let out = ""
+    let p = spring_in(t_ns, beat_ns(29.05), motion.POP)
+    let fl = timeline.flash(t_ns, beat_ns(29.0), timeline.ms(450))
+    let cx: f32 = 960.0
+    let cy: f32 = 382.0
+
+    // Glowing dual-ring + minimal barbell emblem
+    let emb = ""
+    emb.push("<circle cx=\"${f1(cx)}\" cy=\"${f1(cy)}\" r=\"94\" fill=\"#0f172a\" stroke=\"#10b981\" stroke-width=\"6\"/>\n")
+    emb.push("<circle cx=\"${f1(cx)}\" cy=\"${f1(cy)}\" r=\"74\" fill=\"none\" stroke=\"#ef4444\" stroke-width=\"6\" stroke-dasharray=\"340 140\" transform=\"rotate(-60 ${f1(cx)} ${f1(cy)})\"/>\n")
+    // Crisp barbell glyph
+    emb.push("<rect x=\"${f1(cx - 42.0)}\" y=\"${f1(cy - 4.0)}\" width=\"84\" height=\"8\" rx=\"4\" fill=\"#f8fafc\"/>\n")
+    emb.push("<rect x=\"${f1(cx - 38.0)}\" y=\"${f1(cy - 24.0)}\" width=\"14\" height=\"48\" rx=\"4\" fill=\"#f8fafc\"/>\n")
+    emb.push("<rect x=\"${f1(cx + 24.0)}\" y=\"${f1(cy - 24.0)}\" width=\"14\" height=\"48\" rx=\"4\" fill=\"#f8fafc\"/>\n")
+    emb.push("<rect x=\"${f1(cx - 50.0)}\" y=\"${f1(cy - 16.0)}\" width=\"10\" height=\"32\" rx=\"3\" fill=\"#cbd5e1\"/>\n")
+    emb.push("<rect x=\"${f1(cx + 40.0)}\" y=\"${f1(cy - 16.0)}\" width=\"10\" height=\"32\" rx=\"3\" fill=\"#cbd5e1\"/>\n")
+    out.push(g_translate_scale(0.0, 0.0, 0.78 + 0.22 * p + fl * 0.04, cx, cy, clamp01(p * 1.5), emb))
+
+    let text_p = spring_in(t_ns, beat_ns(29.3), motion.SETTLE)
+    let txt = ""
+    txt.push(text_svg(960.0, 586.0, 102.0, "700", "url(#titleGrad)", "middle", "Liberation Sans", "BLOODWORK", 1.0, 6.5))
+    txt.push(text_svg(960.0, 650.0, 32.0, "400", "#cbd5e1", "middle", "Liberation Sans", "Train structured. Ship native.", 1.0, 0.8))
+    txt.push(text_svg(960.0, 728.0, 20.0, "700", "#f87171", "middle", "DejaVu Sans Mono", "WRITTEN IN BLOOD v0.0.25", 1.0, 2.2))
+    out.push(g_translate_scale(0.0, (1.0 - text_p) * 20.0, 1.0, 960.0, 630.0, clamp01(text_p * 1.5), txt))
+
+    g_translate_scale(0.0, 0.0, 1.0, 960.0, 540.0, sop, out)
+}
+
+pub fn render_frame_svg(frame_idx: u64) -> str {
+    let t_ns = timeline.frame_to_ns(frame_idx, FPS)
+    let out = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1920\" height=\"1080\" viewBox=\"0 0 1920 1080\">\n"
+    push_defs(mut out)
+    push_backdrop(mut out, t_ns)
+    out.push(render_scene1(t_ns))
+    out.push(render_scene2(t_ns))
+    out.push(render_scene3(t_ns))
+    out.push(render_scene4(t_ns))
+    out.push(render_scene5(t_ns))
+    out.push(render_scene6(t_ns))
+    out.push("</svg>\n")
+    out
+}

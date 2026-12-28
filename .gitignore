@@ -1,0 +1,15 @@
+.blood/
+video/.blood/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+/gym_tracker
+/video/gym_tracker_video
+video/out/*_readme.mp4
+data/
+refs/routines/
+refs/extract_seeds.py

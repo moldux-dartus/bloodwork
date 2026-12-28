@@ -1,0 +1,84 @@
+namespace gym_tracker.domain
+
+// True work sets only (pounds always; weight_x100 = hundredths of a lb).
+@derive(Copy, Eq, Show, std.Json)
+pub struct SetEntry {
+    pub id: i64 = 0,
+    pub session_id: i64 = 0,
+    pub set_index: i64 = 1,
+    pub reps: i64 = 0,
+    pub weight_x100: i64 = 0,
+    pub load_mode: i64 = 0, // 0=external, 1=bodyweight, 2=assisted
+    pub rpe_tenth: i64 = 0, // 0=unset, else 60..=130
+    pub completed: bool = false,
+}
+
+// First-class grouped "round" of work sets for one exercise on one day.
+@derive(Eq, Show, std.Json)
+pub struct ExerciseSessionView {
+    pub id: i64,
+    pub workout_log_id: i64,
+    pub prescription_id: i64,
+    pub exercise_id: i64,
+    pub exercise_name: str,
+    pub round_index: i64,
+    pub status: str,
+    pub completed_at: i64,
+    pub notes: str,
+    pub summary: str,
+    pub sets: Vec<SetEntry>,
+}
+
+// Inline zero-click benchmark rendered directly on active exercise cards.
+@derive(Eq, Show, std.Json)
+pub struct RoundBenchmark {
+    pub source_label: str,
+    pub completed_at: i64,
+    pub summary: str,
+    pub sets: Vec<SetEntry>,
+    pub tags: Vec<str> = [],
+    pub compromised: bool = false,
+    pub clean_source_label: str = "",
+    pub clean_summary: str = "",
+    pub clean_sets: Vec<SetEntry> = [],
+    pub last_sub_note: str = "",
+}
+
+// Previous cycle's day-level workout context surfaced on the matching relative day.
+@derive(Eq, Show, std.Json)
+pub struct WorkoutContext {
+    pub cycle_number: i64,
+    pub rel_day: i64,
+    pub completed_at: i64,
+    pub tags: Vec<str>,
+    pub notes: str,
+}
+
+// Auto-closed partial workout awaiting a quick user check-in.
+@derive(Eq, Show, std.Json)
+pub struct PendingReviewWorkout {
+    pub workout_log_id: i64,
+    pub day_slot_id: i64,
+    pub rel_day: i64,
+    pub cycle_number: i64,
+    pub title: str,
+    pub logged_exercises: i64,
+    pub total_exercises: i64,
+    pub tags: Vec<str>,
+    pub notes: str,
+}
+
+// Summary card for the History -> Recent Workouts editor list.
+@derive(Eq, Show, std.Json)
+pub struct RecentWorkoutSummary {
+    pub workout_log_id: i64,
+    pub run_id: i64,
+    pub rel_day: i64,
+    pub cycle_number: i64,
+    pub title: str,
+    pub completed_at: i64,
+    pub logged_exercises: i64,
+    pub total_exercises: i64,
+    pub tags: Vec<str>,
+    pub notes: str,
+}

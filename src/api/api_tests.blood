@@ -1,0 +1,289 @@
+namespace gym_tracker.api
+
+priv fn resp_text(r: http.Response) -> str fails { std.Malformed } {
+    match r.body {
+        .Text(s) => s.clone(),
+        .Bytes(bs) => std.text.from_utf8_slice(bs.view_of())?,
+        _ => "",
+    }
+}
+
+test "API health, programs, workout save, idempotency, history, and export" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        gym_tracker.storage.init_db("seeds")?
+        let paths = ServerPaths { db_path: "", web_dir: "web", seeds_dir: "seeds" }
+        provide { std.Log.Null, GymApp(paths) } {
+            let h = http.call(.Get, "/api/health")
+            assert h.status == 200
+
+            let p = http.call(.Get, "/api/programs")
+            assert p.status == 200
+            let progs = std.json.decode<Vec<gym_tracker.storage.ProgramSummaryRow>>(resp_text(p)?)?
+            assert progs.len() == 2
+
+            // Start Generic Bulking Routine run
+            let start_body = std.json.encode(StartRunRequest { program_slug: "generic-bulking-routine" })
+            let started = http.call(.Post, "/api/runs", "", start_body)
+            assert started.status == 201
+            let run = std.json.decode<gym_tracker.storage.RunRow>(resp_text(started)?)?
+            assert run.current_rel_day == 1
+
+            // Fetch today
+            let t = http.call(.Get, "/api/today")
+            assert t.status == 200
+            let day1 = std.json.decode<gym_tracker.storage.ActiveDayView>(resp_text(t)?)?
+            let bench_rx = day1.parts[0].groups[0].prescriptions[0]
+            assert bench_rx.primary_exercise_name == "Barbell Back Squat"
+
+            // Save session round twice with same mutation_id
+            let sets: Vec<gym_tracker.domain.SetEntry> = [
+                gym_tracker.domain.SetEntry { set_index: 1, reps: 12, weight_x100: 13500, load_mode: 0, completed: true },
+                gym_tracker.domain.SetEntry { set_index: 2, reps: 11, weight_x100: 13500, load_mode: 0, completed: true },
+            ]
+            let save_req = gym_tracker.storage.SaveSessionRequest {
+                mutation_id: "api-mut-1",
+                run_id: run.id,
+                day_slot_id: day1.parts[0].day_slot.id,
+                rel_day: 1,
+                cycle_number: 1,
+                prescription_id: bench_rx.id,
+                exercise_id: bench_rx.primary_exercise_id,
+                round_index: 1,
+                status: "completed",
+                notes: "",
+                sets,
+            }
+            let save_json = std.json.encode(save_req)
+            let s1 = http.call(.Put, "/api/workouts/session", "", save_json)
+            assert s1.status == 200
+            let sr1 = std.json.decode<gym_tracker.storage.SaveSessionResult>(resp_text(s1)?)?
+            assert !sr1.duplicate
+            assert sr1.summary == "12, 11 @ 135"
+
+            let s2 = http.call(.Put, "/api/workouts/session", "", save_json)
+            assert s2.status == 200
+            let sr2 = std.json.decode<gym_tracker.storage.SaveSessionResult>(resp_text(s2)?)?
+            assert sr2.duplicate
+
+            // Save workout context (idempotent)
+            let ctx_tags: Vec<str> = ["fatigued"]
+            let ctx_req = gym_tracker.storage.SaveWorkoutContextRequest {
+                mutation_id: "api-ctx-1",
+                run_id: run.id,
+                day_slot_id: day1.parts[0].day_slot.id,
+                rel_day: 1,
+                cycle_number: 1,
+                tags: ctx_tags,
+                notes: "Short on sleep",
+            }
+            let ctx_json = std.json.encode(ctx_req)
+            let c1 = http.call(.Put, "/api/workouts/context", "", ctx_json)
+            assert c1.status == 200
+            let cr1 = std.json.decode<gym_tracker.storage.SaveWorkoutContextResult>(resp_text(c1)?)?
+            assert !cr1.duplicate
+            let c2 = http.call(.Put, "/api/workouts/context", "", ctx_json)
+            assert c2.status == 200
+            let cr2 = std.json.decode<gym_tracker.storage.SaveWorkoutContextResult>(resp_text(c2)?)?
+            assert cr2.duplicate
+
+            // Complete workout
+            let done_body = std.json.encode(MutationRequest { mutation_id: "api-done-1" })
+            let done = http.call(.Post, "/api/workouts/${sr1.workout_log_id}/complete", "", done_body)
+            assert done.status == 200
+            let dr = std.json.decode<gym_tracker.storage.CompleteWorkoutResult>(resp_text(done)?)?
+            assert dr.next_rel_day == 2
+
+            // Exercise history returns the grouped round with tags
+            let hist_resp = http.call(.Get, "/api/exercises/${bench_rx.primary_exercise_id}/history")
+            assert hist_resp.status == 200
+            let hist = std.json.decode<Vec<gym_tracker.storage.HistoryRoundView>>(resp_text(hist_resp)?)?
+            assert hist.len() == 1
+            assert hist[0].summary == "12, 11 @ 135"
+            assert hist[0].tags.len() == 1 && hist[0].tags[0] == "fatigued"
+
+            // Export JSON backup includes workout tags and notes
+            let exp_resp = http.call(.Get, "/api/export/json")
+            assert exp_resp.status == 200
+            let exp = std.json.decode<gym_tracker.storage.ExportPayload>(resp_text(exp_resp)?)?
+            assert exp.workouts.len() == 1
+            assert exp.workouts[0].notes == "Short on sleep"
+            assert exp.workouts[0].tags.len() == 1 && exp.workouts[0].tags[0] == "fatigued"
+
+            // Recent workouts list & edit-by-id route
+            let rec_resp = http.call(.Get, "/api/workouts/recent")
+            assert rec_resp.status == 200
+            let rec = std.json.decode<Vec<gym_tracker.domain.RecentWorkoutSummary>>(resp_text(rec_resp)?)?
+            assert rec.len() == 1
+            let edit_resp = http.call(.Get, "/api/workouts/${rec[0].workout_log_id}")
+            assert edit_resp.status == 200
+            let edit_view = std.json.decode<gym_tracker.storage.ActiveDayView>(resp_text(edit_resp)?)?
+            assert edit_view.editing_workout_id == rec[0].workout_log_id
+
+            // Offline-safe complete-day (no prior workout_log_id needed)
+            let d2_resp = http.call(.Get, "/api/runs/${run.id}/day/2")
+            assert d2_resp.status == 200
+            let d2 = std.json.decode<gym_tracker.storage.ActiveDayView>(resp_text(d2_resp)?)?
+            let cd_json = std.json.encode(gym_tracker.storage.CompleteDayRequest {
+                mutation_id: "api-cd-2",
+                run_id: run.id,
+                day_slot_id: d2.parts[0].day_slot.id,
+                rel_day: 2,
+                cycle_number: 1,
+                has_context: false,
+                tags: [],
+                notes: "",
+            })
+            let cd1 = http.call(.Post, "/api/workouts/complete-day", "", cd_json)
+            assert cd1.status == 200
+            let cdr1 = std.json.decode<gym_tracker.storage.CompleteWorkoutResult>(resp_text(cd1)?)?
+            assert !cdr1.duplicate && cdr1.next_rel_day == 3
+            let cd2 = http.call(.Post, "/api/workouts/complete-day", "", cd_json)
+            assert cd2.status == 200
+            let cdr2 = std.json.decode<gym_tracker.storage.CompleteWorkoutResult>(resp_text(cd2)?)?
+            assert cdr2.duplicate
+
+            // Custom exercise creation with default_load_mode + live update endpoint
+            let new_ex_json = std.json.encode(CreateExerciseRequest { name: "Pec Deck", primary_muscle: "Chest", default_load_mode: 1 })
+            let ex_resp = http.call(.Post, "/api/exercises", "", new_ex_json)
+            assert ex_resp.status == 201
+            let created_ex = std.json.decode<gym_tracker.storage.ExerciseRow>(resp_text(ex_resp)?)?
+            assert created_ex.name == "Pec Deck"
+            assert created_ex.default_load_mode == 1
+
+            let mode_json = std.json.encode(UpdateLoadModeRequest { default_load_mode: 2 })
+            let mode_resp = http.call(.Put, "/api/exercises/${created_ex.id}/load-mode", "", mode_json)
+            assert mode_resp.status == 200
+            let updated_ex = std.json.decode<gym_tracker.storage.ExerciseRow>(resp_text(mode_resp)?)?
+            assert updated_ex.default_load_mode == 2
+
+            let bm_resp = http.call(.Get, "/api/exercises/${bench_rx.primary_exercise_id}/benchmark?prescription_id=${bench_rx.id}")
+            assert bm_resp.status == 200
+            let bm_body = std.json.decode<BenchmarkResponse>(resp_text(bm_resp)?)?
+            let .Some(bm_val) = bm_body.benchmark else { assert false; return }
+            assert bm_val.summary == "12, 11 @ 135"
+
+            // Program schedule & permanent editing routes
+            let sched_resp = http.call(.Get, "/api/programs/generic-bulking-routine/schedule")
+            assert sched_resp.status == 200
+            let sched = std.json.decode<gym_tracker.storage.ProgramSchedule>(resp_text(sched_resp)?)?
+            assert sched.days.len() == 7
+            let first_rx = sched.prescriptions[0]
+
+            let upd_rx_json = std.json.encode(gym_tracker.storage.UpdatePrescriptionRequest {
+                sets_min: 4,
+                sets_max: 4,
+                reps_display: "6-8",
+            })
+            let upd_rx_resp = http.call(.Put, "/api/prescriptions/${first_rx.id}", "", upd_rx_json)
+            assert upd_rx_resp.status == 200
+            let upd_rx = std.json.decode<gym_tracker.storage.SchedulePrescription>(resp_text(upd_rx_resp)?)?
+            assert upd_rx.sets_min == 4 && upd_rx.sets_max == 4
+
+            let rep_json = std.json.encode(ReplaceProgramExerciseRequest {
+                from_exercise_id: first_rx.primary_exercise_id,
+                to_exercise_id: created_ex.id,
+            })
+            let rep_resp = http.call(.Post, "/api/programs/generic-bulking-routine/replace-exercise", "", rep_json)
+            assert rep_resp.status == 200
+            let rep_res = std.json.decode<gym_tracker.storage.ReplaceProgramExerciseResult>(resp_text(rep_resp)?)?
+            assert rep_res.updated_count >= 1
+
+            let add_rx_json = std.json.encode(gym_tracker.storage.AddPrescriptionRequest {
+                exercise_id: first_rx.primary_exercise_id,
+                sets_min: 3,
+                sets_max: 3,
+                reps_display: "10-12",
+            })
+            let add_rx_resp = http.call(.Post, "/api/day-slots/${first_rx.day_slot_id}/prescriptions", "", add_rx_json)
+            assert add_rx_resp.status == 201
+            let added_rx = std.json.decode<gym_tracker.storage.SchedulePrescription>(resp_text(add_rx_resp)?)?
+
+            let mv_json = std.json.encode(MovePrescriptionRequest { direction: "up" })
+            let mv_resp = http.call(.Post, "/api/prescriptions/${added_rx.id}/move", "", mv_json)
+            assert mv_resp.status == 200
+            let mv_res = std.json.decode<MoveResult>(resp_text(mv_resp)?)?
+            assert mv_res.moved
+
+            let js_ok = http.call(.Get, "/js/main.js")
+            assert js_ok.status == 200 || js_ok.status == 404
+            let js_bad = http.call(.Get, "/js/bad.txt")
+            assert js_bad.status == 404
+
+            let del_resp = http.call(.Delete, "/api/prescriptions/${added_rx.id}")
+            assert del_resp.status == 200
+
+            // Edit exercise custom notes + video URL
+            let edit_ex_json = std.json.encode(gym_tracker.storage.UpdateExerciseRequest {
+                has_custom_notes: true,
+                custom_notes: "Control the eccentric",
+                has_custom_video_url: true,
+                custom_video_url: "https://example.com/demo",
+            })
+            let edit_ex_resp = http.call(.Put, "/api/exercises/${created_ex.id}", "", edit_ex_json)
+            assert edit_ex_resp.status == 200
+            let edited_ex = std.json.decode<gym_tracker.storage.ExerciseRow>(resp_text(edit_ex_resp)?)?
+            assert edited_ex.custom_notes == "Control the eccentric"
+
+            // Cardio protocols & logs endpoints
+            let cp_resp = http.call(.Get, "/api/cardio/protocols")
+            assert cp_resp.status == 200
+            let cp_list = std.json.decode<Vec<gym_tracker.storage.CardioProtocolRow>>(resp_text(cp_resp)?)?
+            assert cp_list.len() == 3
+
+            let new_cp_json = std.json.encode(gym_tracker.storage.CreateCardioProtocolRequest {
+                name: "Incline Walk 25m",
+                kind: "liss",
+                phases_json: r#"[{"kind":"steady","label":"Walk","duration_sec":1500}]"#,
+            })
+            let new_cp_resp = http.call(.Post, "/api/cardio/protocols", "", new_cp_json)
+            assert new_cp_resp.status == 201
+            let created_cp = std.json.decode<gym_tracker.storage.CardioProtocolRow>(resp_text(new_cp_resp)?)?
+            let del_cp_resp = http.call(.Delete, "/api/cardio/protocols/${created_cp.id}")
+            assert del_cp_resp.status == 200
+
+            let clog_json = std.json.encode(gym_tracker.storage.SaveCardioLogRequest {
+                mutation_id: "api-cardio-1",
+                run_id: run.id,
+                rel_day: 3,
+                cycle_number: 1,
+                protocol_id: cp_list[0].id,
+                protocol_name: cp_list[0].name.clone(),
+                kind: "liss",
+                modality: "Incline Walk",
+                duration_sec: 1800,
+            })
+            let clog_resp = http.call(.Post, "/api/cardio/logs", "", clog_json)
+            assert clog_resp.status == 201
+            let clog_res = std.json.decode<gym_tracker.storage.SaveCardioLogResult>(resp_text(clog_resp)?)?
+            let clist_resp = http.call(.Get, "/api/cardio/logs?limit=10")
+            assert clist_resp.status == 200
+            let clist = std.json.decode<Vec<gym_tracker.storage.CardioLogRow>>(resp_text(clist_resp)?)?
+            assert clist.len() == 1
+            let cdel_resp = http.call(.Delete, "/api/cardio/logs/${clog_res.id}")
+            assert cdel_resp.status == 200
+
+            // Import custom program JSON (with demo links & routine notes) + remove-link route
+            let import_json = r#"{"slug":"api-import-demo","name":"API Import Demo","author":"Test","cycle_days":1,"repeatable":true,"allow_block_reorder":false,"overview":"Synthetic","default_rest_min":60,"default_rest_max":120,"reference_links":[],"blocks":[{"ordinal":1,"name":"Block 1","week_start":1,"week_end":1,"description":"","notes":""}],"days":[{"rel_day":1,"week_num":1,"day_in_week":1,"block_ordinal":1,"day_part":"full","kind":"training","title":"Day 1","diet_note":"","flavor_note":"","groups":[{"ordinal":1,"kind":"straight","label":"","rounds_min":1,"rounds_max":1,"pass_index":1,"prescriptions":[{"ordinal":1,"exercise_slug":"api-demo-row","exercise_name":"API Demo Row","primary_muscle":"Back","equipment_note":"","alternatives":[],"sets_min":3,"sets_max":3,"reps_display":"8-10","rpe_min":0,"rpe_max":0,"rest_min":90,"rest_max":90,"goal":"","short_cue":"","coaching_notes":"Pull tight.","swap_notes":"","links":[{"kind":"primary_video","label":"Demo 1","url":"https://example.com/a1"},{"kind":"alt_video","label":"Demo 2","url":"https://example.com/a2"}]}]},{"ordinal":2,"kind":"straight","label":"","rounds_min":1,"rounds_max":1,"pass_index":1,"prescriptions":[{"ordinal":1,"exercise_slug":"api-demo-row","exercise_name":"API Demo Row","primary_muscle":"Back","equipment_note":"","alternatives":[],"sets_min":2,"sets_max":2,"reps_display":"12","rpe_min":0,"rpe_max":0,"rest_min":60,"rest_max":60,"goal":"","short_cue":"","coaching_notes":"Slow negative.","swap_notes":"","links":[]}]}]}]}"#
+            let imp_resp = http.call(.Post, "/api/programs/import", "", import_json)
+            assert imp_resp.status == 201
+            let imp_prog = std.json.decode<gym_tracker.storage.ProgramSummaryRow>(resp_text(imp_resp)?)?
+            assert imp_prog.slug == "api-import-demo"
+
+            let mr_id = sql"SELECT id FROM exercises WHERE slug = 'api-demo-row' LIMIT 1".scalar<i64>()?
+            let det_resp = http.call(.Get, "/api/exercises/$mr_id")
+            assert det_resp.status == 200
+            let det = std.json.decode<gym_tracker.storage.ExerciseDetail>(resp_text(det_resp)?)?
+            assert det.links.len() == 2
+            assert det.program_notes.len() == 2
+
+            let rm_json = std.json.encode(RemoveLinkRequest { url: det.links[0].url.clone() })
+            let rm_resp = http.call(.Post, "/api/exercises/$mr_id/remove-link", "", rm_json)
+            assert rm_resp.status == 200
+            let rm_res = std.json.decode<RemovedCountResult>(resp_text(rm_resp)?)?
+            assert rm_res.removed >= 1
+
+            let root = http.call(.Get, "/")
+            assert root.status == 200 || root.status == 404
+        }
+    }
+}

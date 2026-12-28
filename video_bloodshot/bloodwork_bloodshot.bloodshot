@@ -1,0 +1,293 @@
+/// Bloodwork. A 3D path-traced Olympic barbell study synced to 128 BPM dark techno.
+/// Stage coordinates: 960 x 540 points (auto-scaled 2x to 1920 x 1080).
+namespace bloodshot.bloodwork
+
+priv const BPM: f64 = 128.0
+priv const BEATS: u64 = 16
+priv const DURATION_MS: u64 = 7500
+priv const PLATE_R: f32 = 1.35
+
+priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+priv fn p(radius: f32, height: f32) -> bloodshot.Profile3D { bloodshot.profile3d(radius, height) }
+priv fn clock() -> bloodshot.BeatGrid { bloodshot.BeatGrid.new(BPM) }
+
+// Precision calibrated competition 20kg plate (dish profile, bevels, hub bore)
+priv fn competition_plate() -> bloodshot.Mesh3D {
+    bloodshot.Mesh3D.lathe([
+        p(0.156, -0.112), p(0.36, -0.112), p(0.41, -0.058), p(1.00, -0.058)
+        p(1.06, -0.112), p(1.29, -0.112), p(PLATE_R, -0.072), p(PLATE_R, 0.072)
+        p(1.29, 0.112), p(1.06, 0.112), p(1.00, 0.058), p(0.41, 0.058)
+        p(0.36, 0.112), p(0.156, 0.112), p(0.156, -0.112)
+    ], 160)
+}
+
+// Olympic barbell sleeve + collar flange + shaft + far sleeve
+priv fn olympic_barbell() -> bloodshot.Mesh3D {
+    bloodshot.Mesh3D.lathe([
+        p(0.0, 0.72), p(0.132, 0.72), p(0.150, 0.695), p(0.150, -0.92)
+        p(0.235, -0.92), p(0.242, -0.935), p(0.242, -1.035), p(0.235, -1.05)
+        p(0.088, -1.05), p(0.088, -4.40)
+        p(0.235, -4.40), p(0.242, -4.415), p(0.242, -4.515), p(0.235, -4.53)
+        p(0.150, -4.53), p(0.150, -5.65), p(0.132, -5.675), p(0.0, -5.675)
+    ], 128)
+}
+
+@derive(Copy)
+pub struct StageRig {
+    priv plate: bloodshot.MeshId
+    priv barbell: bloodshot.MeshId
+    priv hub_ring: bloodshot.MeshId
+    priv collar: bloodshot.MeshId
+    priv sweep: bloodshot.MeshId
+    priv card: bloodshot.MeshId
+    priv brand_w: f32
+    priv sub_w: f32
+    priv stats_w: f32
+}
+
+priv fn beat_pulse(t_ns: u64) -> f32 {
+    let g = clock()
+    let best: f32 = 0.0
+    for i in 0..BEATS {
+        let f = bloodshot.flash(t_ns, g.beat_ns(i), bloodshot.ms(280))
+        if f > best { best = f }
+    }
+    best
+}
+
+priv fn camera(t: f32) -> bloodshot.Camera3D {
+    let u = bloodshot.ease_at(
+        bloodshot.Ease.Bezier { x1: 0.32, y1: 0.0, x2: 0.18, y2: 1.0 },
+        ui.clamp01(t / 7.5),
+    )
+    // Low dramatic macro orbiting into a clean full-plate hero 3/4 establishing shot
+    let eye = v(3.35 - 1.10 * u, 1.05 + 1.35 * u, 3.65 + 1.95 * u)
+    let aim = v(-0.48 - 0.16 * u, 1.34 + 0.06 * u, 0.0)
+    let focus_pt = v(0.0, 1.35, 1.05)
+    let fwd = aim.sub(eye).unit()
+    let distance = focus_pt.sub(eye).dot(fwd)
+    bloodshot.Camera3D.photograph(eye, aim, distance, 0.24, 0.44, 4.0)
+}
+
+priv fn x_axis_at(x: f32) -> bloodshot.Transform3D {
+    bloodshot.Transform3D.align_y(v(x, PLATE_R, 0.0), v(1.0, 0.0, 0.0))
+}
+
+priv fn expose(rig: StageRig, t_ns: u64, mut s: bloodshot.Scene3D, open: bloodshot.Camera3D, close: bloodshot.Camera3D) {
+    let pulse = beat_pulse(t_ns)
+    s.begin_shutter(open, close, bloodshot.Trace3D {
+        spp: 48u32, bounces: 5u32, sample_key: .Some(4242u64)
+        denoise_passes: 3u32, coverage_filter: 0.62
+        environment: v(0.012, 0.016, 0.024), exposure: 1.22
+    })
+
+    let crimson = bloodshot.Material3D {
+        albedo: v(0.46, 0.020, 0.030), metallic: 0.28, roughness: 0.24
+        base_ior: 1.50, clearcoat: 0.92, coat_roughness: 0.09, coat_ior: 1.54
+    }
+    let black_iron = bloodshot.Material3D {
+        albedo: v(0.036, 0.042, 0.052), metallic: 0.88, roughness: 0.42
+    }
+    let gunmetal = bloodshot.Material3D {
+        albedo: v(0.16, 0.18, 0.21), metallic: 0.95, roughness: 0.26
+    }
+    let chrome = bloodshot.Material3D {
+        albedo: v(0.84, 0.86, 0.90), metallic: 1.0, roughness: 0.15
+    }
+    let brass = bloodshot.Material3D {
+        albedo: v(0.84, 0.56, 0.19), metallic: 1.0, roughness: 0.20
+    }
+    let floor_mat = bloodshot.Material3D {
+        albedo: v(0.014, 0.018, 0.026), roughness: 0.34
+        clearcoat: 0.24, coat_roughness: 0.26, coat_ior: 1.48
+    }
+
+    // Hero near-side competition plate stack
+    s.instance(rig.plate, x_axis_at(0.0), crimson)
+    s.instance(rig.hub_ring, x_axis_at(0.0), chrome)
+    s.instance(rig.collar, x_axis_at(0.24), brass)
+    s.instance(rig.plate, x_axis_at(-0.25), black_iron)
+    s.instance(rig.plate, x_axis_at(-0.50), gunmetal)
+    s.instance(rig.plate, x_axis_at(-0.75), crimson)
+
+    // Olympic barbell shaft & sleeves
+    s.instance(rig.barbell, x_axis_at(0.0), chrome)
+
+    // Far-side plate stack for cinematic depth & bokeh
+    s.instance(rig.plate, x_axis_at(-4.68), black_iron)
+    s.instance(rig.plate, x_axis_at(-4.93), crimson)
+
+    // Obsidian studio cyclorama
+    s.instance(rig.sweep, bloodshot.Transform3D {}, floor_mat)
+
+    // Beat-synced 3-point studio lighting
+    let up = v(0.0, 1.0, 0.0)
+    let target = v(-0.2, 1.35, 0.0)
+    // Cool-white key softbox
+    s.area_light(rig.card, v(-2.3, 5.1, 3.8), target, up, 3.6, 2.8, v(165.0, 175.0, 195.0))
+    // Pulsing blood-crimson rim light synced to the 128 BPM kick
+    let rim_gain = 1.0 + pulse * 2.1
+    s.area_light(rig.card, v(3.8, 2.5, -2.5), target, up, 2.4, 3.4, v(115.0 * rim_gain, 9.0 * rim_gain, 14.0 * rim_gain))
+    // Subtle electric indigo back-left fill
+    s.area_light(rig.card, v(-4.8, 2.7, -2.2), target, up, 2.2, 3.0, v(28.0, 38.0, 118.0))
+}
+
+impl bloodshot.Painter for StageRig {
+    fn draw(r: StageRig, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        v.stack("bloodwork3d", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            let t_ns = sample.t_ns
+            let t = bloodshot.secs(t_ns)
+            let open = camera(t)
+            let close = camera(t + stage.shutter_s)
+            expose(r, t_ns, mut stage.scene3d, open, close)
+
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
+                log_contrast: 1.07, bloom_threshold: 1.18, bloom_intensity: 0.068
+                bloom_radius_px: 20.0, vignette: 0.24
+            })
+
+            let g = clock()
+            let pulse = beat_pulse(t_ns)
+            let paper = ui.Color.srgb(248u8, 250u8, 252u8, 1.0)
+            let muted = ui.Color.srgb(190u8, 200u8, 218u8, 1.0)
+            let crimson_ink = ui.Color.srgb(248u8, 113u8, 113u8, 1.0)
+            let crimson_bar = ui.Color.srgb(239u8, 68u8, 68u8, 1.0)
+
+            // Fade out cleanly over the final 0.55s
+            let out_fade = 1.0 - bloodshot.ramp(t_ns, bloodshot.ms(6950), bloodshot.ms(550))
+
+            // Top-left micro-tag
+            let tag_a = bloodshot.ramp(t_ns, g.beat_ns(1), bloodshot.ms(320)) * out_fade
+            if tag_a > 0.01 {
+                let _ = bloodshot.draw_panel(mut v, "tag_dot", ui.Rect.new(44.0, 34.0, 6.0, 6.0), bloodshot.PanelSpec {
+                    radius: 3.0, fill: ui.Color.srgb(239u8, 68u8, 68u8, tag_a),
+                })
+                bloodshot.draw_text(mut v, mut stage, "tag", "BUILT IN BLOOD v0.0.25", bloodshot.TextSpec {
+                    x: 56.0, y: 31.0, size_pt: 10.0, face: ui.FACE_MEDIUM
+                    ink: ui.Color.srgb(248u8, 113u8, 113u8, tag_a * 0.92), loose: 1.6,
+                })
+            }
+
+            // Hero BLOODWORK lockup (drops in on beat 4)
+            let title_u = bloodshot.ease_at(
+                bloodshot.Ease.Bezier { x1: 0.22, y1: 1.0, x2: 0.36, y2: 1.0 },
+                bloodshot.ramp(t_ns, g.beat_ns(4), bloodshot.ms(520)),
+            )
+            let title_a = title_u * out_fade
+            if title_a > 0.01 {
+                let lift = (1.0 - title_u) * 18.0
+                let size = 66.0 + pulse * 1.4
+                let _ = crimson_ink
+                let _ = paper
+                let _ = muted
+                bloodshot.draw_text(mut v, mut stage, "brand", "BLOODWORK", bloodshot.TextSpec {
+                    x: 44.0, y: 356.0 + lift, size_pt: size, face: ui.FACE_BOLD
+                    ink: ui.Color.srgb(248u8, 250u8, 252u8, title_a), loose: 3.5,
+                })
+                let bar_w = 365.0 * bloodshot.ramp(t_ns, g.beat_ns(5), bloodshot.ms(400))
+                if bar_w > 1.0 {
+                    let _ = crimson_bar
+                    let _ = bloodshot.draw_panel(mut v, "rule", ui.Rect.new(46.0, 428.0 + lift, bar_w, 3.5), bloodshot.PanelSpec {
+                        radius: 2.0, fill: ui.Color.srgb(239u8, 68u8, 68u8, title_a),
+                    })
+                }
+            }
+
+            // Subtitle (beat 7)
+            let sub_a = bloodshot.ramp(t_ns, g.beat_ns(7), bloodshot.ms(420)) * out_fade
+            if sub_a > 0.01 {
+                bloodshot.draw_text(mut v, mut stage, "sub", "STRUCTURED TRAINING  ·  SINGLE NATIVE BINARY", bloodshot.TextSpec {
+                    x: 46.0, y: 446.0, size_pt: 12.5, face: ui.FACE_MEDIUM
+                    ink: ui.Color.srgb(236u8, 241u8, 248u8, sub_a), loose: 1.5,
+                })
+            }
+
+            // Subtle stats line (beat 10)
+            let st_a = bloodshot.ramp(t_ns, g.beat_ns(10), bloodshot.ms(420)) * out_fade
+            if st_a > 0.01 {
+                bloodshot.draw_text(mut v, mut stage, "stats", "5 PROGRAMS   ·   269 EXERCISES   ·   SQLITE   ·   OFFLINE PWA", bloodshot.TextSpec {
+                    x: 46.0, y: 472.0, size_pt: 10.5, face: ui.FACE_MEDIUM
+                    ink: ui.Color.srgb(203u8, 213u8, 225u8, st_a * 0.96), loose: 1.2,
+                })
+            }
+
+            // Right-bottom subtle dark techno indicator
+            let eq_a = bloodshot.ramp(t_ns, g.beat_ns(2), bloodshot.ms(320)) * out_fade
+            if eq_a > 0.01 {
+                let _ = r.brand_w
+                let _ = r.sub_w
+                let _ = r.stats_w
+                for i in 0..4 {
+                    let h = 4.0 + pulse * (if i == 1 || i == 2 { 14.0 } else { 9.0 })
+                    let x = 890.0 + i.to_f32() * 7.0
+                    let _ = bloodshot.draw_panel(mut v, "eq$i", ui.Rect.new(x, 492.0 - h, 4.0, h), bloodshot.PanelSpec {
+                        radius: 2.0, fill: ui.Color.srgb(239u8, 68u8, 68u8, eq_a * 0.85),
+                    })
+                }
+            }
+        }
+    }
+}
+
+priv fn build_scene(wav_path: str) -> bloodshot.Scene<StageRig> needs { bloodshot.TextHost } fails { bloodshot.Error } {
+    let g = bloodshot.Geometry3D {}
+    let rig = StageRig {
+        plate: g.add(competition_plate())
+        barbell: g.add(olympic_barbell())
+        hub_ring: g.add(bloodshot.Mesh3D.ring(0.156, 0.36, 0.242, 0.016, 128))
+        collar: g.add(bloodshot.Mesh3D.ring(0.150, 0.31, 0.22, 0.025, 128))
+        sweep: g.add(bloodshot.Mesh3D.cyclorama(32.0, 12.0, -10.0, 4.0, 12.0))
+        card: g.add(bloodshot.Mesh3D.panel())
+        brand_w: bloodshot.exact_advance("BLOODWORK", 66.0, ui.FACE_BOLD)
+        sub_w: bloodshot.exact_advance("STRUCTURED TRAINING  ·  SINGLE NATIVE BINARY", 12.5, ui.FACE_MEDIUM)
+        stats_w: bloodshot.exact_advance("5 PROGRAMS   ·   269 EXERCISES   ·   SQLITE   ·   OFFLINE PWA", 10.0, ui.FACE_REGULAR)
+    }
+    let gr = clock()
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Macro")
+    seq.seek(gr.beat_ns(4))
+    let _ = seq.beat("Title")
+    seq.seek(gr.beat_ns(10))
+    let _ = seq.beat("Hero")
+    seq.seek(bloodshot.ms(DURATION_MS))
+    let clips: Vec<bloodshot.AudioClip> = if wav_path.len() > 0 {
+        [bloodshot.AudioClip.single(wav_path)]
+    } else {
+        []
+    }
+    bloodshot.Scene<StageRig> {
+        title: "Bloodwork", duration_ns: bloodshot.ms(DURATION_MS), tl: seq.compile_timeline()?
+        spec: bloodshot.CanvasSpec.hd1080p60()
+        rig: move rig, geometry: move g, auto_glide: true, audio: clips
+    }
+}
+
+pub fn bloodwork_scene() -> bloodshot.Scene<StageRig> needs { bloodshot.TextHost } fails { bloodshot.Error } {
+    build_scene("dark_techno_7_5s.wav")?
+}
+
+pub fn run(args: Vec<str>) -> u8 needs {
+    std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock,
+    ui.WindowHost, bloodshot.Host, bloodshot.TextHost
+} {
+    let params = try { bloodshot.FilmParams.parse(args)? } catch { u => return cli.report(u) }
+    try {
+        params.apply_cli_overrides()?
+        match params.finish()? {
+            .Some(opts) => {
+                let wav = std.sys.Env.var("BLOODWORK_WAV") ?? "dark_techno_7_5s.wav"
+                let wav_use = if std.sys.Fs.exists(wav) ?? false { wav } else { "" }
+                bloodshot.run_scene_cli(build_scene(wav_use)?, opts)
+            }
+            .None => 0u8
+        }
+    } catch {
+        e => { std.sys.Stdio.eprintln("Bloodwork: ${e.detail}"); 1u8 }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        run(std.os.args())
+    }
+}

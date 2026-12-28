@@ -1,0 +1,103 @@
+name: Build & Publish Docker Image
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=sha,prefix=sha-
+
+      - name: Build image for smoke test
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: bloodwork:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test clean database (zero dummy data)
+        run: |
+          set -euo pipefail
+          DATA_DIR="$(mktemp -d)"
+          cleanup() {
+            docker rm -f bloodwork-ci >/dev/null 2>&1 || true
+            rm -rf "$DATA_DIR"
+          }
+          trap cleanup EXIT
+
+          docker run -d --name bloodwork-ci \
+            -e PUID=1000 \
+            -e PGID=1000 \
+            -p 127.0.0.1:18080:8080 \
+            -v "$DATA_DIR:/data" \
+            bloodwork:ci
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/api/health >/tmp/bw_health.json; then
+              break
+            fi
+            sleep 0.5
+          done
+          cat /tmp/bw_health.json
+          grep -q '"status":"ok"' /tmp/bw_health.json
+
+          PROGS="$(curl -fsS http://127.0.0.1:18080/api/programs)"
+          PROG_COUNT="$(python3 -c 'import json,sys; print(len(json.loads(sys.argv[1])))' "$PROGS")"
+          echo "Seeded programs: $PROG_COUNT"
+          test "$PROG_COUNT" -eq 2
+
+          RECENT="$(curl -fsS http://127.0.0.1:18080/api/workouts/recent)"
+          echo "Recent workouts on clean DB: $RECENT"
+          test "$RECENT" = "[]"
+
+          CARDIO="$(curl -fsS http://127.0.0.1:18080/api/cardio/logs)"
+          echo "Cardio logs on clean DB: $CARDIO"
+          test "$CARDIO" = "[]"
+
+      - name: Build and push image to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha

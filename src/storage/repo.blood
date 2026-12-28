@@ -1,0 +1,150 @@
+namespace gym_tracker.storage
+
+@derive(Eq, Show, std.Json)
+pub struct ExportWorkout {
+    pub id: i64,
+    pub run_id: i64,
+    pub rel_day: i64,
+    pub cycle_number: i64,
+    pub started_at: i64,
+    pub completed_at: i64,
+    pub notes: str,
+    pub tags: Vec<str>,
+    pub sessions: Vec<gym_tracker.domain.ExerciseSessionView>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ExportPayload {
+    pub version: i64,
+    pub exported_at: i64,
+    pub runs: Vec<RunRow>,
+    pub workouts: Vec<ExportWorkout>,
+    pub cardio_logs: Vec<CardioLogRow> = [],
+}
+// --- Helpers ---
+
+priv fn parse_block_order(json_str: str) -> Vec<i64> {
+    let empty: Vec<i64> = []
+    std.json.decode<Vec<i64>>(json_str) ?? empty
+}
+
+priv fn parse_tags(json_str: str) -> Vec<str> {
+    let empty: Vec<str> = []
+    std.json.decode<Vec<str>>(json_str) ?? empty
+}
+
+priv fn encode_tags(tags: [str]) -> str {
+    let out: Vec<str> = []
+    for t in tags {
+        out.push(t.clone())
+    }
+    std.json.encode(out)
+}
+
+priv fn now_epoch_sec() -> i64 needs { std.sys.Clock } {
+    let ts: std.time.Timestamp = std.sys.Clock.wall()
+    ts.ns / 1_000_000_000
+}
+
+priv fn to_ascii_lower(s: str) -> str {
+    let buf = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let ch = if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+        buf.push_byte(ch)
+    }
+    buf.to_str() ?? s.clone()
+}
+
+priv fn to_ascii_upper(s: str) -> str {
+    let buf = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let ch = if b >= 97u8 && b <= 122u8 { b - 32u8 } else { b }
+        buf.push_byte(ch)
+    }
+    buf.to_str() ?? s.clone()
+}
+priv fn slugify_name(name: str) -> str {
+    let lower = to_ascii_lower(name.trim())
+    let buf = std.bytes.Bytes.with_capacity(lower.len())
+    let last_dash = true
+    for i in 0..lower.len() {
+        let b = lower.byte(i)
+        let is_alnum = (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8)
+        if is_alnum {
+            buf.push_byte(b)
+            last_dash = false
+        } else if !last_dash {
+            buf.push_byte(45u8)
+            last_dash = true
+        }
+    }
+    let raw = buf.to_str() ?? "exercise"
+    let trimmed = if raw.ends_with("-") && raw.len() > 0 {
+        raw[0..raw.len() - 1].clone()
+    } else {
+        raw
+    }
+    if trimmed.len() == 0 { "exercise" } else { trimmed }
+}
+pub fn init_db(seeds_dir: str, extra_seeds_dir: str = "") needs { sql.Db, std.sys.Fs, std.sys.Clock } fails { sql.Error, std.sys.IoError, std.Malformed, std.json.Bad } {
+    let _ = run_migrations()?
+    let _ = seed_all_from_dir(seeds_dir)?
+    if extra_seeds_dir.len() > 0 {
+        let _ = seed_optional_dir(extra_seeds_dir)?
+    }
+    normalize_exercise_catalog()?
+    seed_cardio_protocols()?
+    // Ensure a default active run exists on first launch (Generic Bulking Routine).
+    let active = sql"SELECT id FROM program_runs WHERE active = 1 LIMIT 1".scalar_opt<i64>()?
+    if active.is_none() {
+        let empty_order: Vec<i64> = []
+        let _ = start_run("generic-bulking-routine", empty_order.view_of())?
+    }
+}
+pub fn export_all_json() -> ExportPayload needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let runs = sql"SELECT r.id, r.program_id, p.slug AS program_slug, p.name AS program_name, p.cycle_days, p.allow_block_reorder, r.cycle_number, r.current_rel_day, r.block_order_json, r.started_at, r.active, r.day_entered_at FROM program_runs r JOIN programs p ON p.id = r.program_id ORDER BY r.id".query_as<RunRow>()?
+    let wlogs = sql"SELECT id, run_id, day_slot_id, rel_day, cycle_number, started_at, completed_at, notes, tags_json, last_activity_at, needs_review FROM workout_logs ORDER BY id".query_as<WorkoutLogRow>()?
+    let workouts: Vec<ExportWorkout> = []
+    for w in wlogs {
+        let srows = sql"SELECT s.id, s.workout_log_id, s.prescription_id, s.exercise_id, e.name AS exercise_name, s.round_index, s.status, s.completed_at, s.notes, wl.rel_day, wl.cycle_number, wl.tags_json FROM exercise_sessions s JOIN workout_logs wl ON wl.id = s.workout_log_id JOIN exercises e ON e.id = s.exercise_id WHERE s.workout_log_id = ${w.id} ORDER BY s.id".query_as<SessionMetaRow>()?
+        let sessions: Vec<gym_tracker.domain.ExerciseSessionView> = []
+        for s in srows {
+            let sets = load_session_sets(s.id)?
+            let summ = gym_tracker.domain.format_round_summary(sets.view_of())
+            sessions.push(gym_tracker.domain.ExerciseSessionView {
+                id: s.id,
+                workout_log_id: s.workout_log_id,
+                prescription_id: s.prescription_id,
+                exercise_id: s.exercise_id,
+                exercise_name: s.exercise_name.clone(),
+                round_index: s.round_index,
+                status: s.status.clone(),
+                completed_at: s.completed_at,
+                notes: s.notes.clone(),
+                summary: summ,
+                sets,
+            })
+        }
+        workouts.push(ExportWorkout {
+            id: w.id,
+            run_id: w.run_id,
+            rel_day: w.rel_day,
+            cycle_number: w.cycle_number,
+            started_at: w.started_at,
+            completed_at: w.completed_at,
+            notes: w.notes.clone(),
+            tags: parse_tags(w.tags_json),
+            sessions,
+        })
+    }
+    let cardio_logs = sql"SELECT id, run_id, rel_day, cycle_number, protocol_id, protocol_name, kind, modality, duration_sec, phases_json, completed_at, notes FROM cardio_logs ORDER BY completed_at DESC, id DESC".query_as<CardioLogRow>()?
+    ExportPayload {
+        version: 1,
+        exported_at: now_epoch_sec(),
+        runs,
+        workouts,
+        cardio_logs,
+    }
+}

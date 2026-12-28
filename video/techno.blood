@@ -1,0 +1,313 @@
+namespace gym_tracker_video
+
+priv const TAU64: f64 = 6.28318530717958647692
+priv const PI64: f64 = 3.14159265358979323846
+priv const SR_U32: u32 = 48000u32
+priv const SR_F64: f64 = 48000.0
+
+// Fast deterministic math helpers (no external libm FFI assumptions).
+priv fn sin64(x_raw: f64) -> f64 {
+    // Reduce to [-PI, PI]
+    let turns = (x_raw / TAU64).to_i64().to_f64()
+    let x = x_raw - turns * TAU64
+    if x > PI64 { x -= TAU64 }
+    if x < -PI64 { x += TAU64 }
+    // Fold to [-PI/2, PI/2] for tight minimax accuracy
+    let s = if x > PI64 * 0.5 {
+        PI64 - x
+    } else if x < -PI64 * 0.5 {
+        -PI64 - x
+    } else {
+        x
+    }
+    let s2 = s * s
+    // 9th-order Taylor polynomial on [-PI/2, PI/2] (max error < 5e-6)
+    s * (1.0 - s2 * (0.1666666667 - s2 * (0.00833333333 - s2 * (0.0001984127 - s2 * 0.00000275573))))
+}
+
+priv fn exp_neg(x: f64) -> f64 {
+    if x <= 0.0 { return 1.0 }
+    if x > 24.0 { return 0.0 }
+    // Padé / repeated squaring via 1/(1 + x/64)^64 approximation
+    let t = 1.0 + x * 0.015625
+    let t2 = t * t
+    let t4 = t2 * t2
+    let t8 = t4 * t4
+    let t16 = t8 * t8
+    let t32 = t16 * t16
+    let t64 = t32 * t32
+    1.0 / t64
+}
+
+priv fn soft_clip(x: f64) -> f64 {
+    // Smooth saturator akin to tanh(x)
+    let x2 = x * x
+    if x > 2.5 { 0.99 }
+    else if x < -2.5 { -0.99 }
+    else { x * (27.0 + x2) / (27.0 + 9.0 * x2) }
+}
+
+priv fn wrap01(p: f64) -> f64 {
+    let k = p.to_i64().to_f64()
+    let r = p - k
+    if r < 0.0 { r + 1.0 } else { r }
+}
+
+priv fn bass_freq_for_step(step_in_bar: u64, bar: u64) -> f64 {
+    // Dark D Phrygian rolling 16th pattern (D1=36.71, Eb1=38.89, F1=43.65, G1=49.00, A1=55.00)
+    let phrase_bar = bar % 4
+    let note = if phrase_bar == 3 && step_in_bar >= 12 {
+        match step_in_bar {
+            12 => 38.89, // Eb1 tension turn
+            13 => 36.71,
+            14 => 43.65, // F1
+            _ => 38.89,  // Eb1
+        }
+    } else if phrase_bar == 1 && step_in_bar == 14 {
+        43.65 // F1 accent
+    } else {
+        match step_in_bar {
+            0 | 4 | 8 | 12 => 36.71, // Root under kick (ducked)
+            2 | 6 | 10 | 14 => 36.71,
+            3 | 11 => 38.89, // Phrygian b2 grit
+            7 => 43.65,
+            15 => 55.00, // 5th bounce
+            _ => 36.71,
+        }
+    }
+    note
+}
+
+priv fn step_accent(step_in_bar: u64) -> f64 {
+    match step_in_bar {
+        2 | 6 | 10 | 14 => 1.0,  // Driving offbeat
+        3 | 7 | 11 | 15 => 0.72,
+        1 | 5 | 9 | 13 => 0.42,
+        _ => 0.15,               // Ducked on kick
+    }
+}
+
+/// Composes an original 128 BPM Berlin dark industrial techno track in pure Blood
+/// (48 kHz interleaved stereo PCM16 WAV) and returns an `audio.Buffer`.
+pub fn render_dark_techno_wav(wav_path: str, beats: u64, bpm: f64) -> audio.Buffer needs { std.sys.Fs } fails { audio.Error, std.sys.IoError } {
+    let beat_s = 60.0 / bpm
+    let step_s = beat_s * 0.25
+    let total_s = beats.to_f64() * beat_s
+    let total_frames = (total_s * SR_F64 + 0.5).to_u64()
+    let pcm: Vec<i16> = Vec.with_capacity(total_frames * 2)
+
+    // Oscillator & filter states
+    let kick_phase: f64 = 0.0
+    let bass_phase: f64 = 0.0
+    let bass_lp1: f64 = 0.0
+    let bass_lp2: f64 = 0.0
+    let rumble_lp1: f64 = 0.0
+    let rumble_lp2: f64 = 0.0
+    let pad_p1: f64 = 0.0
+    let pad_p2: f64 = 0.0
+    let pad_p3: f64 = 0.0
+    let stab_p1: f64 = 0.0
+    let stab_p2: f64 = 0.0
+    let stab_p3: f64 = 0.0
+    let hat_hp_prev_in: f64 = 0.0
+    let hat_hp_prev_out: f64 = 0.0
+    let rng: u64 = 0xD0A7_B100_D128_F00Du64
+    let last_beat_idx: u64 = 999999
+    let last_step_idx: u64 = 999999
+
+    // Small mono echo ring buffer for dark warehouse stab & rumble feel (~3/16 note delay)
+    let delay_len: u64 = ((step_s * 3.0) * SR_F64).to_u64()
+    let delay_buf: Vec<f64> = Vec.filled(delay_len, 0.0)
+    let delay_pos: u64 = 0
+
+    for fi in 0..total_frames {
+        let t = fi.to_f64() / SR_F64
+        let beat_f = t / beat_s
+        let beat_idx = beat_f.to_i64().to_u64()
+        let beat_local_s = t - beat_idx.to_f64() * beat_s
+        let step_f = t / step_s
+        let step_idx = step_f.to_i64().to_u64()
+        let step_local_s = t - step_idx.to_f64() * step_s
+        let bar = beat_idx / 4
+        let beat_in_bar = beat_idx % 4
+        let step_in_bar = step_idx % 16
+
+        if beat_idx != last_beat_idx {
+            kick_phase = 0.0
+            last_beat_idx = beat_idx
+        }
+        if step_idx != last_step_idx {
+            last_step_idx = step_idx
+        }
+
+        // Seeded xorshift64 noise in [-1, 1]
+        rng = rng ^ (rng << 13)
+        rng = rng ^ (rng >> 7)
+        rng = rng ^ (rng << 17)
+        let noise = ((rng & 0xFFFF_FFFFu64).to_f64() / 2147483647.5) - 1.0
+
+        // Energy curve: intro impact -> full groove -> Act 6 breakdown/build -> Act 7 slam -> tail fade
+        let fade_tail_s = if beats >= 64 { 1.0 } else { 0.75 }
+        let fade_out = if total_s - t < fade_tail_s {
+            let u = (total_s - t) / fade_tail_s
+            if u < 0.0 { 0.0 } else { u * u }
+        } else {
+            1.0
+        }
+        let is_epic = beats >= 64
+        let in_intro = is_epic && beat_idx < 8
+        let in_break = is_epic && beat_idx >= 50 && beat_idx < 56
+        let in_build = is_epic && beat_idx >= 56 && beat_idx < 60
+        let in_slam = is_epic && beat_idx >= 60 && beat_idx < 70
+        let in_finale = is_epic && beat_idx >= 70
+        let groove_build = if in_intro {
+            0.55 + 0.45 * (beat_f / 8.0)
+        } else if in_break {
+            0.84
+        } else if in_build {
+            0.84 + 0.24 * ((beat_f - 56.0) / 4.0)
+        } else if beats >= 24 && bar == 0 {
+            0.78 + 0.22 * (beat_f / 4.0)
+        } else {
+            1.0
+        }
+
+        // 1. Four-on-the-floor warehouse kick (158Hz -> 42Hz + click transient + saturation)
+        let drop_env = exp_neg(beat_local_s * 34.0)
+        let kick_freq = 42.0 + 116.0 * drop_env
+        kick_phase = wrap01(kick_phase + kick_freq / SR_F64)
+        let kick_amp = exp_neg(beat_local_s * 6.8) * (1.0 - exp_neg(beat_local_s * 900.0))
+        let kick_click = noise * exp_neg(beat_local_s * 240.0) * 0.22
+        let kick_gain = if in_break { 0.42 } else if in_build && beat_idx >= 58 { 0.35 } else if in_slam { 0.78 } else { 0.72 }
+        let kick = soft_clip((sin64(TAU64 * kick_phase) * kick_amp * 1.45) + kick_click) * kick_gain
+
+        // 2. Signature Berghain offbeat low-passed sub-rumble
+        let rumble_gate = if beat_local_s < 0.14 {
+            beat_local_s / 0.14
+        } else {
+            exp_neg((beat_local_s - 0.14) * 5.2)
+        }
+        let rumble_raw = (noise * 0.75 + sin64(TAU64 * kick_phase * 0.5) * 0.35) * rumble_gate
+        rumble_lp1 += 0.032 * (rumble_raw - rumble_lp1)
+        rumble_lp2 += 0.028 * (rumble_lp1 - rumble_lp2)
+        let rumble_gain = if in_break { 0.16 } else if in_slam { 0.34 } else { 0.30 }
+        let rumble = soft_clip(rumble_lp2 * 2.8) * rumble_gain
+
+        // 3. Rolling 16th-note D Phrygian dark acid bassline through resonant 2-pole LP
+        let bf = bass_freq_for_step(step_in_bar, bar)
+        bass_phase = wrap01(bass_phase + bf / SR_F64)
+        let saw = (bass_phase * 2.0 - 1.0) * 0.9
+        let sidechain = if beat_local_s < 0.09 { beat_local_s / 0.09 } else { 1.0 }
+        let acc = step_accent(step_in_bar)
+        let env_step = exp_neg(step_local_s * 14.0)
+        // Filter evolves across acts for dramatic tension and release
+        let prog = t / total_s
+        let cut_base = if in_intro {
+            0.028 + 0.04 * (beat_f / 8.0)
+        } else if in_break {
+            0.026
+        } else if in_build {
+            0.035 + 0.19 * ((beat_f - 56.0) / 4.0)
+        } else if in_slam {
+            0.105
+        } else if in_finale {
+            0.075 - 0.03 * ((beat_f - 70.0) / 10.0)
+        } else {
+            0.035 + 0.07 * prog
+        }
+        let cut = cut_base + 0.14 * env_step * acc
+        let clamped_cut = if cut > 0.38 { 0.38 } else { cut }
+        let res = if in_build { 1.72 } else { 1.45 }
+        let fb = bass_lp2 + res * (bass_lp1 - bass_lp2)
+        bass_lp1 += clamped_cut * (saw - fb)
+        bass_lp2 += clamped_cut * (bass_lp1 - bass_lp2)
+        let bass = soft_clip(bass_lp2 * 1.9) * acc * sidechain * (if in_intro { 0.28 } else { 0.36 })
+
+        // 4. Driving metallic hi-hats (HP noise)
+        let hp_out = noise - hat_hp_prev_in + 0.88 * hat_hp_prev_out
+        hat_hp_prev_in = noise
+        hat_hp_prev_out = hp_out
+        let is_open_hat = step_in_bar % 4 == 2
+        let hat_env = if is_open_hat {
+            exp_neg(step_local_s * 19.0) * 0.85
+        } else {
+            exp_neg(step_local_s * 68.0) * (if step_in_bar % 2 == 1 { 0.42 } else { 0.24 })
+        }
+        let hat_gain = if beats >= 16 && beat_idx < 2 {
+            0.14
+        } else if in_break {
+            0.13
+        } else if in_build {
+            0.22 + 0.12 * ((beat_f - 56.0) / 4.0)
+        } else {
+            0.22
+        }
+        let hat = hp_out * hat_env * hat_gain
+
+        // 5. Gritty industrial clap/snare on beats 2 & 4 (drops out in Act 1 intro & Act 6 break, rolls in build)
+        let clap_on = if is_epic {
+            if in_intro || in_break {
+                false
+            } else if in_build {
+                (beat_idx < 58 && (step_in_bar % 4 == 0)) || (beat_idx == 58 && (step_in_bar % 2 == 0)) || (beat_idx == 59)
+            } else {
+                beat_in_bar == 1 || beat_in_bar == 3
+            }
+        } else {
+            (beat_in_bar == 1 || beat_in_bar == 3) && (bar >= 1 || beats <= 16)
+        }
+        let clap = if clap_on {
+            let local_env = if in_build { step_local_s } else { beat_local_s }
+            let c1 = exp_neg(local_env * (if in_build { 38.0 } else { 34.0 }))
+            let c2 = if local_env > 0.011 { exp_neg((local_env - 0.011) * 42.0) } else { 0.0 }
+            let body = sin64(TAU64 * (if in_build { 215.0 } else { 195.0 }) * local_env) * exp_neg(local_env * 48.0) * 0.35
+            let cg = if in_build { 0.18 + 0.16 * ((beat_f - 56.0) / 4.0) } else if in_slam { 0.32 } else { 0.28 }
+            soft_clip((hp_out * (c1 + 0.55 * c2) * 0.9 + body) * 1.3) * cg
+        } else {
+            0.0
+        }
+
+        // 6. Dark D-minor drone pad (D2, A2, F3)
+        pad_p1 = wrap01(pad_p1 + 73.42 / SR_F64)
+        pad_p2 = wrap01(pad_p2 + 110.00 / SR_F64)
+        pad_p3 = wrap01(pad_p3 + 174.61 / SR_F64)
+        let pad_raw = (sin64(TAU64 * pad_p1) * 0.50 + sin64(TAU64 * pad_p2) * 0.30 + sin64(TAU64 * pad_p3) * 0.20)
+        let pad_gain = if in_break || in_build { 0.12 } else if in_intro { 0.10 } else { 0.075 }
+        let pad = pad_raw * (pad_gain + 0.03 * sin64(TAU64 * 0.25 * t)) * (0.45 + 0.55 * sidechain)
+
+        // 7. Sparse echoing minor-second metallic stabs (D4 + Eb4 + A4) on phrase hits + Act 7 slam
+        let phrase_pos = t - (bar - (bar % 2)).to_f64() * (beat_s * 4.0)
+        let stab_slam_pos = if in_slam && beat_idx >= 60 { t - 60.0 * beat_s } else { 99.0 }
+        let stab_env = if stab_slam_pos < 1.1 {
+            exp_neg(stab_slam_pos * 5.8) * 1.45
+        } else if (bar % 2 == 0) && phrase_pos < 0.85 {
+            exp_neg(phrase_pos * 11.5)
+        } else {
+            0.0
+        }
+        let stab_oct = if in_slam && stab_slam_pos < 0.85 { 2.0 } else { 1.0 }
+        stab_p1 = wrap01(stab_p1 + (293.66 * stab_oct) / SR_F64)
+        stab_p2 = wrap01(stab_p2 + (311.13 * stab_oct) / SR_F64)
+        stab_p3 = wrap01(stab_p3 + (440.00 * stab_oct) / SR_F64)
+        let stab_dry = (sin64(TAU64 * stab_p1) * 0.45 + sin64(TAU64 * stab_p2) * 0.30 + sin64(TAU64 * stab_p3) * 0.25) * stab_env * 0.20
+        let d_tap = delay_buf[delay_pos]
+        delay_buf[delay_pos] = stab_dry + d_tap * 0.46
+        delay_pos = if delay_pos + 1 >= delay_len { 0 } else { delay_pos + 1 }
+
+        // Stereo imaging (kick/bass mono-centered, hats/delay slightly spread)
+        let mono = (kick + rumble + bass + clap) * groove_build
+        let l = soft_clip((mono + hat * 0.88 + pad * 1.05 + stab_dry * 0.72 + d_tap * 0.55) * 1.18) * fade_out
+        let r = soft_clip((mono + hat * 1.12 + pad * 0.95 + stab_dry * 1.02 + d_tap * 0.28) * 1.18) * fade_out
+
+        let li = (l * 31000.0).to_i64()
+        let ri = (r * 31000.0).to_i64()
+        let l16 = (if li > 32767 { 32767 } else if li < -32768 { -32768 } else { li }).to_i16()
+        let r16 = (if ri > 32767 { 32767 } else if ri < -32768 { -32768 } else { ri }).to_i16()
+        pcm.push(l16)
+        pcm.push(r16)
+    }
+
+    let wav_bytes = audio.encode_wav_pcm16(pcm.view_of(), SR_U32, 2u16)?
+    std.sys.Fs.write(wav_path, wav_bytes.clone())?
+    audio.decode_wav(wav_bytes.view_of())?
+}

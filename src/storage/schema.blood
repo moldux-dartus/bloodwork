@@ -1,0 +1,218 @@
+namespace gym_tracker.storage
+
+pub fn migrations() -> Vec<sql.Migration> {
+    [
+        sql.Migration {
+            version: 1,
+            name: "initial_gym_tracker_schema",
+            up: r#"
+CREATE TABLE IF NOT EXISTS programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    author TEXT NOT NULL DEFAULT '',
+    cycle_days INTEGER NOT NULL,
+    repeatable INTEGER NOT NULL DEFAULT 1,
+    allow_block_reorder INTEGER NOT NULL DEFAULT 0,
+    overview TEXT NOT NULL DEFAULT '',
+    default_rest_min INTEGER NOT NULL DEFAULT 60,
+    default_rest_max INTEGER NOT NULL DEFAULT 120
+);
+
+CREATE TABLE IF NOT EXISTS training_blocks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    program_id INTEGER NOT NULL REFERENCES programs(id) ON DELETE CASCADE,
+    ordinal INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    week_start INTEGER NOT NULL,
+    week_end INTEGER NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE(program_id, ordinal)
+);
+
+CREATE TABLE IF NOT EXISTS day_slots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    program_id INTEGER NOT NULL REFERENCES programs(id) ON DELETE CASCADE,
+    block_id INTEGER NOT NULL REFERENCES training_blocks(id) ON DELETE CASCADE,
+    rel_day INTEGER NOT NULL,
+    week_num INTEGER NOT NULL,
+    day_in_week INTEGER NOT NULL,
+    day_part TEXT NOT NULL DEFAULT 'full',
+    kind TEXT NOT NULL DEFAULT 'training',
+    title TEXT NOT NULL,
+    diet_note TEXT NOT NULL DEFAULT '',
+    flavor_note TEXT NOT NULL DEFAULT '',
+    UNIQUE(program_id, rel_day, day_part)
+);
+
+CREATE TABLE IF NOT EXISTS exercise_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    day_slot_id INTEGER NOT NULL REFERENCES day_slots(id) ON DELETE CASCADE,
+    ordinal INTEGER NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'straight',
+    label TEXT NOT NULL DEFAULT '',
+    rounds_min INTEGER NOT NULL DEFAULT 1,
+    rounds_max INTEGER NOT NULL DEFAULT 1,
+    pass_index INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS exercises (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    primary_muscle TEXT NOT NULL DEFAULT '',
+    equipment_note TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS prescriptions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL REFERENCES exercise_groups(id) ON DELETE CASCADE,
+    ordinal INTEGER NOT NULL,
+    primary_exercise_id INTEGER NOT NULL REFERENCES exercises(id),
+    sets_min INTEGER NOT NULL,
+    sets_max INTEGER NOT NULL,
+    reps_display TEXT NOT NULL,
+    rpe_min INTEGER NOT NULL DEFAULT 0,
+    rpe_max INTEGER NOT NULL DEFAULT 0,
+    rest_min INTEGER NOT NULL DEFAULT 0,
+    rest_max INTEGER NOT NULL DEFAULT 0,
+    goal TEXT NOT NULL DEFAULT '',
+    short_cue TEXT NOT NULL DEFAULT '',
+    coaching_notes TEXT NOT NULL DEFAULT '',
+    swap_notes TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS prescription_alternatives (
+    prescription_id INTEGER NOT NULL REFERENCES prescriptions(id) ON DELETE CASCADE,
+    exercise_id INTEGER NOT NULL REFERENCES exercises(id),
+    ordinal INTEGER NOT NULL,
+    PRIMARY KEY(prescription_id, exercise_id)
+);
+
+CREATE TABLE IF NOT EXISTS media_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    program_id INTEGER REFERENCES programs(id) ON DELETE CASCADE,
+    prescription_id INTEGER REFERENCES prescriptions(id) ON DELETE CASCADE,
+    exercise_id INTEGER REFERENCES exercises(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    label TEXT NOT NULL,
+    url TEXT NOT NULL,
+    ordinal INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS program_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    program_id INTEGER NOT NULL REFERENCES programs(id),
+    cycle_number INTEGER NOT NULL DEFAULT 1,
+    current_rel_day INTEGER NOT NULL DEFAULT 1,
+    block_order_json TEXT NOT NULL DEFAULT '[]',
+    started_at INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS workout_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL REFERENCES program_runs(id) ON DELETE CASCADE,
+    day_slot_id INTEGER NOT NULL REFERENCES day_slots(id),
+    rel_day INTEGER NOT NULL,
+    cycle_number INTEGER NOT NULL,
+    started_at INTEGER NOT NULL DEFAULT 0,
+    completed_at INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS exercise_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workout_log_id INTEGER NOT NULL REFERENCES workout_logs(id) ON DELETE CASCADE,
+    prescription_id INTEGER NOT NULL DEFAULT 0,
+    exercise_id INTEGER NOT NULL REFERENCES exercises(id),
+    round_index INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'in_progress',
+    completed_at INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS set_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES exercise_sessions(id) ON DELETE CASCADE,
+    set_index INTEGER NOT NULL,
+    reps INTEGER NOT NULL DEFAULT 0,
+    weight_x100 INTEGER NOT NULL DEFAULT 0,
+    load_mode INTEGER NOT NULL DEFAULT 0,
+    rpe_tenth INTEGER NOT NULL DEFAULT 0,
+    completed INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS client_mutations (
+    mutation_id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    applied_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_day_slots_program_rel ON day_slots(program_id, rel_day);
+CREATE INDEX IF NOT EXISTS idx_groups_day ON exercise_groups(day_slot_id, ordinal);
+CREATE INDEX IF NOT EXISTS idx_rx_group ON prescriptions(group_id, ordinal);
+CREATE INDEX IF NOT EXISTS idx_ex_sessions_rx_status ON exercise_sessions(prescription_id, status, completed_at, id);
+CREATE INDEX IF NOT EXISTS idx_ex_sessions_ex_status ON exercise_sessions(exercise_id, status, completed_at, id);
+CREATE INDEX IF NOT EXISTS idx_ex_sessions_workout ON exercise_sessions(workout_log_id);
+CREATE INDEX IF NOT EXISTS idx_set_entries_session ON set_entries(session_id, set_index);
+"#,
+        },
+        sql.Migration {
+            version: 2,
+            name: "add_workout_tags",
+            up: "ALTER TABLE workout_logs ADD COLUMN tags_json TEXT NOT NULL DEFAULT '[]';",
+        },
+        sql.Migration {
+            version: 3,
+            name: "auto_finalize_and_day_clock",
+            up: "ALTER TABLE workout_logs ADD COLUMN last_activity_at INTEGER NOT NULL DEFAULT 0;\nALTER TABLE workout_logs ADD COLUMN needs_review INTEGER NOT NULL DEFAULT 0;\nALTER TABLE program_runs ADD COLUMN day_entered_at INTEGER NOT NULL DEFAULT 0;",
+        },
+        sql.Migration {
+            version: 4,
+            name: "exercise_default_load_mode",
+            up: "ALTER TABLE exercises ADD COLUMN default_load_mode INTEGER NOT NULL DEFAULT 0;",
+        },
+        sql.Migration {
+            version: 5,
+            name: "exercise_notes_and_cardio",
+            up: r#"
+ALTER TABLE exercises ADD COLUMN custom_notes TEXT NOT NULL DEFAULT '';
+ALTER TABLE exercises ADD COLUMN custom_video_url TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS cardio_protocols (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'liss',
+    description TEXT NOT NULL DEFAULT '',
+    phases_json TEXT NOT NULL DEFAULT '[]',
+    is_builtin INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS cardio_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL DEFAULT 0,
+    rel_day INTEGER NOT NULL DEFAULT 0,
+    cycle_number INTEGER NOT NULL DEFAULT 0,
+    protocol_id INTEGER NOT NULL DEFAULT 0,
+    protocol_name TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'liss',
+    modality TEXT NOT NULL DEFAULT '',
+    duration_sec INTEGER NOT NULL DEFAULT 0,
+    phases_json TEXT NOT NULL DEFAULT '[]',
+    completed_at INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_cardio_logs_day ON cardio_logs(run_id, cycle_number, rel_day);
+CREATE INDEX IF NOT EXISTS idx_cardio_logs_time ON cardio_logs(completed_at, id);
+"#,
+        },
+    ]
+}
+
+pub fn run_migrations() -> u64 needs { sql.Db } fails { sql.Error } {
+    sql.migrate(migrations().view_of())?
+}

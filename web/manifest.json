@@ -1,0 +1,18 @@
+{
+  "name": "Bloodwork",
+  "short_name": "Bloodwork",
+  "description": "Relative-day workout tracker with inline round benchmarking, built in Blood",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

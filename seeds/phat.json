@@ -1,0 +1,1421 @@
+{
+  "slug": "phat-5day",
+  "name": "PHAT (Power Hypertrophy Adaptive Training)",
+  "author": "Layne Norton",
+  "cycle_days": 7,
+  "repeatable": true,
+  "allow_block_reorder": false,
+  "overview": "5-day powerbuilding split combining 2 heavy power days (Days 1-2) with 3 explosive speed + high-volume hypertrophy days (Days 4-6).",
+  "default_rest_min": 60,
+  "default_rest_max": 180,
+  "reference_links": [],
+  "blocks": [
+    {
+      "ordinal": 1,
+      "name": "Power & Hypertrophy Week",
+      "week_start": 1,
+      "week_end": 1,
+      "description": "2 power days + 3 hypertrophy days per 7-day cycle.",
+      "notes": "Rest 3-5 minutes on heavy power compounds; keep hypertrophy rest 60-90s."
+    }
+  ],
+  "days": [
+    {
+      "rel_day": 1,
+      "week_num": 1,
+      "day_in_week": 1,
+      "block_ordinal": 1,
+      "day_part": "full",
+      "kind": "training",
+      "title": "Upper Body Power",
+      "diet_note": "",
+      "flavor_note": "Heavy compound focus. Rest 3-5m on primary lifts.",
+      "groups": [
+        {
+          "ordinal": 1,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "pendlay-row",
+              "exercise_name": "Pendlay Row",
+              "primary_muscle": "Back",
+              "equipment_note": "",
+              "alternatives": [
+                {
+                  "slug": "barbell-row",
+                  "name": "Barbell Row",
+                  "primary_muscle": "Back"
+                }
+              ],
+              "sets_min": 3,
+              "sets_max": 3,
+              "reps_display": "3-5",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 180,
+              "rest_max": 240,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 2,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "weighted-pull-up",
+              "exercise_name": "Weighted Pull-Up",
+              "primary_muscle": "Back",
+              "equipment_note": "",
+              "alternatives": [
+                {
+                  "slug": "lat-pulldown",
+                  "name": "Lat Pulldown",
+                  "primary_muscle": "Back"
+                }
+              ],
+              "sets_min": 2,
+              "sets_max": 2,
+              "reps_display": "6-10",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 120,
+              "rest_max": 180,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 3,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "rack-chin",
+              "exercise_name": "Rack Chin",
+              "primary_muscle": "Back",
+              "equipment_note": "",
+              "alternatives": [
+                {
+                  "slug": "seated-cable-row",
+                  "name": "Seated Cable Row",
+                  "primary_muscle": "Back"
+                }
+              ],
+              "sets_min": 2,
+              "sets_max": 2,
+              "reps_display": "6-10",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 120,
+              "rest_max": 150,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 4,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "flat-dumbbell-bench-press",
+              "exercise_name": "Flat Dumbbell Bench Press",
+              "primary_muscle": "Chest",
+              "equipment_note": "",
+              "alternatives": [
+                {
+                  "slug": "flat-barbell-bench-press",
+                  "name": "Flat Barbell Bench Press",
+                  "primary_muscle": "Chest"
+                }
+              ],
+              "sets_min": 3,
+              "sets_max": 3,
+              "reps_display": "3-5",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 180,
+              "rest_max": 240,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 5,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "weighted-dip",
+              "exercise_name": "Weighted Dip",
+              "primary_muscle": "Chest",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 2,
+              "sets_max": 2,
+              "reps_display": "6-10",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 120,
+              "rest_max": 150,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 6,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "seated-dumbbell-shoulder-press",
+              "exercise_name": "Seated Dumbbell Shoulder Press",
+              "primary_muscle": "Shoulders",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 3,
+              "sets_max": 3,
+              "reps_display": "6-10",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 120,
+              "rest_max": 150,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 7,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "ez-bar-curl",
+              "exercise_name": "EZ-Bar Curl",
+              "primary_muscle": "Biceps",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 3,
+              "sets_max": 3,
+              "reps_display": "6-10",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 90,
+              "rest_max": 120,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 8,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "lying-triceps-extension",
+              "exercise_name": "Lying Triceps Extension",
+              "primary_muscle": "Triceps",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 3,
+              "sets_max": 3,
+              "reps_display": "6-10",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 90,
+              "rest_max": 120,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "rel_day": 2,
+      "week_num": 1,
+      "day_in_week": 2,
+      "block_ordinal": 1,
+      "day_part": "full",
+      "kind": "training",
+      "title": "Lower Body Power",
+      "diet_note": "",
+      "flavor_note": "Heavy compound focus. Rest 3-5m on squats.",
+      "groups": [
+        {
+          "ordinal": 1,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "barbell-back-squat",
+              "exercise_name": "Barbell Back Squat",
+              "primary_muscle": "Quads",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 3,
+              "sets_max": 3,
+              "reps_display": "3-5",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 180,
+              "rest_max": 300,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 2,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "hack-squat",
+              "exercise_name": "Hack Squat",
+              "primary_muscle": "Quads",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 2,
+              "sets_max": 2,
+              "reps_display": "6-10",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 120,
+              "rest_max": 180,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 3,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "leg-extension",
+              "exercise_name": "Leg Extension",
+              "primary_muscle": "Quads",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 2,
+              "sets_max": 2,
+              "reps_display": "6-10",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 90,
+              "rest_max": 120,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 4,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "stiff-legged-deadlift",
+              "exercise_name": "Stiff-Legged Deadlift",
+              "primary_muscle": "Hamstrings & Glutes",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 3,
+              "sets_max": 3,
+              "reps_display": "5-8",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 150,
+              "rest_max": 180,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 5,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "lying-leg-curl",
+              "exercise_name": "Lying Leg Curl",
+              "primary_muscle": "Hamstrings & Glutes",
+              "equipment_note": "",
+              "alternatives": [
+                {
+                  "slug": "glute-ham-raise",
+                  "name": "Glute-Ham Raise",
+                  "primary_muscle": "Hamstrings & Glutes"
+                }
+              ],
+              "sets_min": 2,
+              "sets_max": 2,
+              "reps_display": "6-10",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 90,
+              "rest_max": 120,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 6,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "standing-calf-raise",
+              "exercise_name": "Standing Calf Raise",
+              "primary_muscle": "Calves",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 3,
+              "sets_max": 3,
+              "reps_display": "6-10",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 90,
+              "rest_max": 120,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 7,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "seated-calf-raise",
+              "exercise_name": "Seated Calf Raise",
+              "primary_muscle": "Calves",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 2,
+              "sets_max": 2,
+              "reps_display": "6-10",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "rel_day": 3,
+      "week_num": 1,
+      "day_in_week": 3,
+      "block_ordinal": 1,
+      "day_part": "full",
+      "kind": "rest",
+      "title": "Rest Day",
+      "diet_note": "",
+      "flavor_note": "Active recovery or optional LISS cardio.",
+      "groups": []
+    },
+    {
+      "rel_day": 4,
+      "week_num": 1,
+      "day_in_week": 4,
+      "block_ordinal": 1,
+      "day_part": "full",
+      "kind": "training",
+      "title": "Back & Shoulders Hypertrophy",
+      "diet_note": "",
+      "flavor_note": "Open with 6x3 explosive speed rows at 65-70% load.",
+      "groups": [
+        {
+          "ordinal": 1,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "pendlay-row",
+              "exercise_name": "Pendlay Row",
+              "primary_muscle": "Back",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 6,
+              "sets_max": 6,
+              "reps_display": "3",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "Speed work 65-70%",
+              "coaching_notes": "Explosive concentric with 65-70% of power day load.",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 2,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "rack-chin",
+              "exercise_name": "Rack Chin",
+              "primary_muscle": "Back",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 3,
+              "sets_max": 3,
+              "reps_display": "8-12",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 90,
+              "rest_max": 120,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 3,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "seated-cable-row",
+              "exercise_name": "Seated Cable Row",
+              "primary_muscle": "Back",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 3,
+              "sets_max": 3,
+              "reps_display": "8-12",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 90,
+              "rest_max": 120,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 4,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "dumbbell-row",
+              "exercise_name": "Dumbbell Row",
+              "primary_muscle": "Back",
+              "equipment_note": "",
+              "alternatives": [
+                {
+                  "slug": "machine-row",
+                  "name": "Machine Row",
+                  "primary_muscle": "Back"
+                }
+              ],
+              "sets_min": 2,
+              "sets_max": 2,
+              "reps_display": "12-15",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 5,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "close-grip-lat-pulldown",
+              "exercise_name": "Close-Grip Lat Pulldown",
+              "primary_muscle": "Back",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 2,
+              "sets_max": 2,
+              "reps_display": "15-20",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 6,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "seated-dumbbell-shoulder-press",
+              "exercise_name": "Seated Dumbbell Shoulder Press",
+              "primary_muscle": "Shoulders",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 3,
+              "sets_max": 3,
+              "reps_display": "8-12",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 90,
+              "rest_max": 120,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 7,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "upright-row",
+              "exercise_name": "Upright Row",
+              "primary_muscle": "Shoulders",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 2,
+              "sets_max": 2,
+              "reps_display": "12-15",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 8,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "dumbbell-lateral-raise",
+              "exercise_name": "Dumbbell Lateral Raise",
+              "primary_muscle": "Shoulders",
+              "equipment_note": "",
+              "alternatives": [
+                {
+                  "slug": "cable-lateral-raise",
+                  "name": "Cable Lateral Raise",
+                  "primary_muscle": "Shoulders"
+                }
+              ],
+              "sets_min": 3,
+              "sets_max": 3,
+              "reps_display": "12-20",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "rel_day": 5,
+      "week_num": 1,
+      "day_in_week": 5,
+      "block_ordinal": 1,
+      "day_part": "full",
+      "kind": "training",
+      "title": "Lower Body Hypertrophy",
+      "diet_note": "",
+      "flavor_note": "Open with 6x3 explosive speed squats at 65-70% load.",
+      "groups": [
+        {
+          "ordinal": 1,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "barbell-back-squat",
+              "exercise_name": "Barbell Back Squat",
+              "primary_muscle": "Quads",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 6,
+              "sets_max": 6,
+              "reps_display": "3",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "Speed work 65-70%",
+              "coaching_notes": "Explosive concentric with 65-70% of power day load.",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 2,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "hack-squat",
+              "exercise_name": "Hack Squat",
+              "primary_muscle": "Quads",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 3,
+              "sets_max": 3,
+              "reps_display": "8-12",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 90,
+              "rest_max": 120,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 3,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "leg-press",
+              "exercise_name": "Leg Press",
+              "primary_muscle": "Quads",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 2,
+              "sets_max": 2,
+              "reps_display": "12-15",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 90,
+              "rest_max": 120,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 4,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "leg-extension",
+              "exercise_name": "Leg Extension",
+              "primary_muscle": "Quads",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 3,
+              "sets_max": 3,
+              "reps_display": "15-20",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 5,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "romanian-deadlift",
+              "exercise_name": "Romanian Deadlift",
+              "primary_muscle": "Hamstrings & Glutes",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 3,
+              "sets_max": 3,
+              "reps_display": "8-12",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 90,
+              "rest_max": 120,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 6,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "lying-leg-curl",
+              "exercise_name": "Lying Leg Curl",
+              "primary_muscle": "Hamstrings & Glutes",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 2,
+              "sets_max": 2,
+              "reps_display": "12-15",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 7,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "seated-leg-curl",
+              "exercise_name": "Seated Leg Curl",
+              "primary_muscle": "Hamstrings & Glutes",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 2,
+              "sets_max": 2,
+              "reps_display": "15-20",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 8,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "standing-calf-raise",
+              "exercise_name": "Standing Calf Raise",
+              "primary_muscle": "Calves",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 4,
+              "sets_max": 4,
+              "reps_display": "10-15",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 9,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "seated-calf-raise",
+              "exercise_name": "Seated Calf Raise",
+              "primary_muscle": "Calves",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 3,
+              "sets_max": 3,
+              "reps_display": "15-20",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "rel_day": 6,
+      "week_num": 1,
+      "day_in_week": 6,
+      "block_ordinal": 1,
+      "day_part": "full",
+      "kind": "training",
+      "title": "Chest & Arms Hypertrophy",
+      "diet_note": "",
+      "flavor_note": "Open with 6x3 explosive speed presses at 65-70% load.",
+      "groups": [
+        {
+          "ordinal": 1,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "flat-dumbbell-bench-press",
+              "exercise_name": "Flat Dumbbell Bench Press",
+              "primary_muscle": "Chest",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 6,
+              "sets_max": 6,
+              "reps_display": "3",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "Speed work 65-70%",
+              "coaching_notes": "Explosive concentric with 65-70% of power day load.",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 2,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "incline-dumbbell-press",
+              "exercise_name": "Incline Dumbbell Press",
+              "primary_muscle": "Chest",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 3,
+              "sets_max": 3,
+              "reps_display": "8-12",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 90,
+              "rest_max": 120,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 3,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "machine-chest-press",
+              "exercise_name": "Machine Chest Press",
+              "primary_muscle": "Chest",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 3,
+              "sets_max": 3,
+              "reps_display": "12-15",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 4,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "incline-cable-flye",
+              "exercise_name": "Incline Cable Flye",
+              "primary_muscle": "Chest",
+              "equipment_note": "",
+              "alternatives": [
+                {
+                  "slug": "incline-dumbbell-flye",
+                  "name": "Incline Dumbbell Flye",
+                  "primary_muscle": "Chest"
+                }
+              ],
+              "sets_min": 2,
+              "sets_max": 2,
+              "reps_display": "15-20",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 5,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "ez-bar-preacher-curl",
+              "exercise_name": "EZ-Bar Preacher Curl",
+              "primary_muscle": "Biceps",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 3,
+              "sets_max": 3,
+              "reps_display": "8-12",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 6,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "dumbbell-concentration-curl",
+              "exercise_name": "Dumbbell Concentration Curl",
+              "primary_muscle": "Biceps",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 2,
+              "sets_max": 2,
+              "reps_display": "12-15",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 7,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "spider-curl",
+              "exercise_name": "Spider Curl",
+              "primary_muscle": "Biceps",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 2,
+              "sets_max": 2,
+              "reps_display": "15-20",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 8,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "seated-overhead-dumbbell-extension",
+              "exercise_name": "Seated Overhead Dumbbell Extension",
+              "primary_muscle": "Triceps",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 3,
+              "sets_max": 3,
+              "reps_display": "8-12",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 9,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "cable-triceps-pushdown",
+              "exercise_name": "Cable Triceps Pushdown",
+              "primary_muscle": "Triceps",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 2,
+              "sets_max": 2,
+              "reps_display": "12-15",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        },
+        {
+          "ordinal": 10,
+          "kind": "straight",
+          "label": "",
+          "rounds_min": 1,
+          "rounds_max": 1,
+          "pass_index": 1,
+          "prescriptions": [
+            {
+              "ordinal": 1,
+              "exercise_slug": "cable-triceps-kickback",
+              "exercise_name": "Cable Triceps Kickback",
+              "primary_muscle": "Triceps",
+              "equipment_note": "",
+              "alternatives": [],
+              "sets_min": 2,
+              "sets_max": 2,
+              "reps_display": "15-20",
+              "rpe_min": 0,
+              "rpe_max": 0,
+              "rest_min": 60,
+              "rest_max": 90,
+              "goal": "",
+              "short_cue": "",
+              "coaching_notes": "",
+              "swap_notes": "",
+              "links": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "rel_day": 7,
+      "week_num": 1,
+      "day_in_week": 7,
+      "block_ordinal": 1,
+      "day_part": "full",
+      "kind": "rest",
+      "title": "Rest Day",
+      "diet_note": "",
+      "flavor_note": "Recovery day.",
+      "groups": []
+    }
+  ]
+}

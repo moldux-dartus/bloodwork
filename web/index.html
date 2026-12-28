@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#09090b">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <title>Bloodwork</title>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <img src="/icon.svg" alt="" class="brand-icon">
+      <div>
+        <div class="brand-title" id="top-title">Bloodwork</div>
+        <div class="brand-sub" id="top-sub">Loading...</div>
+      </div>
+    </div>
+    <button id="sync-badge" class="sync-badge synced" type="button" title="Tap to sync now">Synced</button>
+  </header>
+
+  <main id="app-main" class="main-content">
+    <section id="view-today" class="view active"></section>
+    <section id="view-programs" class="view"></section>
+    <section id="view-exercises" class="view"></section>
+    <section id="view-history" class="view"></section>
+  </main>
+
+  <div id="rest-timer" class="rest-timer hidden">
+    <div class="rest-timer-left">
+      <span class="rest-label">Rest</span>
+      <span id="rest-countdown" class="rest-time">0:00</span>
+    </div>
+    <div class="rest-timer-actions">
+      <button id="rest-plus" class="btn-chip" type="button">+30s</button>
+      <button id="rest-dismiss" class="btn-chip" type="button">Done</button>
+    </div>
+  </div>
+
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-tab="today" type="button">
+      <span class="nav-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 10v4M6.5 7v10M6.5 12h11M17.5 7v10M21 10v4"/>
+        </svg>
+      </span>
+      <span>Today</span>
+    </button>
+    <button class="nav-btn" data-tab="programs" type="button">
+      <span class="nav-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3.5" y="4.5" width="17" height="15.5" rx="2.5"/>
+          <path d="M3.5 9.5h17M9.5 13h2M12.5 13h2M9.5 16.5h2M12.5 16.5h2"/>
+        </svg>
+      </span>
+      <span>Programs</span>
+    </button>
+    <button class="nav-btn" data-tab="exercises" type="button">
+      <span class="nav-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 6.5v3M6.5 8h13.5M4 11.5v3M6.5 13h13.5M4 16.5v3M6.5 18h9.5"/>
+        </svg>
+      </span>
+      <span>Exercises</span>
+    </button>
+    <button class="nav-btn" data-tab="history" type="button">
+      <span class="nav-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3.5 19h17M5 15.5l4.5-4.5 3.5 2.5 5.5-6.5"/>
+          <circle cx="9.5" cy="11" r="1.2" fill="currentColor" stroke="none"/>
+          <circle cx="13" cy="13.5" r="1.2" fill="currentColor" stroke="none"/>
+          <circle cx="18.5" cy="7" r="1.2" fill="currentColor" stroke="none"/>
+        </svg>
+      </span>
+      <span>History</span>
+    </button>
+  </nav>
+
+  <div id="rpe-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="rpe-backdrop"></div>
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2>RPE Scale</h2>
+        <button id="rpe-close" class="btn-chip" type="button">Close</button>
+      </div>
+      <div id="rpe-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="review-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="review-backdrop"></div>
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2 id="review-title">Unfinished Workout</h2>
+        <button id="review-close" class="btn-chip" type="button">Dismiss</button>
+      </div>
+      <div id="review-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="exercise-picker-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="picker-backdrop"></div>
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2 id="picker-title">Swap Exercise</h2>
+        <button id="picker-close" class="btn-chip" type="button">Close</button>
+      </div>
+      <div id="picker-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="exercise-edit-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="ex-edit-backdrop"></div>
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2 id="ex-edit-title">Edit Exercise</h2>
+        <button id="ex-edit-close" class="btn-chip" type="button">Close</button>
+      </div>
+      <div id="ex-edit-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="cardio-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="cardio-backdrop"></div>
+    <div class="modal-sheet cardio-sheet">
+      <div class="modal-head">
+        <h2 id="cardio-title">Cardio</h2>
+        <div class="cardio-head-actions">
+          <button id="cardio-sound-btn" class="btn-chip active" type="button" title="Toggle timer chimes" aria-label="Toggle timer chimes">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M11 5L6 9H3v6h3l5 4V5z"/>
+              <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>
+            </svg>
+          </button>
+          <button id="cardio-close" class="btn-chip" type="button">Close</button>
+        </div>
+      </div>
+      <div id="cardio-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

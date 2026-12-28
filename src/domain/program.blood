@@ -1,0 +1,89 @@
+namespace gym_tracker.domain
+
+// JSON seed structs matching scripts/extract_seeds.py output directly.
+@derive(std.Json, Eq, Show)
+pub struct SeedLink {
+    pub kind: str,
+    pub label: str,
+    pub url: str,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct SeedAltExercise {
+    pub slug: str,
+    pub name: str,
+    pub primary_muscle: str,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct SeedPrescription {
+    pub ordinal: i64,
+    pub exercise_slug: str,
+    pub exercise_name: str,
+    pub primary_muscle: str,
+    pub equipment_note: str,
+    pub alternatives: Vec<SeedAltExercise>,
+    pub sets_min: i64,
+    pub sets_max: i64,
+    pub reps_display: str,
+    pub rpe_min: i64,
+    pub rpe_max: i64,
+    pub rest_min: i64,
+    pub rest_max: i64,
+    pub goal: str,
+    pub short_cue: str,
+    pub coaching_notes: str,
+    pub swap_notes: str,
+    pub links: Vec<SeedLink>,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct SeedGroup {
+    pub ordinal: i64,
+    pub kind: str,
+    pub label: str,
+    pub rounds_min: i64,
+    pub rounds_max: i64,
+    pub pass_index: i64,
+    pub prescriptions: Vec<SeedPrescription>,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct SeedDay {
+    pub rel_day: i64,
+    pub week_num: i64,
+    pub day_in_week: i64,
+    pub block_ordinal: i64,
+    pub day_part: str,
+    pub kind: str,
+    pub title: str,
+    pub diet_note: str,
+    pub flavor_note: str,
+    pub groups: Vec<SeedGroup>,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct SeedBlock {
+    pub ordinal: i64,
+    pub name: str,
+    pub week_start: i64,
+    pub week_end: i64,
+    pub description: str,
+    pub notes: str,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct SeedProgram {
+    pub slug: str,
+    pub name: str,
+    pub author: str,
+    pub cycle_days: i64,
+    pub repeatable: bool,
+    pub allow_block_reorder: bool,
+    pub overview: str,
+    pub default_rest_min: i64,
+    pub default_rest_max: i64,
+    pub reference_links: Vec<SeedLink>,
+    pub blocks: Vec<SeedBlock>,
+    pub days: Vec<SeedDay>,
+}

@@ -1,0 +1,82 @@
+namespace gym_tracker
+
+priv fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    std.sys.Env.var(name) ?? fallback
+}
+
+priv fn env_u16_or(name: str, fallback: u16) -> u16 needs { std.sys.Env } {
+    let .Some(raw) = std.sys.Env.var(name) else { return fallback }
+    let parsed = try {
+        std.num.parse_u64(raw)?
+    } catch {
+        std.Malformed { .. } | std.Overflow { .. } => return fallback,
+    }
+    if parsed == 0 || parsed > 65535 {
+        fallback
+    } else {
+        parsed.to_u16()
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        provide { std.Log.Null, log.Stderr(log.Stderr.Config { format: .Auto, min_level: .Info }) } {
+            let port = env_u16_or("GYM_PORT", 8080u16)
+            let db_path = env_or("GYM_DB_PATH", "data/gym_tracker.db")
+            let seeds_dir = env_or("GYM_SEEDS_DIR", "seeds")
+            let default_extra = try {
+                let p = std.path.parent(db_path)?
+                if p.len() > 0 { std.path.join(p, "seeds") } else { "" }
+            } catch {
+                std.NotFound => {
+                    std.Log.debug("GYM_DB_PATH has no parent directory; skipping default extra seeds dir")
+                    ""
+                },
+            }
+            let extra_seeds_dir = env_or("GYM_EXTRA_SEEDS_DIR", default_extra)
+            let web_dir = env_or("GYM_WEB_DIR", "web")
+            let paths = gym_tracker.api.ServerPaths { db_path: db_path.clone(), web_dir, seeds_dir: seeds_dir.clone() }
+
+            try {
+                provide { sql.sqlite.Open(db_path, .{}) } {
+                    gym_tracker.storage.init_db(seeds_dir, extra_seeds_dir)?
+                    provide { gym_tracker.api.GymApp(paths) } {
+                        std.Log.info("gym_tracker listening on http://0.0.0.0:$port (db: $db_path)")
+                        let listener = http.listen_on(http.ANY_ADDR, port)?
+                        defer { std.sys.Net.close(move listener) ?? () }
+                        let signals = std.sys.Signals.open([.Int, .Term])?
+                        defer { signals.close() ?? () }
+                        http.serve_on_signals(listener, signals, http.ServeOptions {}, { _ => .Continue })?
+                    }
+                }
+                0u8
+            } catch {
+                std.sys.IoError { .. } => {
+                    std.Log.error("gym_tracker fatal: io error")
+                    1u8
+                },
+                std.Malformed { .. } => {
+                    std.Log.error("gym_tracker fatal: malformed seed utf-8")
+                    1u8
+                },
+                std.json.Bad { .. } => {
+                    std.Log.error("gym_tracker fatal: invalid seed json")
+                    1u8
+                },
+                http.RouteConflict.Duplicate { .. }
+                    | http.RouteConflict.AmbiguousParam { .. }
+                    | http.RouteConflict.AmbiguousAffix { .. }
+                    | http.RouteConflict.DuplicateRouteId { .. }
+                    | http.RouteConflict.InvalidPattern { .. }
+                    | http.RouteConflict.BacktrackLimitExceeded { .. } => {
+                    std.Log.error("gym_tracker fatal: route conflict")
+                    1u8
+                },
+                e => {
+                    std.Log.error("gym_tracker fatal: sql error: $e")
+                    1u8
+                },
+            }
+        }
+    }
+}

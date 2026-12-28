@@ -76,8 +76,17 @@ jobs:
             fi
             sleep 0.5
           done
+          if [ ! -s /tmp/bw_health.json ]; then
+            echo "Health check failed; container logs:"
+            docker logs bloodwork-ci || true
+            exit 1
+          fi
           cat /tmp/bw_health.json
-          grep -q '"status":"ok"' /tmp/bw_health.json
+          grep -q '"status":"ok"' /tmp/bw_health.json || {
+            echo "Unexpected health response; container logs:"
+            docker logs bloodwork-ci || true
+            exit 1
+          }
 
           PROGS="$(curl -fsS http://127.0.0.1:18080/api/programs)"
           PROG_COUNT="$(python3 -c 'import json,sys; print(len(json.loads(sys.argv[1])))' "$PROGS")"

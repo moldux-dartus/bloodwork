@@ -19,7 +19,10 @@ RUN curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/instal
 ENV PATH="/root/.blood/bin:${PATH}"
 
 WORKDIR /src
-COPY package.blood package.lock main.blood ./
+COPY package.blood package.lock ./
+RUN blood pkg fetch
+
+COPY main.blood ./
 COPY src ./src
 COPY seeds ./seeds
 

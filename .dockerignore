@@ -18,3 +18,7 @@ README.md
 docker-compose.yml
 .gitignore
 .gitattributes
+android/gradle
+docs
+web/wasm/bloodwork.wasm
+*.apk

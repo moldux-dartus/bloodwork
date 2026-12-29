@@ -18,10 +18,52 @@ permissions:
 
 jobs:
   docker:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Cache Blood v0.0.25 toolchain
+        id: blood-toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.blood
+          key: blood-toolchain-v0.0.25-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install Blood v0.0.25 toolchain
+        if: steps.blood-toolchain.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh --version 0.0.25
+          rm -f install.sh
+
+      - name: Add Blood to PATH
+        run: echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Ensure clang and lld are installed
+        run: |
+          command -v clang >/dev/null && command -v lld >/dev/null \
+            || (sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld)
+
+      - name: Cache Blood incremental build store
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/blood
+          key: blood-cache-v0.0.25-${{ hashFiles('package.lock', 'workspace.blood', 'packages/**/*.blood') }}
+          restore-keys: |
+            blood-cache-v0.0.25-
+
+      - name: Check, test, and build binaries
+        run: |
+          set -euo pipefail
+          blood pkg fetch
+          blood check
+          blood test
+          mkdir -p dist
+          BLOOD_CPU=generic blood build gym_tracker.main --release -o dist/bloodwork
+          blood build bloodwork_web.main --emit cdylib --target wasm32-unknown-unknown -o dist/bloodwork.wasm
+          chmod 755 dist/bloodwork
+          ls -lh dist/bloodwork dist/bloodwork.wasm
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -48,10 +90,11 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          target: runtime-ci
           load: true
           tags: bloodwork:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=runtime-ci
+          cache-to: type=gha,mode=min,scope=runtime-ci
 
       - name: Smoke test clean database (zero dummy data)
         run: |
@@ -111,13 +154,17 @@ jobs:
           WASM_CT="$(curl -fsS -o /dev/null -w '%{http_code} %{content_type}' http://127.0.0.1:18080/wasm/bloodwork.wasm)"
           echo "WASM asset response: $WASM_CT"
           echo "$WASM_CT" | grep -q '^200 application/wasm'
+          WGSL_CODE="$(curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/wasm/ui/ui.wgsl)"
+          echo "WGSL asset response: $WGSL_CODE"
+          test "$WGSL_CODE" -eq 200
 
       - name: Build and push image to GHCR
         if: github.event_name != 'pull_request'
         uses: docker/build-push-action@v6
         with:
           context: .
+          target: runtime-ci
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
+          cache-from: type=gha,scope=runtime-ci

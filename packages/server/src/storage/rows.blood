@@ -1,0 +1,215 @@
+namespace gym_tracker.storage
+
+@derive(Copy, sql.Row, Eq, Show)
+pub struct IdRow {
+    pub id: i64,
+}
+
+@derive(sql.Row, Eq, Show, std.Json)
+pub struct ProgramSummaryRow {
+    pub id: i64,
+    pub slug: str,
+    pub name: str,
+    pub author: str,
+    pub cycle_days: i64,
+    pub repeatable: bool,
+    pub allow_block_reorder: bool,
+    pub overview: str,
+    pub default_rest_min: i64,
+    pub default_rest_max: i64,
+}
+
+@derive(sql.Row, Eq, Show, std.Json)
+pub struct BlockRow {
+    pub id: i64,
+    pub program_id: i64,
+    pub ordinal: i64,
+    pub name: str,
+    pub week_start: i64,
+    pub week_end: i64,
+    pub description: str,
+    pub notes: str,
+}
+
+@derive(sql.Row, Eq, Show, std.Json)
+pub struct DaySlotRow {
+    pub id: i64,
+    pub program_id: i64,
+    pub block_id: i64,
+    pub rel_day: i64,
+    pub week_num: i64,
+    pub day_in_week: i64,
+    pub day_part: str,
+    pub kind: str,
+    pub title: str,
+    pub diet_note: str,
+    pub flavor_note: str,
+}
+
+@derive(sql.Row, Eq, Show, std.Json)
+pub struct GroupRow {
+    pub id: i64,
+    pub day_slot_id: i64,
+    pub ordinal: i64,
+    pub kind: str,
+    pub label: str,
+    pub rounds_min: i64,
+    pub rounds_max: i64,
+    pub pass_index: i64,
+}
+
+@derive(sql.Row, Eq, Show, std.Json)
+pub struct ExerciseRow {
+    pub id: i64,
+    pub slug: str,
+    pub name: str,
+    pub primary_muscle: str,
+    pub equipment_note: str,
+    pub default_load_mode: i64,
+    pub custom_notes: str,
+    pub custom_video_url: str,
+}
+
+@derive(sql.Row, Eq, Show, std.Json)
+pub struct ExerciseCatalogRow {
+    pub id: i64,
+    pub slug: str,
+    pub name: str,
+    pub primary_muscle: str,
+    pub equipment_note: str,
+    pub default_load_mode: i64,
+    pub custom_notes: str,
+    pub custom_video_url: str,
+    pub logged_count: i64,
+}
+
+@derive(sql.Row, Eq, Show)
+pub struct PrescriptionRow {
+    pub id: i64,
+    pub group_id: i64,
+    pub ordinal: i64,
+    pub primary_exercise_id: i64,
+    pub primary_exercise_name: str,
+    pub primary_muscle: str,
+    pub default_load_mode: i64,
+    pub custom_notes: str,
+    pub custom_video_url: str,
+    pub sets_min: i64,
+    pub sets_max: i64,
+    pub reps_display: str,
+    pub rpe_min: i64,
+    pub rpe_max: i64,
+    pub rest_min: i64,
+    pub rest_max: i64,
+    pub goal: str,
+    pub short_cue: str,
+    pub coaching_notes: str,
+    pub swap_notes: str,
+}
+
+@derive(sql.Row, Eq, Show, std.Json)
+pub struct MediaLinkRow {
+    pub id: i64,
+    pub kind: str,
+    pub label: str,
+    pub url: str,
+}
+
+@derive(sql.Row, Eq, Show, std.Json)
+pub struct RunRow {
+    pub id: i64,
+    pub program_id: i64,
+    pub program_slug: str,
+    pub program_name: str,
+    pub cycle_days: i64,
+    pub allow_block_reorder: bool,
+    pub cycle_number: i64,
+    pub current_rel_day: i64,
+    pub block_order_json: str,
+    pub started_at: i64,
+    pub active: bool,
+    pub day_entered_at: i64,
+}
+
+@derive(sql.Row, Eq, Show)
+pub struct WorkoutLogRow {
+    pub id: i64,
+    pub run_id: i64,
+    pub day_slot_id: i64,
+    pub rel_day: i64,
+    pub cycle_number: i64,
+    pub started_at: i64,
+    pub completed_at: i64,
+    pub notes: str,
+    pub tags_json: str,
+    pub last_activity_at: i64,
+    pub needs_review: bool,
+}
+
+@derive(sql.Row, Eq, Show)
+pub struct SessionMetaRow {
+    pub id: i64,
+    pub workout_log_id: i64,
+    pub prescription_id: i64,
+    pub exercise_id: i64,
+    pub exercise_name: str,
+    pub round_index: i64,
+    pub status: str,
+    pub completed_at: i64,
+    pub notes: str,
+    pub rel_day: i64,
+    pub cycle_number: i64,
+    pub tags_json: str,
+}
+
+@derive(Copy, sql.Row, Eq, Show)
+pub struct SetEntryRow {
+    pub id: i64,
+    pub session_id: i64,
+    pub set_index: i64,
+    pub reps: i64,
+    pub weight_x100: i64,
+    pub load_mode: i64,
+    pub rpe_tenth: i64,
+    pub completed: bool,
+}
+
+pub fn SetEntryRow.to_domain(r: SetEntryRow) -> bloodwork.shared.SetEntry {
+    bloodwork.shared.SetEntry {
+        id: r.id,
+        session_id: r.session_id,
+        set_index: r.set_index,
+        reps: r.reps,
+        weight_x100: r.weight_x100,
+        load_mode: r.load_mode,
+        rpe_tenth: r.rpe_tenth,
+        completed: r.completed,
+    }
+}
+
+@derive(sql.Row, Eq, Show, std.Json)
+pub struct CardioProtocolRow {
+    pub id: i64,
+    pub slug: str,
+    pub name: str,
+    pub kind: str,
+    pub description: str,
+    pub phases_json: str,
+    pub is_builtin: bool,
+}
+
+@derive(sql.Row, Eq, Show, std.Json)
+pub struct CardioLogRow {
+    pub id: i64,
+    pub run_id: i64,
+    pub rel_day: i64,
+    pub cycle_number: i64,
+    pub protocol_id: i64,
+    pub protocol_name: str,
+    pub kind: str,
+    pub modality: str,
+    pub duration_sec: i64,
+    pub phases_json: str,
+    pub completed_at: i64,
+    pub notes: str,
+}

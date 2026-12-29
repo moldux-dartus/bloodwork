@@ -13,3 +13,9 @@ video/out/*_readme.mp4
 data/
 refs/routines/
 refs/extract_seeds.py
+web/wasm/bloodwork.wasm
+android/.blood/
+android/gradle/.gradle/
+android/gradle/build/
+android/gradle/app/build/
+android/gradle/app/src/main/jniLibs/

@@ -1,0 +1,37 @@
+Package {
+    name: "bloodwork_web"
+    version: "0.1.5"
+    entry: "bloodwork_web.main"
+    caps: []
+    deps: [
+        Dep { name: "bloodwork_shared", source: .Path { path: "../shared" } }
+        Dep { name: "bloodwork_ui", source: .Path { path: "../app_ui" } }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.web", source: .Blood, allow_ffi: true }
+        Dep { name: "abi", source: .Blood }
+    ]
+    ffi: Ffi {
+        symbols: [
+            "open_surface",
+            "close_surface",
+            "step_surface",
+            "edit_surface",
+            "read_surface_quads",
+            "read_surface_tris",
+            "read_surface_icons",
+            "read_surface_runs",
+            "read_surface_glyphs",
+            "read_surface_strokes",
+            "read_surface_images",
+            "read_surface_clips",
+            "read_surface_text",
+            "read_surface_controls",
+            "read_surface_names",
+            "read_surface_surfaces",
+            "bloodwork_poll_cmd",
+            "bloodwork_deliver_http",
+            "bloodwork_set_insets",
+        ]
+        common: Link { ld_flags: ["--export-memory"] }
+    }
+}

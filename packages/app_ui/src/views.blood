@@ -1,0 +1,351 @@
+namespace bloodwork.ui
+
+pub fn app_draw(m: AppModel, mut v: ui.View<Msg>) {
+    let root_st = v.style(ui.Style { bg: .Some(c_void()) })
+    v.col("root", ui.Box { w: .Fill, h: .Fill, style: root_st }) { mut v =>
+        draw_header(m, mut v)
+        let scroll_pad = ui.Insets { left: 14.0, right: 14.0, top: 14.0, bottom: 18.0 }
+        v.scroll("body", ui.Box { w: .Fill, h: .Fill, pad: scroll_pad, gap: 12.0 }) { mut v =>
+            match m.tab {
+                .Today => draw_today(m, mut v),
+                .Programs => draw_programs(m, mut v),
+                .Exercises => draw_placeholder(
+                    "Exercises",
+                    "Exercise library, personal notes, load modes, and verified YouTube demo links are queued for Milestone 3.",
+                    mut v,
+                ),
+                .History => draw_placeholder(
+                    "History",
+                    "Past workouts, editing, and single-file SQLite/JSON backups are queued for Milestone 2.",
+                    mut v,
+                ),
+            }
+        }
+        draw_bottom_nav(m, mut v)
+    }
+}
+
+priv fn draw_header(m: AppModel, mut v: ui.View<Msg>) {
+    let pad = ui.Insets { left: 14.0, right: 14.0, top: 12.0 + m.inset_top, bottom: 12.0 }
+    let hdr_st = v.style(ui.Style {
+        bg: .Some(c_card()),
+        border_w: 1.0,
+        border: .Some(c_border()),
+    })
+    let badge_st = v.style(ui.Style {
+        radius: 10.0,
+        corners: .Squircle,
+        bg: .Some(c_crimson_bg()),
+        border_w: 1.0,
+        border: .Some(c_crimson_border()),
+    })
+    let mark_st = v.style(ui.Style { font: font_mono(13.0), color: .Some(c_crimson_soft()) })
+    let title_st = v.style(ui.Style { font: font_semi(14.0), color: .Some(c_text()) })
+    let sub_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_dim()) })
+
+    let (pill_bg, pill_bd, pill_fg, pill_txt) = match m.sync_status {
+        .Synced => (c_ok_bg(), c_ok_border(), c_ok_text(), "SYNCED"),
+        .Offline => (c_crimson_bg(), c_crimson_border(), c_crimson_soft(), "OFFLINE"),
+        .Checking => (c_raised(), c_border(), c_text_soft(), "SYNC..."),
+    }
+    let sync_st = v.style(ui.Style {
+        radius: 8.0,
+        corners: .Capsule,
+        bg: .Some(pill_bg),
+        border_w: 1.0,
+        border: .Some(pill_bd),
+        pad: ui.Insets.xy(12.0, 6.0),
+    })
+    let sync_txt_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(pill_fg) })
+
+    v.row("header", ui.Box { w: .Fill, h: .Hug, pad, gap: 10.0, align: .Center, style: hdr_st }) { mut v =>
+        v.row("brand_mark", ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: badge_st }) { mut v =>
+            v.text("brand_b", "B", mark_st)
+        }
+        v.col("hdr_titles", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            v.text("hdr_prog", m.program_name, title_st)
+            v.text("hdr_cyc", m.cycle_label, sub_st)
+        }
+        v.row("sync_pill", ui.Box { w: .Hug, h: .Hug, align: .Center, justify: .Center, style: sync_st }) { mut v =>
+            v.text("sync_lbl", pill_txt, sync_txt_st)
+            v.on_click(.Refresh)
+        }
+    }
+}
+
+priv fn draw_today(m: AppModel, mut v: ui.View<Msg>) {
+    let day_card_st = v.style(ui.Style {
+        bg: .Some(c_card()),
+        radius: 12.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.all(14.0),
+    })
+    let day_title_st = v.style(ui.Style { font: font_semi(20.0), color: .Some(c_text()) })
+    let sub_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(c_text_dim()) })
+
+    v.col("day_banner", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: day_card_st }) { mut v =>
+        v.text("day_title", m.day_title, day_title_st)
+        if m.block_label.len() > 0 {
+            v.text("day_block", m.block_label, sub_st)
+        }
+        if m.status_note.len() > 0 {
+            let note_st = v.style(ui.Style { font: font_body(12.0), color: .Some(c_crimson_soft()) })
+            v.text("day_note", m.status_note, note_st)
+        }
+    }
+
+    if m.cards.len() == 0 {
+        let empty_st = v.style(ui.Style {
+            bg: .Some(c_card()),
+            radius: 12.0,
+            corners: .Squircle,
+            border_w: 1.0,
+            border: .Some(c_border()),
+            pad: ui.Insets.all(16.0),
+        })
+        let body_st = v.style(ui.Style { font: font_body(13.0), color: .Some(c_text_soft()) })
+        let retry_st = v.style(ui.Style {
+            bg: .Some(c_crimson()),
+            radius: 8.0,
+            corners: .Squircle,
+            pad: ui.Insets.xy(14.0, 10.0),
+        })
+        let retry_txt_st = v.style(ui.Style { font: font_semi(13.0), color: .Some(c_text()) })
+        v.col("empty_card", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: empty_st }) { mut v =>
+            v.text("empty_msg", "Tap Refresh to load today's workout from your Bloodwork server.", body_st)
+            v.row("retry_btn", ui.Box { w: .Hug, h: .Hug, align: .Center, justify: .Center, style: retry_st }) { mut v =>
+                v.text("retry_lbl", "Refresh", retry_txt_st)
+                v.on_click(.Refresh)
+            }
+        }
+        return
+    }
+
+    for ci in 0..m.cards.len() {
+        draw_exercise_card(ci, m.cards[ci], mut v)
+    }
+}
+
+priv fn draw_exercise_card(ci: u64, card: CardDraft, mut v: ui.View<Msg>) {
+    let card_st = v.style(ui.Style {
+        bg: .Some(c_card()),
+        radius: 12.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.all(14.0),
+    })
+    let name_st = v.style(ui.Style { font: font_semi(16.0), color: .Some(c_text()) })
+    let targ_st = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 10.0,
+        corners: .Capsule,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(10.0, 4.0),
+    })
+    let targ_txt_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(c_text_soft()) })
+    let vid_st = v.style(ui.Style {
+        bg: .Some(c_crimson_bg()),
+        radius: 8.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_crimson_border()),
+        pad: ui.Insets.xy(11.0, 4.0),
+    })
+    let vid_txt_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(c_crimson_soft()) })
+    let note_st = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 8.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(10.0, 7.0),
+    })
+    let note_txt_st = v.style(ui.Style { font: font_body(12.0), color: .Some(c_text_soft()) })
+    let bm_txt_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(c_text_dim()) })
+
+    v.col("ex_$ci", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }) { mut v =>
+        v.row("ex_hdr_$ci", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            v.text("ex_name_$ci", card.exercise_name, name_st)
+            v.row("ex_targ_$ci", ui.Box { w: .Hug, h: .Hug, style: targ_st }) { mut v =>
+                v.text("ex_tt_$ci", card.target_label, targ_txt_st)
+            }
+            v.space()
+        }
+
+        if card.rest_label.len() > 0 || card.cue_label.len() > 0 || card.video_url.len() > 0 {
+            v.row("ex_meta_$ci", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                if card.rest_label.len() > 0 {
+                    v.row("ex_rest_$ci", ui.Box { w: .Hug, h: .Hug, style: targ_st }) { mut v =>
+                        v.text("ex_rt_$ci", card.rest_label, targ_txt_st)
+                    }
+                }
+                if card.cue_label.len() > 0 {
+                    v.row("ex_cue_$ci", ui.Box { w: .Hug, h: .Hug, style: vid_st }) { mut v =>
+                        v.text("ex_ct_$ci", card.cue_label, vid_txt_st)
+                    }
+                }
+                if card.video_url.len() > 0 {
+                    v.row("ex_vid_$ci", ui.Box { w: .Hug, h: .Hug, style: vid_st }) { mut v =>
+                        v.text("ex_vt_$ci", "VIDEO", vid_txt_st)
+                        v.on_click(.OpenVideo(ci))
+                    }
+                }
+            }
+        }
+
+        if card.benchmark_summary.len() > 0 {
+            v.text("ex_bm_$ci", "Prev: ${card.benchmark_summary}", bm_txt_st)
+        }
+
+        if card.note_text.len() > 0 {
+            v.row("ex_note_$ci", ui.Box { w: .Fill, h: .Hug, style: note_st }) { mut v =>
+                v.text("ex_nt_$ci", card.note_text, note_txt_st)
+            }
+        }
+
+        for si in 0..card.sets.len() {
+            draw_set_row(ci, si, card.sets[si], mut v)
+        }
+    }
+}
+
+priv fn draw_set_row(ci: u64, si: u64, s: SetDraft, mut v: ui.View<Msg>) {
+    let done = s.completed
+    let row_bg = if done { c_crimson_bg() } else { c_raised() }
+    let row_bd = if done { c_crimson_border() } else { c_border() }
+    let row_st = v.style(ui.Style {
+        bg: .Some(row_bg),
+        radius: 8.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(row_bd),
+        pad: ui.Insets.xy(10.0, 6.0),
+    })
+    let idx_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(c_text_dim()) })
+    let val_st = v.style(ui.Style { font: font_mono(14.0), color: .Some(c_text()) })
+    let step_st = v.style(ui.Style {
+        bg: .Some(c_card()),
+        radius: 6.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+    })
+    let step_txt = v.style(ui.Style { font: font_mono(14.0), color: .Some(c_text_soft()) })
+    let chk_bg = if done { c_crimson() } else { c_card() }
+    let chk_bd = if done { c_crimson() } else { c_border() }
+    let chk_fg = if done { c_text() } else { c_text_dim() }
+    let chk_st = v.style(ui.Style {
+        bg: .Some(chk_bg),
+        radius: 6.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(chk_bd),
+    })
+    let chk_txt = v.style(ui.Style { font: font_semi(13.0), color: .Some(chk_fg) })
+    let sidx = s.set_index
+    let srep = s.reps
+
+    v.row("sr_${ci}_${si}", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
+        v.text("si_${ci}_${si}", "$sidx", idx_st)
+        v.text("sw_${ci}_${si}", s.weight_text, val_st)
+        v.space()
+        v.row("sm_${ci}_${si}", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: step_st }) { mut v =>
+            v.text("smt_${ci}_${si}", "-", step_txt)
+            v.on_click(.StepReps(ci, si, -1))
+        }
+        v.text("srp_${ci}_${si}", "$srep", val_st)
+        v.row("sp_${ci}_${si}", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: step_st }) { mut v =>
+            v.text("spt_${ci}_${si}", "+", step_txt)
+            v.on_click(.StepReps(ci, si, 1))
+        }
+        v.row("sc_${ci}_${si}", ui.Box { w: .Fixed(32.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: chk_st }) { mut v =>
+            v.text("sct_${ci}_${si}", "✓", chk_txt)
+            v.on_click(.ToggleSet(ci, si))
+        }
+    }
+}
+
+priv fn draw_programs(m: AppModel, mut v: ui.View<Msg>) {
+    let card_st = v.style(ui.Style {
+        bg: .Some(c_card()),
+        radius: 12.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.all(14.0),
+    })
+    let title_st = v.style(ui.Style { font: font_semi(16.0), color: .Some(c_text()) })
+    let meta_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(c_crimson_soft()) })
+    let body_st = v.style(ui.Style { font: font_body(12.0), color: .Some(c_text_soft()) })
+
+    if m.programs.len() == 0 {
+        draw_placeholder("Programs", "Tap SYNC in the top right to fetch your routines from the server.", mut v)
+        return
+    }
+    for i in 0..m.programs.len() {
+        let p = m.programs[i]
+        let cdays = p.cycle_days
+        v.col("prog_$i", ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: card_st }) { mut v =>
+            v.text("pn_$i", p.name, title_st)
+            v.text("pm_$i", "${p.author} · ${cdays}-day cycle", meta_st)
+            if p.overview.len() > 0 {
+                v.text("po_$i", p.overview, body_st)
+            }
+        }
+    }
+}
+
+priv fn draw_placeholder(title: str, desc: str, mut v: ui.View<Msg>) {
+    let card_st = v.style(ui.Style {
+        bg: .Some(c_card()),
+        radius: 12.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.all(16.0),
+    })
+    let title_st = v.style(ui.Style { font: font_semi(18.0), color: .Some(c_text()) })
+    let body_st = v.style(ui.Style { font: font_body(13.0), color: .Some(c_text_soft()) })
+    v.col("ph_card", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }) { mut v =>
+        v.text("ph_title", title, title_st)
+        v.text("ph_body", desc, body_st)
+    }
+}
+
+priv fn draw_bottom_nav(m: AppModel, mut v: ui.View<Msg>) {
+    let pad = ui.Insets { left: 8.0, right: 8.0, top: 8.0, bottom: 10.0 + m.inset_bottom }
+    let nav_st = v.style(ui.Style {
+        bg: .Some(c_card()),
+        border_w: 1.0,
+        border: .Some(c_border()),
+    })
+    v.row("bottom_nav", ui.Box { w: .Fill, h: .Hug, pad, gap: 6.0, style: nav_st }) { mut v =>
+        draw_tab_btn("tab_today", "TODAY", m.tab == .Today, .Today, mut v)
+        draw_tab_btn("tab_prog", "PROGRAMS", m.tab == .Programs, .Programs, mut v)
+        draw_tab_btn("tab_ex", "EXERCISES", m.tab == .Exercises, .Exercises, mut v)
+        draw_tab_btn("tab_hist", "HISTORY", m.tab == .History, .History, mut v)
+    }
+}
+
+priv fn draw_tab_btn(key: str, label: str, active: bool, target: Tab, mut v: ui.View<Msg>) {
+    let bg = if active { c_crimson_bg() } else { c_card() }
+    let bd = if active { c_crimson_border() } else { c_card() }
+    let fg = if active { c_crimson_soft() } else { c_text_dim() }
+    let st = v.style(ui.Style {
+        bg: .Some(bg),
+        radius: 8.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(bd),
+        pad: ui.Insets.xy(4.0, 9.0),
+    })
+    let txt_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(fg) })
+    v.row(key, ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, style: st }) { mut v =>
+        v.text("${key}_t", label, txt_st)
+        v.on_click(.SelectTab(target))
+    }
+}

@@ -1,0 +1,251 @@
+namespace bloodwork.ui
+
+@derive(Copy, Eq, Show)
+pub enum Tab {
+    Today,
+    Programs,
+    Exercises,
+    History,
+}
+
+@derive(Copy, Eq, Show)
+pub enum SyncStatus {
+    Checking,
+    Synced,
+    Offline,
+}
+
+@derive(Eq, Show)
+pub struct SetDraft {
+    pub set_index: i64,
+    pub weight_text: str,
+    pub reps: i64,
+    pub completed: bool,
+}
+
+@derive(Eq, Show)
+pub struct CardDraft {
+    pub prescription_id: i64,
+    pub exercise_name: str,
+    pub target_label: str,
+    pub rest_label: str,
+    pub cue_label: str,
+    pub note_text: str,
+    pub benchmark_summary: str,
+    pub video_url: str,
+    pub sets: Vec<SetDraft>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct PlatformCmd {
+    pub kind: str,
+    pub req_id: i64 = 0,
+    pub target: str = "",
+}
+
+@derive(Copy, Eq, Show)
+pub enum Msg {
+    SelectTab(Tab),
+    Refresh,
+    ToggleSet(u64, u64),
+    StepReps(u64, u64, i64),
+    OpenVideo(u64),
+}
+
+@derive(Eq)
+pub struct AppModel {
+    pub server_url: str,
+    pub tab: Tab = .Today,
+    pub sync_status: SyncStatus = .Checking,
+    pub health_version: str = "",
+    pub program_name: str = "BLOODWORK",
+    pub cycle_label: str = "CONNECTING...",
+    pub day_title: str = "Today",
+    pub block_label: str = "",
+    pub cards: Vec<CardDraft> = [],
+    pub programs: Vec<bloodwork.shared.ProgramSummaryDto> = [],
+    pub status_note: str = "",
+    pub inset_top: f32 = 0.0,
+    pub inset_bottom: f32 = 0.0,
+    pub next_req_id: i64 = 1,
+    pub pending_health_id: i64 = 0,
+    pub pending_today_id: i64 = 0,
+    pub pending_programs_id: i64 = 0,
+    pub pending_cmds: Vec<PlatformCmd> = [],
+}
+
+pub fn AppModel.new(server_url: str) -> AppModel {
+    let m = AppModel { server_url: server_url.clone() }
+    enqueue_initial_sync(mut m)
+    m
+}
+
+pub fn enqueue_initial_sync(mut m: AppModel) {
+    m.sync_status = .Checking
+    let h_id = m.next_req_id; m.next_req_id += 1
+    let t_id = m.next_req_id; m.next_req_id += 1
+    let p_id = m.next_req_id; m.next_req_id += 1
+    m.pending_health_id = h_id
+    m.pending_today_id = t_id
+    m.pending_programs_id = p_id
+    m.pending_cmds.push(PlatformCmd { kind: "http_get", req_id: h_id, target: "/api/health" })
+    m.pending_cmds.push(PlatformCmd { kind: "http_get", req_id: t_id, target: "/api/today" })
+    m.pending_cmds.push(PlatformCmd { kind: "http_get", req_id: p_id, target: "/api/programs" })
+}
+
+pub fn AppModel.take_cmd_json(mut m: AppModel) -> Option<str> {
+    if m.pending_cmds.len() == 0 {
+        return .None
+    }
+    try {
+        let cmd = m.pending_cmds.remove(0)?
+        .Some(std.json.encode(cmd))
+    } catch {
+        std.NotFound => .None,
+    }
+}
+
+pub fn AppModel.set_insets(mut m: AppModel, top: f32, bottom: f32) {
+    m.inset_top = top
+    m.inset_bottom = bottom
+}
+
+pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, body: str) {
+    if !ok || status < 200 || status >= 300 {
+        m.sync_status = .Offline
+        if m.cards.len() == 0 {
+            m.status_note = if ok { "Server returned HTTP $status" } else { "Offline — could not reach server" }
+        }
+        return
+    }
+    if req_id == m.pending_health_id {
+        try {
+            let h = std.json.decode<bloodwork.shared.HealthDto>(body)?
+            m.health_version = h.version
+            m.sync_status = .Synced
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Invalid /api/health JSON" },
+        }
+        return
+    }
+    if req_id == m.pending_today_id {
+        try {
+            let day = std.json.decode<bloodwork.shared.ActiveDayDto>(body)?
+            apply_active_day(mut m, day)
+            m.sync_status = .Synced
+            m.status_note = ""
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Could not parse /api/today response" },
+        }
+        return
+    }
+    if req_id == m.pending_programs_id {
+        try {
+            let progs = std.json.decode<Vec<bloodwork.shared.ProgramSummaryDto>>(body)?
+            m.programs = progs
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Could not parse /api/programs response" },
+        }
+        return
+    }
+}
+
+priv fn apply_active_day(mut m: AppModel, day: bloodwork.shared.ActiveDayDto) {
+    m.program_name = day.run.program_name.clone()
+    let cyc = day.run.cycle_number
+    let rel = day.logical_rel_day
+    let tot = day.run.cycle_days
+    m.cycle_label = "CYCLE $cyc · DAY $rel OF $tot"
+
+    let built: Vec<CardDraft> = []
+    if day.parts.len() > 0 {
+        let p0 = day.parts[0]
+        m.day_title = p0.day_slot.title.clone()
+        let wk = p0.day_slot.week_num
+        m.block_label = "${p0.block.name} · Week $wk"
+        for g in p0.groups {
+            for rx in g.prescriptions {
+                let srange = bloodwork.shared.format_sets_range(rx.sets_min, rx.sets_max)
+                let target_label = "$srange × ${rx.reps_display}"
+                let rest_label = bloodwork.shared.format_rest_pair(rx.rest_min, rx.rest_max)
+                let rest_txt = if rest_label.len() > 0 { "Rest $rest_label" } else { "" }
+                let bm_summary = match rx.benchmark {
+                    .Some(bm) => bm.summary.clone(),
+                    .None => "",
+                }
+                let video_url = if rx.exercise_video_url.len() > 0 {
+                    rx.exercise_video_url.clone()
+                } else if rx.links.len() > 0 {
+                    rx.links[0].url.clone()
+                } else {
+                    ""
+                }
+                let sets = build_initial_sets(rx)
+                built.push(CardDraft {
+                    prescription_id: rx.id,
+                    exercise_name: rx.primary_exercise_name.clone(),
+                    target_label,
+                    rest_label: rest_txt,
+                    cue_label: rx.short_cue.clone(),
+                    note_text: rx.exercise_notes.clone(),
+                    benchmark_summary: bm_summary,
+                    video_url,
+                    sets,
+                })
+            }
+        }
+    } else {
+        m.day_title = "Rest Day"
+        m.block_label = ""
+    }
+    m.cards = built
+}
+
+priv fn build_initial_sets(rx: bloodwork.shared.PrescriptionDto) -> Vec<SetDraft> {
+    let out: Vec<SetDraft> = []
+    if rx.current_session is .Some(sess) {
+        for s in sess.sets {
+            let wt = bloodwork.shared.format_weight_lb(s.weight_x100, bloodwork.shared.LoadMode.from_code(s.load_mode))
+            out.push(SetDraft { set_index: s.set_index, weight_text: wt, reps: s.reps, completed: s.completed })
+        }
+        return out
+    }
+    if rx.benchmark is .Some(bm) {
+        let src = if bm.compromised && bm.clean_sets.len() > 0 { bm.clean_sets.view_of() } else { bm.sets.view_of() }
+        for s in src {
+            let wt = bloodwork.shared.format_weight_lb(s.weight_x100, bloodwork.shared.LoadMode.from_code(s.load_mode))
+            out.push(SetDraft { set_index: s.set_index, weight_text: wt, reps: s.reps, completed: false })
+        }
+        return out
+    }
+    let count = if rx.sets_min > 0 { rx.sets_min } else { 3 }
+    for i in 0..count {
+        out.push(SetDraft { set_index: i + 1, weight_text: "—", reps: 0, completed: false })
+    }
+    out
+}
+
+pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .SelectTab(t) => { m.tab = t }
+        .Refresh => enqueue_initial_sync(mut m),
+        .ToggleSet(ci, si) => {
+            if ci < m.cards.len() && si < m.cards[ci].sets.len() {
+                m.cards[ci].sets[si].completed = !m.cards[ci].sets[si].completed
+            }
+        }
+        .StepReps(ci, si, delta) => {
+            if ci < m.cards.len() && si < m.cards[ci].sets.len() {
+                let next = m.cards[ci].sets[si].reps + delta
+                m.cards[ci].sets[si].reps = if next < 0 { 0 } else { next }
+            }
+        }
+        .OpenVideo(ci) => {
+            if ci < m.cards.len() && m.cards[ci].video_url.len() > 0 {
+                let url = m.cards[ci].video_url.clone()
+                m.pending_cmds.push(PlatformCmd { kind: "open_url", req_id: 0, target: url })
+            }
+        }
+    }
+    move cmds
+}

@@ -104,6 +104,12 @@ jobs:
           echo "Cardio logs on clean DB: $CARDIO"
           test "$CARDIO" = "[]"
 
+          WASM_HTML="$(curl -fsS http://127.0.0.1:18080/wasm)"
+          echo "$WASM_HTML" | grep -q 'bridge.js'
+          WASM_CT="$(curl -fsS -o /dev/null -w '%{http_code} %{content_type}' http://127.0.0.1:18080/wasm/bloodwork.wasm)"
+          echo "WASM asset response: $WASM_CT"
+          echo "$WASM_CT" | grep -q '^200 application/wasm'
+
       - name: Build and push image to GHCR
         if: github.event_name != 'pull_request'
         uses: docker/build-push-action@v6

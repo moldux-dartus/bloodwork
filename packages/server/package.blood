@@ -1,0 +1,14 @@
+Package {
+    name: "gym_tracker"
+    version: "0.1.5"
+    entry: "gym_tracker.main"
+    deps: [
+        Dep { name: "bloodwork_shared", source: .Path { path: "../shared" } }
+        Dep { name: "sql", source: .Blood, caps: [.Clock] }
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "regex", source: .Blood }
+        Dep { name: "log", source: .Blood, caps: [.Clock, .Env, .Fs, .Stdio] }
+    ]
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}

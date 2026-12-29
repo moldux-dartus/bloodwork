@@ -1,0 +1,33 @@
+namespace bloodwork.ui
+
+test "AppModel decodes /api/today and toggles sets headlessly" {
+    let m = AppModel.new("http://127.0.0.1:8080")
+    assert m.pending_cmds.len() == 3
+
+    let h_id = m.pending_health_id
+    let t_id = m.pending_today_id
+    apply_http_response(mut m, h_id, true, 200, r#"{"status":"ok","version":"0.1.5"}"#)
+    assert m.sync_status == .Synced
+    assert m.health_version == "0.1.5"
+
+    let sample_today = r#"{"run":{"id":1,"program_id":1,"program_slug":"generic-bulking-routine","program_name":"Generic Bulking Routine","cycle_days":7,"allow_block_reorder":false,"cycle_number":2,"current_rel_day":1,"block_order_json":"[]","started_at":1,"active":true,"day_entered_at":1},"logical_rel_day":1,"mapped_rel_day":1,"reference_links":[],"parts":[{"day_slot":{"id":1,"program_id":1,"block_id":1,"rel_day":1,"week_num":1,"day_in_week":1,"day_part":"full","kind":"training","title":"Lower A","diet_note":"","flavor_note":""},"block":{"id":1,"program_id":1,"ordinal":1,"name":"Upper/Lower","week_start":1,"week_end":1,"description":"","notes":""},"workout_log_id":0,"workout_completed_at":0,"workout_notes":"","workout_tags":[],"prev_day_context":null,"groups":[{"id":1,"ordinal":1,"kind":"straight","label":"","rounds_min":1,"rounds_max":1,"pass_index":1,"prescriptions":[{"id":10,"ordinal":1,"primary_exercise_id":1,"primary_exercise_name":"Barbell Back Squat","primary_muscle":"Quads","default_load_mode":0,"exercise_notes":"Brace hard","exercise_video_url":"","sets_min":3,"sets_max":4,"reps_display":"6-8","rpe_min":0,"rpe_max":0,"rest_min":180,"rest_max":180,"goal":"","short_cue":"1-2 RIR","coaching_notes":"","swap_notes":"","alternatives":[],"recent_swaps":[],"links":[],"benchmark":{"source_label":"Prev Day 1","completed_at":1,"summary":"8, 8, 7 @ 225","sets":[{"id":1,"session_id":1,"set_index":1,"reps":8,"weight_x100":22500,"load_mode":0,"rpe_tenth":0,"completed":true}],"tags":[],"compromised":false,"clean_source_label":"","clean_summary":"","clean_sets":[],"last_sub_note":""},"current_session":null}]}]}],"editing_workout_id":0,"auto_closed_notice":"","pending_review":null,"cardio_logs":[]}"#
+    apply_http_response(mut m, t_id, true, 200, sample_today)
+    assert m.day_title == "Lower A"
+    assert m.cards.len() == 1
+    assert m.cards[0].exercise_name == "Barbell Back Squat"
+    assert m.cards[0].sets[0].reps == 8
+    assert !m.cards[0].sets[0].completed
+
+    let cmds = ui.Cmds.new<Msg>()
+    let _ = app_on(mut m, .ToggleSet(0, 0), move cmds)
+    assert m.cards[0].sets[0].completed
+
+    let cmds2 = ui.Cmds.new<Msg>()
+    let _ = app_on(mut m, .StepReps(0, 0, 1), move cmds2)
+    assert m.cards[0].sets[0].reps == 9
+
+    // Verify headless draw runs cleanly with zero traps
+    let win = ui.Scene.open<Msg>(128, 390.0, 844.0)
+    let sh = ui.FakeShell {}
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+}

@@ -1,0 +1,269 @@
+namespace gym_tracker.storage
+
+@derive(Eq, Show, std.Json)
+pub struct ProgramDetail {
+    pub program: ProgramSummaryRow,
+    pub blocks: Vec<BlockRow>,
+    pub reference_links: Vec<MediaLinkRow>,
+    pub days: Vec<DaySlotRow>,
+}
+pub fn list_programs() -> Vec<ProgramSummaryRow> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, slug, name, author, cycle_days, repeatable, allow_block_reorder, overview, default_rest_min, default_rest_max FROM programs ORDER BY id".query_as<ProgramSummaryRow>()?
+}
+
+pub fn get_program_detail(slug: str) -> Option<ProgramDetail> needs { sql.Db } fails { sql.Error } {
+    let prog_opt = sql"SELECT id, slug, name, author, cycle_days, repeatable, allow_block_reorder, overview, default_rest_min, default_rest_max FROM programs WHERE slug = $slug".query_opt<ProgramSummaryRow>()?
+    let .Some(prog) = prog_opt else { return .None }
+    let blocks = sql"SELECT id, program_id, ordinal, name, week_start, week_end, description, notes FROM training_blocks WHERE program_id = ${prog.id} ORDER BY ordinal".query_as<BlockRow>()?
+    let ref_links = sql"SELECT id, kind, label, url FROM media_links WHERE program_id = ${prog.id} ORDER BY ordinal".query_as<MediaLinkRow>()?
+    let days = sql"SELECT id, program_id, block_id, rel_day, week_num, day_in_week, day_part, kind, title, diet_note, flavor_note FROM day_slots WHERE program_id = ${prog.id} ORDER BY rel_day, day_part".query_as<DaySlotRow>()?
+    .Some(ProgramDetail { program: prog, blocks, reference_links: ref_links, days })
+}
+// --- Program schedule overview & permanent program editing ---
+
+@derive(sql.Row, Eq, Show, std.Json)
+pub struct SchedulePrescription {
+    pub id: i64,
+    pub group_id: i64,
+    pub day_slot_id: i64,
+    pub ordinal: i64,
+    pub primary_exercise_id: i64,
+    pub primary_exercise_name: str,
+    pub primary_muscle: str,
+    pub default_load_mode: i64,
+    pub sets_min: i64,
+    pub sets_max: i64,
+    pub reps_display: str,
+    pub rpe_min: i64,
+    pub rpe_max: i64,
+    pub rest_min: i64,
+    pub rest_max: i64,
+    pub short_cue: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ProgramSchedule {
+    pub program: ProgramSummaryRow,
+    pub blocks: Vec<BlockRow>,
+    pub days: Vec<DaySlotRow>,
+    pub groups: Vec<GroupRow>,
+    pub prescriptions: Vec<SchedulePrescription>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct UpdatePrescriptionRequest {
+    pub primary_exercise_id: i64 = 0,
+    pub sets_min: i64 = 0,
+    pub sets_max: i64 = 0,
+    pub reps_display: str = "",
+    pub short_cue: str = "",
+    pub has_short_cue: bool = false,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct AddPrescriptionRequest {
+    pub exercise_id: i64,
+    pub sets_min: i64 = 3,
+    pub sets_max: i64 = 3,
+    pub reps_display: str = "8-12",
+    pub short_cue: str = "",
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct ReplaceProgramExerciseResult {
+    pub updated_count: i64,
+}
+
+priv fn load_schedule_prescription(rx_id: i64) -> Option<SchedulePrescription> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT p.id, p.group_id, g.day_slot_id, p.ordinal, p.primary_exercise_id, e.name AS primary_exercise_name, e.primary_muscle, e.default_load_mode, p.sets_min, p.sets_max, p.reps_display, p.rpe_min, p.rpe_max, p.rest_min, p.rest_max, p.short_cue FROM prescriptions p JOIN exercise_groups g ON g.id = p.group_id JOIN exercises e ON e.id = p.primary_exercise_id WHERE p.id = $rx_id".query_opt<SchedulePrescription>()?
+}
+
+pub fn get_program_schedule(slug: str) -> Option<ProgramSchedule> needs { sql.Db } fails { sql.Error } {
+    let prog_opt = sql"SELECT id, slug, name, author, cycle_days, repeatable, allow_block_reorder, overview, default_rest_min, default_rest_max FROM programs WHERE slug = $slug".query_opt<ProgramSummaryRow>()?
+    let .Some(prog) = prog_opt else { return .None }
+    let blocks = sql"SELECT id, program_id, ordinal, name, week_start, week_end, description, notes FROM training_blocks WHERE program_id = ${prog.id} ORDER BY ordinal".query_as<BlockRow>()?
+    let days = sql"SELECT id, program_id, block_id, rel_day, week_num, day_in_week, day_part, kind, title, diet_note, flavor_note FROM day_slots WHERE program_id = ${prog.id} ORDER BY rel_day, CASE day_part WHEN 'am' THEN 1 WHEN 'full' THEN 2 ELSE 3 END".query_as<DaySlotRow>()?
+    let groups = sql"SELECT g.id, g.day_slot_id, g.ordinal, g.kind, g.label, g.rounds_min, g.rounds_max, g.pass_index FROM exercise_groups g JOIN day_slots d ON d.id = g.day_slot_id WHERE d.program_id = ${prog.id} ORDER BY d.rel_day, g.ordinal, g.id".query_as<GroupRow>()?
+    let prescriptions = sql"SELECT p.id, p.group_id, g.day_slot_id, p.ordinal, p.primary_exercise_id, e.name AS primary_exercise_name, e.primary_muscle, e.default_load_mode, p.sets_min, p.sets_max, p.reps_display, p.rpe_min, p.rpe_max, p.rest_min, p.rest_max, p.short_cue FROM prescriptions p JOIN exercise_groups g ON g.id = p.group_id JOIN day_slots d ON d.id = g.day_slot_id JOIN exercises e ON e.id = p.primary_exercise_id WHERE d.program_id = ${prog.id} ORDER BY g.id, p.ordinal, p.id".query_as<SchedulePrescription>()?
+    .Some(ProgramSchedule { program: prog, blocks, days, groups, prescriptions })
+}
+
+pub fn update_prescription(
+    rx_id: i64,
+    req: UpdatePrescriptionRequest,
+) -> Option<SchedulePrescription> needs { sql.Db } fails { sql.Error } {
+    let cur_opt = load_schedule_prescription(rx_id)?
+    let .Some(cur) = cur_opt else { return .None }
+    let new_ex_id = if req.primary_exercise_id > 0 { req.primary_exercise_id } else { cur.primary_exercise_id }
+    if new_ex_id != cur.primary_exercise_id {
+        let exists = sql"SELECT id FROM exercises WHERE id = $new_ex_id".scalar_opt<i64>()?
+        if exists.is_none() {
+            fail sql.Error.NotFound {}
+        }
+    }
+    let new_sets_min = if req.sets_min > 0 { req.sets_min } else { cur.sets_min }
+    let new_sets_max = if req.sets_max >= new_sets_min {
+        req.sets_max
+    } else if req.sets_min > 0 {
+        new_sets_min
+    } else if cur.sets_max >= new_sets_min {
+        cur.sets_max
+    } else {
+        new_sets_min
+    }
+    let trimmed_reps = req.reps_display.trim()
+    let new_reps = if trimmed_reps.len() > 0 { trimmed_reps.clone() } else { cur.reps_display.clone() }
+    let new_cue = if req.has_short_cue { req.short_cue.trim().clone() } else { cur.short_cue.clone() }
+
+    let _ = sql.tx_write<i64>({ mut tx: sql.Tx =>
+        provide { sql.InTx(tx.id()) } {
+            let _ = sql"UPDATE prescriptions SET primary_exercise_id = $new_ex_id, sets_min = $new_sets_min, sets_max = $new_sets_max, reps_display = $new_reps, short_cue = $new_cue WHERE id = $rx_id".exec()?
+            if new_ex_id != cur.primary_exercise_id {
+                let _ = sql"DELETE FROM exercise_sessions WHERE prescription_id = $rx_id AND exercise_id != $new_ex_id AND status != 'completed'".exec()?
+                let _ = sql"UPDATE exercise_sessions SET prescription_id = 0 WHERE prescription_id = $rx_id AND exercise_id != $new_ex_id".exec()?
+                let _ = sql"DELETE FROM media_links WHERE prescription_id = $rx_id AND exercise_id != $new_ex_id".exec()?
+            }
+            0
+        }
+    })?
+    load_schedule_prescription(rx_id)?
+}
+
+pub fn replace_program_exercise(
+    slug: str,
+    from_ex_id: i64,
+    to_ex_id: i64,
+) -> ReplaceProgramExerciseResult needs { sql.Db } fails { sql.Error } {
+    let prog_opt = sql"SELECT id FROM programs WHERE slug = $slug".scalar_opt<i64>()?
+    let .Some(prog_id) = prog_opt else { fail sql.Error.NotFound {} }
+    let to_opt = sql"SELECT id FROM exercises WHERE id = $to_ex_id".scalar_opt<i64>()?
+    if to_opt.is_none() {
+        fail sql.Error.NotFound {}
+    }
+    if from_ex_id == to_ex_id {
+        return ReplaceProgramExerciseResult { updated_count: 0 }
+    }
+    let count = sql.tx_write<i64>({ mut tx: sql.Tx =>
+        provide { sql.InTx(tx.id()) } {
+            let rxs = sql"SELECT p.id FROM prescriptions p JOIN exercise_groups g ON g.id = p.group_id JOIN day_slots d ON d.id = g.day_slot_id WHERE d.program_id = $prog_id AND p.primary_exercise_id = $from_ex_id".query_as<IdRow>()?
+            let updated: i64 = 0
+            for rx in rxs {
+                let _ = sql"UPDATE prescriptions SET primary_exercise_id = $to_ex_id WHERE id = ${rx.id}".exec()?
+                let _ = sql"DELETE FROM exercise_sessions WHERE prescription_id = ${rx.id} AND exercise_id != $to_ex_id AND status != 'completed'".exec()?
+                let _ = sql"UPDATE exercise_sessions SET prescription_id = 0 WHERE prescription_id = ${rx.id} AND exercise_id != $to_ex_id".exec()?
+                let _ = sql"DELETE FROM media_links WHERE prescription_id = ${rx.id} AND exercise_id != $to_ex_id".exec()?
+                updated += 1
+            }
+            updated
+        }
+    })?
+    ReplaceProgramExerciseResult { updated_count: count }
+}
+
+pub fn add_prescription_to_day(
+    day_slot_id: i64,
+    req: AddPrescriptionRequest,
+) -> Option<SchedulePrescription> needs { sql.Db } fails { sql.Error } {
+    let slot_opt = sql"SELECT id FROM day_slots WHERE id = $day_slot_id".scalar_opt<i64>()?
+    if slot_opt.is_none() {
+        return .None
+    }
+    let ex_opt = sql"SELECT id FROM exercises WHERE id = ${req.exercise_id}".scalar_opt<i64>()?
+    if ex_opt.is_none() {
+        fail sql.Error.NotFound {}
+    }
+    let s_min: i64 = if req.sets_min >= 1 { req.sets_min } else { 3 }
+    let s_max: i64 = if req.sets_max >= s_min { req.sets_max } else { s_min }
+    let reps_trimmed = req.reps_display.trim()
+    let reps = if reps_trimmed.len() > 0 { reps_trimmed.clone() } else { "8-12" }
+    let cue = req.short_cue.trim().clone()
+
+    let new_rx_id = sql.tx_write<i64>({ mut tx: sql.Tx =>
+        provide { sql.InTx(tx.id()) } {
+            let _ = sql"UPDATE day_slots SET kind = 'training' WHERE id = $day_slot_id AND kind != 'training'".exec()?
+            let max_ord = sql"SELECT COALESCE(MAX(ordinal), 0) FROM exercise_groups WHERE day_slot_id = $day_slot_id".scalar<i64>()?
+            let next_ord = max_ord + 1
+            let g_row = sql"INSERT INTO exercise_groups(day_slot_id, ordinal, kind, label, rounds_min, rounds_max, pass_index) VALUES($day_slot_id, $next_ord, 'straight', '', 1, 1, 1) RETURNING id".returning_one<IdRow>()?
+            let rx_row = sql"INSERT INTO prescriptions(group_id, ordinal, primary_exercise_id, sets_min, sets_max, reps_display, rpe_min, rpe_max, rest_min, rest_max, goal, short_cue, coaching_notes, swap_notes) VALUES(${g_row.id}, 1, ${req.exercise_id}, $s_min, $s_max, $reps, 0, 0, 0, 0, '', $cue, '', '') RETURNING id".returning_one<IdRow>()?
+            rx_row.id
+        }
+    })?
+    load_schedule_prescription(new_rx_id)?
+}
+
+pub fn delete_prescription(rx_id: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    sql.tx_write<bool>({ mut tx: sql.Tx =>
+        provide { sql.InTx(tx.id()) } {
+            let g_opt = sql"SELECT group_id FROM prescriptions WHERE id = $rx_id".scalar_opt<i64>()?
+            let .Some(group_id) = g_opt else { return false }
+            let _ = sql"UPDATE exercise_sessions SET prescription_id = 0 WHERE prescription_id = $rx_id".exec()?
+            let _ = sql"DELETE FROM prescriptions WHERE id = $rx_id".exec()?
+            let rem = sql"SELECT count(*) FROM prescriptions WHERE group_id = $group_id".scalar<i64>()?
+            if rem == 0 {
+                let _ = sql"DELETE FROM exercise_groups WHERE id = $group_id".exec()?
+            }
+            true
+        }
+    })?
+}
+
+pub fn move_prescription(rx_id: i64, dir: bloodwork.shared.MoveDirection) -> bool needs { sql.Db } fails { sql.Error } {
+    let cur_opt = load_schedule_prescription(rx_id)?
+    let .Some(cur) = cur_opt else { return false }
+    let delta: i64 = match dir {
+        .Up => -1,
+        .Down => 1,
+    }
+
+    sql.tx_write<bool>({ mut tx: sql.Tx =>
+        provide { sql.InTx(tx.id()) } {
+            let group_rxs = sql"SELECT id FROM prescriptions WHERE group_id = ${cur.group_id} ORDER BY ordinal ASC, id ASC".query_as<IdRow>()?
+            if group_rxs.len() > 1 {
+                let pos: i64 = -1
+                for i in 0..group_rxs.len() {
+                    if group_rxs[i].id == rx_id {
+                        pos = i.to_i64()
+                        break
+                    }
+                }
+                let swap_idx = pos + delta
+                if pos < 0 || swap_idx < 0 || swap_idx >= group_rxs.len().to_i64() {
+                    return false
+                }
+                let pos_u = pos.to_u64()
+                let swap_u = swap_idx.to_u64()
+                let a = group_rxs[pos_u].id
+                let b = group_rxs[swap_u].id
+                for i in 0..group_rxs.len() {
+                    let row_id = if i == pos_u { b } else if i == swap_u { a } else { group_rxs[i].id }
+                    let ord = i.to_i64() + 1
+                    let _ = sql"UPDATE prescriptions SET ordinal = $ord WHERE id = $row_id".exec()?
+                }
+                return true
+            }
+
+            let day_groups = sql"SELECT id FROM exercise_groups WHERE day_slot_id = ${cur.day_slot_id} ORDER BY ordinal ASC, id ASC".query_as<IdRow>()?
+            let pos: i64 = -1
+            for i in 0..day_groups.len() {
+                if day_groups[i].id == cur.group_id {
+                    pos = i.to_i64()
+                    break
+                }
+            }
+            let swap_idx = pos + delta
+            if pos < 0 || swap_idx < 0 || swap_idx >= day_groups.len().to_i64() {
+                return false
+            }
+            let pos_u = pos.to_u64()
+            let swap_u = swap_idx.to_u64()
+            let a = day_groups[pos_u].id
+            let b = day_groups[swap_u].id
+            for i in 0..day_groups.len() {
+                let row_id = if i == pos_u { b } else if i == swap_u { a } else { day_groups[i].id }
+                let ord = i.to_i64() + 1
+                let _ = sql"UPDATE exercise_groups SET ordinal = $ord WHERE id = $row_id".exec()?
+            }
+            true
+        }
+    })?
+}

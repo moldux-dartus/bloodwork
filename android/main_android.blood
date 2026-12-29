@@ -1,0 +1,134 @@
+namespace bloodwork_android
+
+extern service Bridge {
+    fn register(vm: u64) -> i32 = "blood_android_register_view";
+    fn push_cmd(data: [u8]) = "bloodwork_push_cmd";
+}
+
+priv const EV_HTTP_RESP: i32 = 1001i32
+priv const EV_SET_SERVER_URL: i32 = 1002i32
+
+struct Slot {
+    surface: ui.android.Surface<bloodwork.ui.Msg>,
+    model: bloodwork.ui.AppModel,
+}
+
+@export("JNI_OnLoad")
+pub fn jni_on_load(vm: u64, reserved: u64) -> i32 needs { Bridge } {
+    let _ = reserved
+    Bridge.register(vm)
+}
+
+@export("blood_android_open")
+pub fn blood_android_open(_snapshot: [u8]) -> u64 {
+    let slot = Slot {
+        surface: ui.android.Surface.new<bloodwork.ui.Msg>(512u64, ui.tokens.Theme.Dark),
+        model: bloodwork.ui.AppModel.new(""),
+    }
+    std.hot.box_new<Slot>(move slot)
+}
+
+@export("blood_android_close")
+pub fn blood_android_close(handle: u64) -> bool {
+    std.hot.try_box_drop<Slot>(handle)
+}
+
+priv fn drain_cmds(mut m: bloodwork.ui.AppModel) needs { Bridge } {
+    while m.pending_cmds.len() > 0 {
+        let .Some(json) = m.take_cmd_json() else { break }
+        let bytes = std.bytes.of_str(json)
+        Bridge.push_cmd(bytes.view_of())
+    }
+}
+
+priv fn handle_http_resp(mut m: bloodwork.ui.AppModel, text: [u8]) {
+    if text.len() < 13u64 { return }
+    let req_id = std.bytes.load_u64_le(text, 0u64).to_i64()
+    let ok = text[8u64] != 0u8
+    let status = std.bytes.load_u32_le(text, 9u64).to_i64()
+    let body_vec: Vec<u8> = []
+    for i in 13u64..text.len() {
+        body_vec.push(text[i])
+    }
+    let body = try {
+        std.text.from_utf8(body_vec)?
+    } catch {
+        std.Malformed => "",
+    }
+    bloodwork.ui.apply_http_response(mut m, req_id, ok, status, body)
+}
+
+@export("blood_android_event")
+pub fn blood_android_event(
+    handle: u64,
+    kind: u32,
+    mods: u32,
+    a: i32,
+    b: i32,
+    now_ns: u64,
+    reduce_motion: bool,
+    text: [u8],
+) -> u32 needs { ui.WindowHost, Bridge } {
+    if handle == 0u64 { return 0u32 }
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    slot.surface.inner.window.motion.pref = if reduce_motion { .Reduced } else { .Full }
+    let ev = ui.engine.HostEvent {
+        kind,
+        mods,
+        a,
+        b,
+        t_ns: now_ns,
+    }
+    if kind == ui.android.EV_EDGES {
+        if ui.android.Edges.decode(text) is .Some(edges) {
+            let combined = edges.combined()
+            let _ = slot.surface.set_insets(combined)
+            slot.model.set_insets(combined.top, combined.bottom)
+            slot.surface.inner.window.invalidate()
+        }
+    } else if kind == ui.android.EV_EXTERNAL {
+        if a == EV_HTTP_RESP {
+            handle_http_resp(mut slot.model, text)
+            slot.surface.inner.window.invalidate()
+        } else if a == EV_SET_SERVER_URL {
+            let url = try {
+                std.text.from_utf8_slice(text)?
+            } catch {
+                std.Malformed => "",
+            }
+            if url.len() > 0 {
+                slot.model.server_url = url
+                bloodwork.ui.enqueue_initial_sync(mut slot.model)
+                slot.surface.inner.window.invalidate()
+            }
+        }
+    } else if kind == ui.engine.EV_TICK {
+        ui.android.route_with(
+            mut slot.surface.inner.window,
+            mut slot.model,
+            ev,
+            bloodwork.ui.app_draw,
+            bloodwork.ui.app_on,
+        )
+        slot.surface.frame_with(slot.model, handle, bloodwork.ui.app_draw)
+    } else {
+        ui.android.route_with(
+            mut slot.surface.inner.window,
+            mut slot.model,
+            ev,
+            bloodwork.ui.app_draw,
+            bloodwork.ui.app_on,
+        )
+    }
+    drain_cmds(mut slot.model)
+    let req = slot.surface.requests(0u32, false)
+    std.hot.box_put<Slot>(handle, move slot)
+    req
+}
+
+@export("blood_android_snapshot")
+pub fn blood_android_snapshot(_handle: u64, mut _out: [u8]) -> u64 {
+    0u64
+}
+
+pub fn main() -> u8 { 0u8 }

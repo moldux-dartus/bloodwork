@@ -1,0 +1,151 @@
+namespace bloodwork.shared
+
+test "refinement type checks accept valid ranges and reject invalid" {
+    assert RelDay.check(1).is_some()
+    assert RelDay.check(112).is_some()
+    assert RelDay.check(0).is_none()
+    assert RelDay.check(400).is_none()
+
+    assert MuscleGroup.parse("Hamstrings & Glutes") == .Some(.HamstringsGlutes)
+    assert MuscleGroup.parse("Legs").is_none()
+    assert MuscleGroup.Chest.as_str() == "Chest"
+
+    assert MoveDirection.parse(" up ") == .Some(.Up)
+    assert MoveDirection.parse("down") == .Some(.Down)
+    assert MoveDirection.parse("sideways").is_none()
+
+    assert SessionStatus.parse("completed") == .Completed
+    assert SessionStatus.parse("unknown") == .InProgress
+    assert SessionStatus.Planned.as_str() == "planned"
+}
+
+test "format_weight_lb formats whole, decimal, bodyweight, and assisted" {
+    assert format_weight_lb(13500, .External) == "135"
+    assert format_weight_lb(13250, .External) == "132.5"
+    assert format_weight_lb(225, .External) == "2.25"
+    assert format_weight_lb(0, .Bodyweight) == "BW"
+    assert format_weight_lb(4000, .Assisted) == "-40"
+    assert format_weight_lb(4250, .Assisted) == "-42.5"
+    assert format_weight_lb(0, .Assisted) == "BW"
+}
+
+test "format_round_summary formats uniform and mixed rounds" {
+    let empty: Vec<SetEntry> = []
+    assert format_round_summary(empty.view_of()) == ""
+
+    let uniform: Vec<SetEntry> = [
+        SetEntry { set_index: 1, reps: 12, weight_x100: 13500, load_mode: 0, completed: true },
+        SetEntry { set_index: 2, reps: 11, weight_x100: 13500, load_mode: 0, completed: true },
+        SetEntry { set_index: 3, reps: 10, weight_x100: 13500, load_mode: 0, completed: true },
+        SetEntry { set_index: 4, reps: 9, weight_x100: 13500, load_mode: 0, completed: true },
+    ]
+    assert format_round_summary(uniform.view_of()) == "12, 11, 10, 9 @ 135"
+
+    let mixed: Vec<SetEntry> = [
+        SetEntry { set_index: 1, reps: 8, weight_x100: 13500, load_mode: 0, completed: true },
+        SetEntry { set_index: 2, reps: 8, weight_x100: 15500, load_mode: 0, completed: true },
+        SetEntry { set_index: 3, reps: 6, weight_x100: 17500, load_mode: 0, completed: true },
+    ]
+    assert format_round_summary(mixed.view_of()) == "8@135, 8@155, 6@175"
+
+    let bw: Vec<SetEntry> = [
+        SetEntry { set_index: 1, reps: 15, weight_x100: 0, load_mode: 1, completed: true },
+        SetEntry { set_index: 2, reps: 12, weight_x100: 0, load_mode: 1, completed: true },
+    ]
+    assert format_round_summary(bw.view_of()) == "15, 12 @ BW"
+}
+
+test "next_rel_day wraps repeatable cycles cleanly" {
+    assert next_rel_day(1, 7, 1, true) == (2, 1)
+    assert next_rel_day(7, 7, 1, true) == (1, 2)
+    assert next_rel_day(7, 7, 1, false) == (7, 1)
+    assert next_rel_day(112, 112, 1, true) == (1, 2)
+}
+
+test "validate_block_order forbids empty and back-to-back repeats" {
+    let empty: Vec<i64> = []
+    assert !validate_block_order(empty.view_of())
+    assert validate_block_order([1, 2, 3, 4])
+    assert validate_block_order([3, 2, 3, 4])
+    assert !validate_block_order([3, 3, 2, 4])
+    assert !validate_block_order([1, 2, 2, 3])
+    assert !validate_block_order([0, 2, 3])
+}
+
+test "resolve_reordered_day maps logical days to chosen 28-day block" {
+    let order: Vec<i64> = [3, 2, 3, 4]
+    // First block is Legs (ordinal 3 => days 57..84)
+    assert resolve_reordered_day(1, 28, order.view_of()) == 57
+    assert resolve_reordered_day(28, 28, order.view_of()) == 84
+    // Second block is Chest & Shoulders (ordinal 2 => days 29..56)
+    assert resolve_reordered_day(29, 28, order.view_of()) == 29
+    // Third block repeats Legs (days 57..84)
+    assert resolve_reordered_day(57, 28, order.view_of()) == 57
+}
+
+test "is_compromised_tag and has_compromised_tag classify session tags" {
+    assert is_compromised_tag("sick")
+    assert is_compromised_tag("fatigued")
+    assert is_compromised_tag("poor_sleep")
+    assert is_compromised_tag("rushed")
+    assert is_compromised_tag("sore")
+    assert !is_compromised_tag("felt_strong")
+    assert !is_compromised_tag("")
+
+    let empty: Vec<str> = []
+    assert !has_compromised_tag(empty.view_of())
+    let good: Vec<str> = ["felt_strong"]
+    assert !has_compromised_tag(good.view_of())
+    let mixed: Vec<str> = ["felt_strong", "poor_sleep"]
+    assert has_compromised_tag(mixed.view_of())
+}
+
+test "property: next_rel_day preserves bounds and cycle monotonicity" {
+    verify.property(verify.TrialOptions { seed: 42u64, trials: 200u64, name: "next_rel_day" }) { mut t =>
+        let cycle_days = (t.pick(365) + 1).to_i64()
+        let current = (t.pick(cycle_days.to_u64()) + 1).to_i64()
+        let cycle_num = (t.pick(20) + 1).to_i64()
+        let repeatable = t.pick(2) == 1
+        let (nd, nc) = next_rel_day(current, cycle_days, cycle_num, repeatable)
+        let in_bounds = nd >= 1 && nd <= cycle_days
+        let expected_inc = current == cycle_days && repeatable
+        let cycle_ok = if expected_inc { nc == cycle_num + 1 } else { nc == cycle_num }
+        in_bounds && cycle_ok
+    }
+}
+
+test "property: resolve_reordered_day maps inside selected block" {
+    verify.property(verify.TrialOptions { seed: 77u64, trials: 200u64, name: "resolve_reordered_day" }) { mut t =>
+        let block_days = (t.pick(28) + 1).to_i64()
+        let n_blocks = t.pick(4) + 1
+        let order: Vec<i64> = []
+        for _ in 0..n_blocks {
+            order.push((t.pick(4) + 1).to_i64())
+        }
+        let logical_day = (t.pick((n_blocks * block_days.to_u64())) + 1).to_i64()
+        let mapped = resolve_reordered_day(logical_day, block_days, order.view_of())
+        let b_idx = ((logical_day - 1) / block_days).to_u64()
+        let target_block = order[b_idx]
+        let lo = (target_block - 1) * block_days + 1
+        let hi = target_block * block_days
+        mapped >= lo && mapped <= hi
+    }
+}
+
+test "property: format_round_summary always formats non-empty sets with @" {
+    verify.property(verify.TrialOptions { seed: 99u64, trials: 200u64, name: "format_round_summary" }) { mut t =>
+        let count = t.pick(6) + 1
+        let sets: Vec<SetEntry> = []
+        for i in 0..count {
+            sets.push(SetEntry {
+                set_index: i.to_i64() + 1,
+                reps: (t.pick(30) + 1).to_i64(),
+                weight_x100: (t.pick(50000)).to_i64(),
+                load_mode: t.pick(3).to_i64(),
+                completed: true,
+            })
+        }
+        let summ = format_round_summary(sets.view_of())
+        summ.len() > 0 && summ.contains("@")
+    }
+}

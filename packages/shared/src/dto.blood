@@ -1,0 +1,198 @@
+namespace bloodwork.shared
+
+@derive(Eq, Show, std.Json)
+pub struct HealthDto {
+    pub status: str,
+    pub version: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ProgramSummaryDto {
+    pub id: i64,
+    pub slug: str,
+    pub name: str,
+    pub author: str,
+    pub cycle_days: i64,
+    pub repeatable: bool,
+    pub allow_block_reorder: bool,
+    pub overview: str,
+    pub default_rest_min: i64,
+    pub default_rest_max: i64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct RunDto {
+    pub id: i64,
+    pub program_id: i64,
+    pub program_slug: str,
+    pub program_name: str,
+    pub cycle_days: i64,
+    pub allow_block_reorder: bool,
+    pub cycle_number: i64,
+    pub current_rel_day: i64,
+    pub block_order_json: str,
+    pub started_at: i64,
+    pub active: bool,
+    pub day_entered_at: i64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct BlockDto {
+    pub id: i64,
+    pub program_id: i64,
+    pub ordinal: i64,
+    pub name: str,
+    pub week_start: i64,
+    pub week_end: i64,
+    pub description: str,
+    pub notes: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct DaySlotDto {
+    pub id: i64,
+    pub program_id: i64,
+    pub block_id: i64,
+    pub rel_day: i64,
+    pub week_num: i64,
+    pub day_in_week: i64,
+    pub day_part: str,
+    pub kind: str,
+    pub title: str,
+    pub diet_note: str,
+    pub flavor_note: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ExerciseDto {
+    pub id: i64,
+    pub slug: str,
+    pub name: str,
+    pub primary_muscle: str,
+    pub equipment_note: str,
+    pub default_load_mode: i64,
+    pub custom_notes: str,
+    pub custom_video_url: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct MediaLinkDto {
+    pub id: i64,
+    pub kind: str,
+    pub label: str,
+    pub url: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct PrescriptionDto {
+    pub id: i64,
+    pub ordinal: i64,
+    pub primary_exercise_id: i64,
+    pub primary_exercise_name: str,
+    pub primary_muscle: str,
+    pub default_load_mode: i64 = 0,
+    pub exercise_notes: str = "",
+    pub exercise_video_url: str = "",
+    pub sets_min: i64,
+    pub sets_max: i64,
+    pub reps_display: str,
+    pub rpe_min: i64,
+    pub rpe_max: i64,
+    pub rest_min: i64,
+    pub rest_max: i64,
+    pub goal: str,
+    pub short_cue: str,
+    pub coaching_notes: str,
+    pub swap_notes: str,
+    pub alternatives: Vec<ExerciseDto> = [],
+    pub recent_swaps: Vec<ExerciseDto> = [],
+    pub links: Vec<MediaLinkDto> = [],
+    pub benchmark: Option<RoundBenchmark> = .None,
+    pub current_session: Option<ExerciseSessionView> = .None,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct GroupDto {
+    pub id: i64,
+    pub ordinal: i64,
+    pub kind: str,
+    pub label: str,
+    pub rounds_min: i64,
+    pub rounds_max: i64,
+    pub pass_index: i64,
+    pub prescriptions: Vec<PrescriptionDto> = [],
+}
+
+@derive(Eq, Show, std.Json)
+pub struct DayPartDto {
+    pub day_slot: DaySlotDto,
+    pub block: BlockDto,
+    pub workout_log_id: i64,
+    pub workout_completed_at: i64,
+    pub workout_notes: str,
+    pub workout_tags: Vec<str> = [],
+    pub prev_day_context: Option<WorkoutContext> = .None,
+    pub groups: Vec<GroupDto> = [],
+}
+
+@derive(Eq, Show, std.Json)
+pub struct CardioLogDto {
+    pub id: i64,
+    pub run_id: i64,
+    pub rel_day: i64,
+    pub cycle_number: i64,
+    pub protocol_id: i64,
+    pub protocol_name: str,
+    pub kind: str,
+    pub modality: str,
+    pub duration_sec: i64,
+    pub phases_json: str,
+    pub completed_at: i64,
+    pub notes: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ActiveDayDto {
+    pub run: RunDto,
+    pub logical_rel_day: i64,
+    pub mapped_rel_day: i64,
+    pub reference_links: Vec<MediaLinkDto> = [],
+    pub parts: Vec<DayPartDto> = [],
+    pub editing_workout_id: i64 = 0,
+    pub auto_closed_notice: str = "",
+    pub pending_review: Option<PendingReviewWorkout> = .None,
+    pub cardio_logs: Vec<CardioLogDto> = [],
+}
+
+/// Formats a set range cleanly: (3, 4) -> "3-4", (3, 3) -> "3".
+pub fn format_sets_range(sets_min: i64, sets_max: i64) -> str {
+    if sets_min == sets_max || sets_max <= 0 {
+        "$sets_min"
+    } else {
+        "$sets_min-$sets_max"
+    }
+}
+
+/// Formats rest interval seconds cleanly: (180, 180) -> "3m", (90, 120) -> "90s-2m".
+pub fn format_rest_pair(rest_min: i64, rest_max: i64) -> str {
+    if rest_min <= 0 && rest_max <= 0 {
+        return ""
+    }
+    let lo = format_seconds_short(rest_min)
+    if rest_max <= 0 || rest_max == rest_min {
+        lo
+    } else {
+        let hi = format_seconds_short(rest_max)
+        "$lo-$hi"
+    }
+}
+
+priv fn format_seconds_short(sec: i64) -> str {
+    if sec <= 0 { "" }
+    else if sec % 60 == 0 {
+        let m = sec / 60
+        "${m}m"
+    } else {
+        "${sec}s"
+    }
+}

@@ -1,0 +1,227 @@
+namespace bloodwork_web
+
+struct Slot {
+    surface: ui.web.Surface<bloodwork.ui.Msg>,
+    model: bloodwork.ui.AppModel,
+}
+
+@export("open_surface")
+pub fn open_surface(width: f32, height: f32, reduced: u32) -> u64 {
+    let slot = Slot {
+        surface: ui.web.Surface.open<bloodwork.ui.Msg>(width, height, reduced != 0u32),
+        model: bloodwork.ui.AppModel.new(""),
+    }
+    std.hot.box_new<Slot>(move slot)
+}
+
+@export("close_surface")
+pub fn close_surface(handle: u64) -> u32 {
+    if std.hot.try_box_drop<Slot>(handle) { 1u32 } else { 0u32 }
+}
+
+@export("step_surface")
+pub fn step_surface(
+    handle: u64,
+    now_ns: u64,
+    kind: u32,
+    mods: u32,
+    a: i32,
+    b: i32,
+    header_ptr: std.ffi.MutPtr<u32>,
+    header_words: u32,
+) -> u32 {
+    if handle == 0u64 || header_words.to_u64() < ui.web.HEADER_WORDS { return 0u32 }
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    let hdr = slot.surface.step_with(
+        mut slot.model,
+        now_ns,
+        kind,
+        mods,
+        a,
+        b,
+        bloodwork.ui.app_draw,
+        bloodwork.ui.app_on,
+    )
+    std.hot.box_put<Slot>(handle, move slot)
+    let out: [u32; 32] = [0u32; 32]
+    let ok = ui.web.write_header(hdr, mut out)
+    if ok == 1u32 {
+        provide { std.Unsafe } {
+            for i in 0u64..32u64 {
+                header_ptr.add(i).write(out[i])
+            }
+        }
+    }
+    ok
+}
+
+@export("edit_surface")
+pub fn edit_surface(
+    handle: u64,
+    id: u64,
+    time_ns: u64,
+    basis: u64,
+    command: u32,
+    anchor: u32,
+    caret: u32,
+    data: [u8],
+) -> u32 {
+    if handle == 0u64 { return 0u32 }
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    let ok = slot.surface.edit_with(
+        mut slot.model,
+        id,
+        time_ns,
+        basis,
+        command,
+        anchor,
+        caret,
+        data,
+        bloodwork.ui.app_draw,
+        bloodwork.ui.app_on,
+    )
+    std.hot.box_put<Slot>(handle, move slot)
+    if ok { 1u32 } else { 0u32 }
+}
+
+@export("read_surface_quads")
+pub fn read_surface_quads(handle: u64, mut out: [ui.engine.QuadInst]) -> u32 {
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    let n = slot.surface.copy_quads(mut out)
+    std.hot.box_put<Slot>(handle, move slot)
+    n
+}
+
+@export("read_surface_tris")
+pub fn read_surface_tris(handle: u64, mut out: [ui.engine.TriInst]) -> u32 {
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    let n = slot.surface.copy_tris(mut out)
+    std.hot.box_put<Slot>(handle, move slot)
+    n
+}
+
+@export("read_surface_icons")
+pub fn read_surface_icons(handle: u64, mut out: [ui.engine.IconRun]) -> u32 {
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    let n = slot.surface.copy_icons(mut out)
+    std.hot.box_put<Slot>(handle, move slot)
+    n
+}
+
+@export("read_surface_runs")
+pub fn read_surface_runs(handle: u64, mut out: [ui.engine.TextRun]) -> u32 {
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    let n = slot.surface.copy_runs(mut out)
+    std.hot.box_put<Slot>(handle, move slot)
+    n
+}
+
+@export("read_surface_glyphs")
+pub fn read_surface_glyphs(handle: u64, mut out: [ui.engine.GlyphInst]) -> u32 {
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    let n = slot.surface.copy_glyphs(mut out)
+    std.hot.box_put<Slot>(handle, move slot)
+    n
+}
+
+@export("read_surface_strokes")
+pub fn read_surface_strokes(handle: u64, mut out: [ui.engine.StrokeInst]) -> u32 {
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    let n = slot.surface.copy_strokes(mut out)
+    std.hot.box_put<Slot>(handle, move slot)
+    n
+}
+
+@export("read_surface_images")
+pub fn read_surface_images(handle: u64, mut out: [ui.engine.ImageInst]) -> u32 {
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    let n = slot.surface.copy_images(mut out)
+    std.hot.box_put<Slot>(handle, move slot)
+    n
+}
+
+@export("read_surface_clips")
+pub fn read_surface_clips(handle: u64, mut out: [ui.engine.ClipRect]) -> u32 {
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    let n = slot.surface.copy_clips(mut out)
+    std.hot.box_put<Slot>(handle, move slot)
+    n
+}
+
+@export("read_surface_text")
+pub fn read_surface_text(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    let n = slot.surface.copy_text(mut out)
+    std.hot.box_put<Slot>(handle, move slot)
+    n
+}
+
+@export("read_surface_controls")
+pub fn read_surface_controls(handle: u64, mut out: [ui.engine.A11yNode]) -> u32 {
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    let n = slot.surface.copy_controls(mut out)
+    std.hot.box_put<Slot>(handle, move slot)
+    n
+}
+
+@export("read_surface_names")
+pub fn read_surface_names(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    let n = slot.surface.copy_names(mut out)
+    std.hot.box_put<Slot>(handle, move slot)
+    n
+}
+
+@export("read_surface_surfaces")
+pub fn read_surface_surfaces(handle: u64, mut out: [ui.web.SurfaceWire]) -> u32 {
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    let n = slot.surface.copy_surfaces(mut out)
+    std.hot.box_put<Slot>(handle, move slot)
+    n
+}
+
+/// Pops the next queued PlatformCmd JSON into `out`.
+/// Returns required byte length (if > out.len(), caller resizes and retries), or 0 when empty.
+@export("bloodwork_poll_cmd")
+pub fn bloodwork_poll_cmd(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    let ret: u32 = if slot.model.pending_cmds.len() == 0 {
+        0u32
+    } else {
+        let json = std.json.encode(slot.model.pending_cmds[0])
+        let n = json.len()
+        if n > out.len() {
+            n.to_u32()
+        } else {
+            let _ = try { slot.model.pending_cmds.remove(0)? } catch { std.NotFound => bloodwork.ui.PlatformCmd { kind: "" } }
+            for i in 0u64..n {
+                out[i] = json.byte(i)
+            }
+            n.to_u32()
+        }
+    }
+    std.hot.box_put<Slot>(handle, move slot)
+    ret
+}
+
+/// Delivers an HTTP response from JS `fetch()` back into AppModel.
+@export("bloodwork_deliver_http")
+pub fn bloodwork_deliver_http(handle: u64, req_id: u64, ok: u32, status: u32, body: [u8]) -> u32 {
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    let text = try { std.text.from_utf8_slice(body)? } catch { std.Malformed => "" }
+    bloodwork.ui.apply_http_response(mut slot.model, req_id.to_i64(), ok != 0u32, status.to_i64(), text)
+    slot.surface.win.invalidate()
+    std.hot.box_put<Slot>(handle, move slot)
+    1u32
+}
+
+@export("bloodwork_set_insets")
+pub fn bloodwork_set_insets(handle: u64, top: f32, bottom: f32) -> u32 {
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    slot.model.set_insets(top, bottom)
+    slot.surface.win.invalidate()
+    std.hot.box_put<Slot>(handle, move slot)
+    1u32
+}
+
+pub fn main() -> u8 { 0u8 }

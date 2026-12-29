@@ -1,0 +1,111 @@
+namespace bloodwork.shared
+
+// --- Refinement types ---
+pub type RelDay = i64 where self >= 1 && self <= 366
+
+// --- Core enums ---
+@derive(Copy, Eq, Show)
+pub enum LoadMode {
+    External,
+    Bodyweight,
+    Assisted,
+}
+
+@derive(Copy, Eq, Show)
+pub enum MuscleGroup {
+    Chest,
+    Back,
+    Shoulders,
+    Quads,
+    HamstringsGlutes,
+    Biceps,
+    Triceps,
+    Calves,
+    Abs,
+}
+
+@derive(Copy, Eq, Show)
+pub enum MoveDirection {
+    Up,
+    Down,
+}
+
+@derive(Copy, Eq, Show)
+pub enum SessionStatus {
+    Planned,
+    InProgress,
+    Completed,
+    Skipped,
+}
+
+// --- Conversions at DB & JSON boundaries ---
+pub fn LoadMode.to_code(m: LoadMode) -> i64 {
+    match m {
+        .External => 0,
+        .Bodyweight => 1,
+        .Assisted => 2,
+    }
+}
+
+pub fn LoadMode.from_code(c: i64) -> LoadMode {
+    match c {
+        1 => .Bodyweight,
+        2 => .Assisted,
+        _ => .External,
+    }
+}
+
+pub fn MuscleGroup.as_str(m: MuscleGroup) -> str {
+    match m {
+        .Chest => "Chest",
+        .Back => "Back",
+        .Shoulders => "Shoulders",
+        .Quads => "Quads",
+        .HamstringsGlutes => "Hamstrings & Glutes",
+        .Biceps => "Biceps",
+        .Triceps => "Triceps",
+        .Calves => "Calves",
+        .Abs => "Abs",
+    }
+}
+
+pub fn MuscleGroup.parse(s: str) -> Option<MuscleGroup> {
+    match s {
+        "Chest" => .Some(.Chest),
+        "Back" => .Some(.Back),
+        "Shoulders" => .Some(.Shoulders),
+        "Quads" => .Some(.Quads),
+        "Hamstrings & Glutes" => .Some(.HamstringsGlutes),
+        "Biceps" => .Some(.Biceps),
+        "Triceps" => .Some(.Triceps),
+        "Calves" => .Some(.Calves),
+        "Abs" => .Some(.Abs),
+        _ => .None,
+    }
+}
+
+pub fn MoveDirection.parse(s: str) -> Option<MoveDirection> {
+    match s.trim() {
+        "up" => .Some(.Up),
+        "down" => .Some(.Down),
+        _ => .None,
+    }
+}
+
+pub fn SessionStatus.as_str(st: SessionStatus) -> str {
+    match st {
+        .Planned => "planned",
+        .InProgress => "in_progress",
+        .Completed => "completed",
+        .Skipped => "skipped",
+    }
+}
+
+pub fn SessionStatus.parse(s: str) -> SessionStatus {
+    match s {
+        "planned" => .Planned,
+        "completed" => .Completed,
+        "skipped" => .Skipped,
+        _ => .InProgress,
+    }
+}

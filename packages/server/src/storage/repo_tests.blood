@@ -1,0 +1,740 @@
+namespace gym_tracker.storage
+
+test "migrations and seed_all load public programs idempotently" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+        init_db("seeds")?
+        let progs = list_programs()?
+        assert progs.len() == 2
+
+        // Re-seeding is a no-op
+        let _ = seed_all_from_dir("seeds")?
+        let progs2 = list_programs()?
+        assert progs2.len() == 2
+
+        let gbr_opt = get_program_detail("generic-bulking-routine")?
+        let .Some(gbr) = gbr_opt else { assert false; return }
+        assert gbr.blocks.len() == 1
+        assert gbr.days.len() == 7
+
+        let phat_opt = get_program_schedule("phat-5day")?
+        let .Some(phat) = phat_opt else { assert false; return }
+        assert phat.blocks.len() == 1
+        assert phat.days.len() == 7
+        assert phat.prescriptions.len() > 25
+
+        assert classify_muscle("Barbell Hip Thrust", "") == .HamstringsGlutes
+        assert classify_muscle("Sit-up", "") == .Abs
+        assert classify_muscle("6-Ways", "") == .Shoulders
+        assert classify_load_mode("Sit-up") == .Bodyweight
+
+        // Smart Title Case normalization
+        assert format_exercise_title("Flat Dumbbell press") == "Flat Dumbbell Press"
+        assert format_exercise_title("1-arm machine preacher curls") == "1-Arm Machine Preacher Curls"
+        assert format_exercise_title("Ez bar preacher curl") == "EZ Bar Preacher Curl"
+        assert format_exercise_title("T-bar row with a rest pause") == "T-Bar Row with a Rest Pause"
+        assert format_exercise_title("Dumbbell hang and swing") == "Dumbbell Hang and Swing"
+        assert format_exercise_title("RDL") == "RDL"
+        assert format_exercise_title("JM Press") == "JM Press"
+        assert format_exercise_title("SSB squat") == "SSB Squat"
+        assert format_exercise_title("6-ways") == "6-Ways"
+        assert format_exercise_title("V-stance leg press") == "V-Stance Leg Press"
+        assert format_exercise_title("Exercise X") == "Exercise X"
+        let custom_db = create_custom_exercise("incline db press", "Chest", "", 0)?
+        assert custom_db.name == "Incline DB Press"
+    }
+}
+
+test "cycle 2 day 1 shows inline zero-click benchmark from cycle 1" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+        init_db("seeds")?
+        let empty: Vec<i64> = []
+        let run = start_run("generic-bulking-routine", empty.view_of())?
+        let day1_opt = get_day_workout(run.id, 1)?
+        let .Some(day1) = day1_opt else { assert false; return }
+        assert day1.parts.len() == 1
+        let bench_rx = day1.parts[0].groups[0].prescriptions[0]
+        assert bench_rx.primary_exercise_name == "Barbell Back Squat"
+        assert bench_rx.benchmark.is_none()
+
+        let sets: Vec<bloodwork.shared.SetEntry> = [
+            bloodwork.shared.SetEntry { set_index: 1, reps: 12, weight_x100: 13500, load_mode: 0, completed: true },
+            bloodwork.shared.SetEntry { set_index: 2, reps: 11, weight_x100: 13500, load_mode: 0, completed: true },
+            bloodwork.shared.SetEntry { set_index: 3, reps: 10, weight_x100: 13500, load_mode: 0, completed: true },
+            bloodwork.shared.SetEntry { set_index: 4, reps: 9, weight_x100: 13500, load_mode: 0, completed: true },
+        ]
+        let req = SaveSessionRequest {
+            mutation_id: "mut-1",
+            run_id: run.id,
+            day_slot_id: day1.parts[0].day_slot.id,
+            rel_day: 1,
+            cycle_number: 1,
+            prescription_id: bench_rx.id,
+            exercise_id: bench_rx.primary_exercise_id,
+            round_index: 1,
+            status: "completed",
+            notes: "",
+            sets,
+        }
+        let saved = save_session_round(req.clone())?
+        assert !saved.duplicate
+        assert saved.summary == "12, 11, 10, 9 @ 135"
+
+        // Idempotent retry with same mutation_id
+        let dup = save_session_round(req)?
+        assert dup.duplicate
+        assert dup.session_id == saved.session_id
+
+        // Complete Day 1 and jump to Cycle 2 Day 1
+        let done = complete_workout(saved.workout_log_id, "mut-complete-1")?
+        assert done.next_rel_day == 2
+        let _ = sql"UPDATE program_runs SET current_rel_day = 1, cycle_number = 2 WHERE id = ${run.id}".exec()?
+
+        let c2_opt = get_day_workout(run.id, 1)?
+        let .Some(c2) = c2_opt else { assert false; return }
+        let c2_bench = c2.parts[0].groups[0].prescriptions[0]
+        let .Some(bm) = c2_bench.benchmark else { assert false; return }
+        assert bm.source_label == "Prev Day 1"
+        assert bm.summary == "12, 11, 10, 9 @ 135"
+
+        let exported = export_all_json()?
+        assert exported.workouts.len() == 1
+        assert exported.workouts[0].sessions.len() == 1
+        assert exported.workouts[0].sessions[0].summary == "12, 11, 10, 9 @ 135"
+    }
+}
+
+test "tier-2 fallback carries benchmark from GBR Day 1 Lower A to Day 4 Lower B" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+        init_db("seeds")?
+        let empty: Vec<i64> = []
+        let run = start_run("generic-bulking-routine", empty.view_of())?
+        let d1_opt = get_day_workout(run.id, 1)?
+        let .Some(d1) = d1_opt else { assert false; return }
+        let sq1 = d1.parts[0].groups[0].prescriptions[0]
+        assert sq1.primary_exercise_name == "Barbell Back Squat"
+
+        let sets: Vec<bloodwork.shared.SetEntry> = [
+            bloodwork.shared.SetEntry { set_index: 1, reps: 8, weight_x100: 22500, load_mode: 0, completed: true },
+            bloodwork.shared.SetEntry { set_index: 2, reps: 8, weight_x100: 22500, load_mode: 0, completed: true },
+            bloodwork.shared.SetEntry { set_index: 3, reps: 8, weight_x100: 22500, load_mode: 0, completed: true },
+        ]
+        let saved = save_session_round(SaveSessionRequest {
+            mutation_id: "gbr-d1",
+            run_id: run.id,
+            day_slot_id: d1.parts[0].day_slot.id,
+            rel_day: 1,
+            cycle_number: 1,
+            prescription_id: sq1.id,
+            exercise_id: sq1.primary_exercise_id,
+            round_index: 1,
+            status: "completed",
+            notes: "",
+            sets,
+        })?
+        let _ = complete_workout(saved.workout_log_id, "gbr-done-1")?
+
+        let d4_opt = get_day_workout(run.id, 4)?
+        let .Some(d4) = d4_opt else { assert false; return }
+        let sq4 = d4.parts[0].groups[0].prescriptions[0]
+        assert sq4.primary_exercise_name == "Barbell Back Squat"
+        let .Some(bm) = sq4.benchmark else { assert false; return }
+        assert bm.source_label == "Last Day 1"
+        assert bm.summary == "8, 8, 8 @ 225"
+    }
+}
+
+test "compromised workout surfaces prev_day_context and last clean benchmark" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+        init_db("seeds")?
+        let empty: Vec<i64> = []
+        let run = start_run("generic-bulking-routine", empty.view_of())?
+        let d1_opt = get_day_workout(run.id, 1)?
+        let .Some(d1) = d1_opt else { assert false; return }
+        let slot_id = d1.parts[0].day_slot.id
+        let bench_rx = d1.parts[0].groups[0].prescriptions[0]
+
+        // Cycle 1 Day 1: clean round (10, 10, 9 @ 135)
+        let c1_sets: Vec<bloodwork.shared.SetEntry> = [
+            bloodwork.shared.SetEntry { set_index: 1, reps: 10, weight_x100: 13500, load_mode: 0, completed: true },
+            bloodwork.shared.SetEntry { set_index: 2, reps: 10, weight_x100: 13500, load_mode: 0, completed: true },
+            bloodwork.shared.SetEntry { set_index: 3, reps: 9, weight_x100: 13500, load_mode: 0, completed: true },
+        ]
+        let c1_saved = save_session_round(SaveSessionRequest {
+            mutation_id: "ctx-c1-s1",
+            run_id: run.id,
+            day_slot_id: slot_id,
+            rel_day: 1,
+            cycle_number: 1,
+            prescription_id: bench_rx.id,
+            exercise_id: bench_rx.primary_exercise_id,
+            round_index: 1,
+            status: "completed",
+            notes: "",
+            sets: c1_sets,
+        })?
+        let empty_tags: Vec<str> = []
+        let _ = complete_workout(c1_saved.workout_log_id, "ctx-c1-done", false, empty_tags.view_of(), "")?
+        let _ = sql"UPDATE program_runs SET current_rel_day = 1, cycle_number = 2 WHERE id = ${run.id}".exec()?
+
+        // Cycle 2 Day 1: sick day with note (8, 7 @ 95)
+        let c2_sets: Vec<bloodwork.shared.SetEntry> = [
+            bloodwork.shared.SetEntry { set_index: 1, reps: 8, weight_x100: 9500, load_mode: 0, completed: true },
+            bloodwork.shared.SetEntry { set_index: 2, reps: 7, weight_x100: 9500, load_mode: 0, completed: true },
+        ]
+        let c2_saved = save_session_round(SaveSessionRequest {
+            mutation_id: "ctx-c2-s1",
+            run_id: run.id,
+            day_slot_id: slot_id,
+            rel_day: 1,
+            cycle_number: 2,
+            prescription_id: bench_rx.id,
+            exercise_id: bench_rx.primary_exercise_id,
+            round_index: 1,
+            status: "completed",
+            notes: "",
+            sets: c2_sets,
+        })?
+        let sick_tags: Vec<str> = ["sick"]
+        let ctx_res = save_workout_context(SaveWorkoutContextRequest {
+            mutation_id: "ctx-c2-ctx",
+            run_id: run.id,
+            day_slot_id: slot_id,
+            rel_day: 1,
+            cycle_number: 2,
+            tags: sick_tags.clone(),
+            notes: "Felt dizzy, dropped weight",
+        })?
+        assert !ctx_res.duplicate
+        let ctx_dup = save_workout_context(SaveWorkoutContextRequest {
+            mutation_id: "ctx-c2-ctx",
+            run_id: run.id,
+            day_slot_id: slot_id,
+            rel_day: 1,
+            cycle_number: 2,
+            tags: sick_tags.clone(),
+            notes: "Felt dizzy, dropped weight",
+        })?
+        assert ctx_dup.duplicate
+        let _ = complete_workout(c2_saved.workout_log_id, "ctx-c2-done", false, empty_tags.view_of(), "")?
+        let _ = sql"UPDATE program_runs SET current_rel_day = 1, cycle_number = 3 WHERE id = ${run.id}".exec()?
+
+        // Cycle 3 Day 1: verify prev_day_context + compromised benchmark + clean fallback
+        let c3_opt = get_day_workout(run.id, 1)?
+        let .Some(c3) = c3_opt else { assert false; return }
+        let .Some(pctx) = c3.parts[0].prev_day_context else { assert false; return }
+        assert pctx.cycle_number == 2
+        assert pctx.notes == "Felt dizzy, dropped weight"
+        assert pctx.tags.len() == 1 && pctx.tags[0] == "sick"
+
+        let .Some(bm) = c3.parts[0].groups[0].prescriptions[0].benchmark else { assert false; return }
+        assert bm.summary == "8, 7 @ 95"
+        assert bm.compromised
+        assert bm.tags.len() == 1 && bm.tags[0] == "sick"
+        assert bm.clean_summary == "10, 10, 9 @ 135"
+        assert bm.clean_sets.len() == 3
+    }
+}
+
+test "stale partial workout auto-finalizes with incomplete tag and review prompt" {
+    provide { std.sys.Clock.Test, std.sys.SystemFs, sql.sqlite.Memory } {
+        // Start virtual clock at a realistic non-zero Unix epoch.
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 1_700_000_000 * 1_000_000_000 })
+        init_db("seeds")?
+        let empty: Vec<i64> = []
+        let run = start_run("generic-bulking-routine", empty.view_of())?
+        let d1_opt = get_day_workout(run.id, 1)?
+        let .Some(d1) = d1_opt else { assert false; return }
+        let slot_id = d1.parts[0].day_slot.id
+        let bench_rx = d1.parts[0].groups[0].prescriptions[0]
+
+        let sets: Vec<bloodwork.shared.SetEntry> = [
+            bloodwork.shared.SetEntry { set_index: 1, reps: 8, weight_x100: 15500, load_mode: 0, completed: true },
+        ]
+        let saved = save_session_round(SaveSessionRequest {
+            mutation_id: "auto-1",
+            run_id: run.id,
+            day_slot_id: slot_id,
+            rel_day: 1,
+            cycle_number: 1,
+            prescription_id: bench_rx.id,
+            exercise_id: bench_rx.primary_exercise_id,
+            round_index: 1,
+            status: "in_progress",
+            notes: "",
+            sets,
+        })?
+        // Advance virtual clock 8 hours to simulate a forgotten Finish tap.
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 8 * 3600 * 1_000_000_000 })
+
+        let today_opt = get_today_workout(run.id, 6 * 3600, 24 * 3600)?
+        let .Some(today) = today_opt else { assert false; return }
+        assert today.logical_rel_day == 2
+        let .Some(rev) = today.pending_review else { assert false; return }
+        assert rev.workout_log_id == saved.workout_log_id
+        assert rev.logged_exercises == 1
+        assert rev.tags.contains("incomplete")
+
+        let empty_tags: Vec<str> = []
+        let _ = resolve_workout_review(rev.workout_log_id, "rev-done-1", false, empty_tags.view_of(), "")?
+        let today2_opt = get_today_workout(run.id, 6 * 3600, 24 * 3600)?
+        let .Some(today2) = today2_opt else { assert false; return }
+        assert today2.pending_review.is_none()
+    }
+}
+
+test "rest day auto-advances after 24h and finalizes rest-day note" {
+    provide { std.sys.Clock.Test, std.sys.SystemFs, sql.sqlite.Memory } {
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 1_700_000_000 * 1_000_000_000 })
+        init_db("seeds")?
+        let empty: Vec<i64> = []
+        let run = start_run("generic-bulking-routine", empty.view_of())?
+        let start_ts = now_epoch_sec()
+        let _ = sql"UPDATE program_runs SET current_rel_day = 3, day_entered_at = $start_ts WHERE id = ${run.id}".exec()?
+        let rest_slot_id = sql"SELECT id FROM day_slots WHERE program_id = ${run.program_id} AND rel_day = 3 LIMIT 1".scalar<i64>()?
+        let rest_tags: Vec<str> = ["sore"]
+        let ctx = save_workout_context(SaveWorkoutContextRequest {
+            mutation_id: "rest-note-1",
+            run_id: run.id,
+            day_slot_id: rest_slot_id,
+            rel_day: 3,
+            cycle_number: 1,
+            tags: rest_tags,
+            notes: "Quads still sore from Day 2",
+        })?
+
+        // Advance virtual clock 25 hours to trigger rest-day auto-advance.
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 25 * 3600 * 1_000_000_000 })
+
+        let today_opt = get_today_workout(run.id, 6 * 3600, 24 * 3600)?
+        let .Some(today) = today_opt else { assert false; return }
+        assert today.logical_rel_day == 4
+
+        let rest_done = sql"SELECT completed_at FROM workout_logs WHERE id = ${ctx.workout_log_id}".scalar<i64>()?
+        assert rest_done > 0
+    }
+}
+
+test "editing completed past workout preserves completed_at and updates history" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+        init_db("seeds")?
+        let empty: Vec<i64> = []
+        let run = start_run("generic-bulking-routine", empty.view_of())?
+        let d1_opt = get_day_workout(run.id, 1)?
+        let .Some(d1) = d1_opt else { assert false; return }
+        let slot_id = d1.parts[0].day_slot.id
+        let bench_rx = d1.parts[0].groups[0].prescriptions[0]
+
+        let done = complete_day_workout(CompleteDayRequest {
+            mutation_id: "off-done-1",
+            run_id: run.id,
+            day_slot_id: slot_id,
+            rel_day: 1,
+            cycle_number: 1,
+        })?
+        assert done.next_rel_day == 2
+        let orig_ts = sql"SELECT completed_at FROM workout_logs WHERE id = ${done.workout_log_id}".scalar<i64>()?
+        assert orig_ts > 0
+
+        let edit_view_opt = get_workout_by_id(done.workout_log_id)?
+        let .Some(edit_view) = edit_view_opt else { assert false; return }
+        assert edit_view.editing_workout_id == done.workout_log_id
+
+        let fixed_sets: Vec<bloodwork.shared.SetEntry> = [
+            bloodwork.shared.SetEntry { set_index: 1, reps: 8, weight_x100: 18500, load_mode: 0, completed: true },
+        ]
+        let _ = save_session_round(SaveSessionRequest {
+            mutation_id: "edit-1",
+            run_id: run.id,
+            day_slot_id: slot_id,
+            rel_day: 1,
+            cycle_number: 1,
+            prescription_id: bench_rx.id,
+            exercise_id: bench_rx.primary_exercise_id,
+            round_index: 1,
+            status: "in_progress",
+            notes: "",
+            sets: fixed_sets,
+        })?
+
+        let after_ts = sql"SELECT completed_at FROM workout_logs WHERE id = ${done.workout_log_id}".scalar<i64>()?
+        assert after_ts == orig_ts
+        let hist = get_exercise_history(bench_rx.primary_exercise_id, 10)?
+        assert hist.len() == 1
+        assert hist[0].summary == "8 @ 185"
+    }
+}
+
+test "catalog has 9 categories and ad-hoc substitution keeps benchmarks separate" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+        init_db("seeds")?
+        let legacy_cnt = sql"SELECT count(*) FROM exercises WHERE primary_muscle IN ('Legs', 'Full Body')".scalar<i64>()?
+        assert legacy_cnt == 0
+
+        let pec_deck = create_custom_exercise("Pec Deck", "Chest", "")?
+        let pec_dup = create_custom_exercise("  pec deck ", "Chest", "")?
+        assert pec_deck.id == pec_dup.id
+
+        let empty: Vec<i64> = []
+        let run = start_run("generic-bulking-routine", empty.view_of())?
+        let d1_opt = get_day_workout(run.id, 1)?
+        let .Some(d1) = d1_opt else { assert false; return }
+        let slot_id = d1.parts[0].day_slot.id
+        // Leg Press is index 2 on Day 1 Lower A
+        let flye_rx = d1.parts[0].groups[2].prescriptions[0]
+        assert flye_rx.primary_exercise_name == "Leg Press"
+
+        // Cycle 1: log Leg Press (14, 13 @ 30)
+        let f_sets: Vec<bloodwork.shared.SetEntry> = [
+            bloodwork.shared.SetEntry { set_index: 1, reps: 14, weight_x100: 3000, load_mode: 0, completed: true },
+            bloodwork.shared.SetEntry { set_index: 2, reps: 13, weight_x100: 3000, load_mode: 0, completed: true },
+        ]
+        let s1 = save_session_round(SaveSessionRequest {
+            mutation_id: "sub-c1", run_id: run.id, day_slot_id: slot_id,
+            rel_day: 1, cycle_number: 1, prescription_id: flye_rx.id,
+            exercise_id: flye_rx.primary_exercise_id, round_index: 1,
+            status: "completed", notes: "", sets: f_sets,
+        })?
+        let empty_tags: Vec<str> = []
+        let _ = complete_workout(s1.workout_log_id, "sub-c1-done", false, empty_tags.view_of(), "")?
+        let _ = sql"UPDATE program_runs SET current_rel_day = 1, cycle_number = 2 WHERE id = ${run.id}".exec()?
+
+        // Cycle 2: sub Pec Deck (15, 14 @ 110) into Leg Press slot
+        let p_sets: Vec<bloodwork.shared.SetEntry> = [
+            bloodwork.shared.SetEntry { set_index: 1, reps: 15, weight_x100: 11000, load_mode: 0, completed: true },
+            bloodwork.shared.SetEntry { set_index: 2, reps: 14, weight_x100: 11000, load_mode: 0, completed: true },
+        ]
+        let s2 = save_session_round(SaveSessionRequest {
+            mutation_id: "sub-c2", run_id: run.id, day_slot_id: slot_id,
+            rel_day: 1, cycle_number: 2, prescription_id: flye_rx.id,
+            exercise_id: pec_deck.id, round_index: 1,
+            status: "completed", notes: "", sets: p_sets,
+        })?
+        let _ = complete_workout(s2.workout_log_id, "sub-c2-done", false, empty_tags.view_of(), "")?
+        let _ = sql"UPDATE program_runs SET current_rel_day = 1, cycle_number = 3 WHERE id = ${run.id}".exec()?
+
+        // Live benchmark for Pec Deck returns 15, 14 @ 110
+        let pd_bm_opt = get_exercise_benchmark(pec_deck.id, flye_rx.id, 0)?
+        let .Some(pd_bm) = pd_bm_opt else { assert false; return }
+        assert pd_bm.summary == "15, 14 @ 110"
+
+        // Cycle 3: Leg Press gets its OWN 30 lb benchmark + sub note for Pec Deck
+        let c3_opt = get_day_workout(run.id, 1)?
+        let .Some(c3) = c3_opt else { assert false; return }
+        let c3_flye = c3.parts[0].groups[2].prescriptions[0]
+        let .Some(bm) = c3_flye.benchmark else { assert false; return }
+        assert bm.summary == "14, 13 @ 30"
+        assert bm.last_sub_note.contains("Pec Deck")
+        assert bm.last_sub_note.contains("15, 14 @ 110")
+
+        // History is cleanly separated and labels substitution
+        let flye_hist = get_exercise_history(flye_rx.primary_exercise_id, 10)?
+        assert flye_hist.len() == 1 && flye_hist[0].summary == "14, 13 @ 30"
+        assert flye_hist[0].substituted_for_name == ""
+
+        let pd_hist = get_exercise_history(pec_deck.id, 10)?
+        assert pd_hist.len() == 1 && pd_hist[0].summary == "15, 14 @ 110"
+        assert pd_hist[0].substituted_for_name == "Leg Press"
+
+        // Regression test: "chin" must not match "machine"
+        assert classify_muscle("Chest Press Machine", "") == .Chest
+        assert classify_muscle("1-arm machine preacher curls", "") == .Biceps
+        assert classify_muscle("Chin", "") == .Back
+
+        // Load mode inference & persistence
+        assert classify_load_mode("Assisted pull-ups") == .Assisted
+        assert classify_load_mode("Stretch Push-ups") == .Bodyweight
+        assert classify_load_mode("Bench Press") == .External
+
+        let ring_dip = create_custom_exercise("BW Ring Dip", "Triceps", "", 1)?
+        assert ring_dip.default_load_mode == 1
+        let updated_opt = update_exercise_load_mode(ring_dip.id, 2)?
+        let .Some(updated) = updated_opt else { assert false; return }
+        assert updated.default_load_mode == 2
+    }
+}
+
+test "program schedule and permanent edit preserve history cleanly" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+        init_db("seeds")?
+        let empty: Vec<i64> = []
+        let run = start_run("generic-bulking-routine", empty.view_of())?
+
+        let sched_opt = get_program_schedule("generic-bulking-routine")?
+        let .Some(sched) = sched_opt else { assert false; return }
+        assert sched.days.len() == 7
+        assert sched.prescriptions.len() > 0
+
+        let d1_opt = get_day_workout(run.id, 1)?
+        let .Some(d1) = d1_opt else { assert false; return }
+        let slot_id = d1.parts[0].day_slot.id
+        let bench_rx = d1.parts[0].groups[0].prescriptions[0]
+        assert bench_rx.primary_exercise_name == "Barbell Back Squat"
+
+        // Log a completed round on Day 1
+        let sets: Vec<bloodwork.shared.SetEntry> = [
+            bloodwork.shared.SetEntry { set_index: 1, reps: 8, weight_x100: 18500, load_mode: 0, completed: true },
+        ]
+        let saved = save_session_round(SaveSessionRequest {
+            mutation_id: "perm-c1", run_id: run.id, day_slot_id: slot_id,
+            rel_day: 1, cycle_number: 1, prescription_id: bench_rx.id,
+            exercise_id: bench_rx.primary_exercise_id, round_index: 1,
+            status: "completed", notes: "", sets,
+        })?
+        let empty_tags: Vec<str> = []
+        let _ = complete_workout(saved.workout_log_id, "perm-done-1", false, empty_tags.view_of(), "")?
+        let _ = sql"UPDATE program_runs SET current_rel_day = 1, cycle_number = 2 WHERE id = ${run.id}".exec()?
+
+        let db_bench = create_custom_exercise("Dumbbell Bench Press", "Chest", "", 0)?
+        // Permanently replace Bench Press slot with Dumbbell Bench Press and adjust target
+        let upd_opt = update_prescription(bench_rx.id, UpdatePrescriptionRequest {
+            primary_exercise_id: db_bench.id,
+            sets_min: 4,
+            sets_max: 5,
+            reps_display: "8-10",
+        })?
+        let .Some(upd) = upd_opt else { assert false; return }
+        assert upd.primary_exercise_id == db_bench.id
+        assert upd.sets_min == 4 && upd.sets_max == 5
+        assert upd.reps_display == "8-10"
+
+        // Old Bench Press history is preserved WITHOUT "Subbed for..." badge
+        let old_hist = get_exercise_history(bench_rx.primary_exercise_id, 10)?
+        assert old_hist.len() == 1
+        assert old_hist[0].summary == "8 @ 185"
+        assert old_hist[0].substituted_for_name == ""
+
+        // Active Day 1 now shows Dumbbell Bench Press with NO bogus last_sub_note
+        let c2_opt = get_day_workout(run.id, 1)?
+        let .Some(c2) = c2_opt else { assert false; return }
+        let c2_rx0 = c2.parts[0].groups[0].prescriptions[0]
+        assert c2_rx0.primary_exercise_id == db_bench.id
+        assert c2_rx0.sets_min == 4 && c2_rx0.sets_max == 5
+        let no_sub = match c2_rx0.benchmark {
+            .Some(bm) => bm.last_sub_note == "",
+            .None => true,
+        }
+        assert no_sub
+
+        // Program-wide replace across Break-in (swap DB Bench Press back to a new exercise)
+        let db_incline = create_custom_exercise("Neutral DB Press", "Chest", "", 0)?
+        let rep_res = replace_program_exercise("generic-bulking-routine", db_bench.id, db_incline.id)?
+        assert rep_res.updated_count >= 1
+
+        // Add prescription to Day 1, move it up, then delete it
+        let added_opt = add_prescription_to_day(slot_id, AddPrescriptionRequest {
+            exercise_id: db_bench.id,
+            sets_min: 3,
+            sets_max: 4,
+            reps_display: "10-12",
+        })?
+        let .Some(added) = added_opt else { assert false; return }
+        assert added.primary_exercise_id == db_bench.id
+        let moved = move_prescription(added.id, .Up)?
+        assert moved
+        let deleted = delete_prescription(added.id)?
+        assert deleted
+        let deleted_again = delete_prescription(added.id)?
+        assert !deleted_again
+    }
+}
+
+test "exercise custom notes surface on active workout cards" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+        init_db("seeds")?
+        let empty: Vec<i64> = []
+        let run = start_run("generic-bulking-routine", empty.view_of())?
+        let d1_opt = get_day_workout(run.id, 1)?
+        let .Some(d1) = d1_opt else { assert false; return }
+        let bench_id = d1.parts[0].groups[0].prescriptions[0].primary_exercise_id
+
+        let upd_opt = update_exercise(bench_id, UpdateExerciseRequest {
+            has_custom_notes: true,
+            custom_notes: "Tuck elbows slightly, pin 3",
+            has_custom_video_url: true,
+            custom_video_url: "https://example.com/bench",
+        })?
+        let .Some(upd) = upd_opt else { assert false; return }
+        assert upd.custom_notes == "Tuck elbows slightly, pin 3"
+        assert upd.custom_video_url == "https://example.com/bench"
+
+        let d1_after_opt = get_day_workout(run.id, 1)?
+        let .Some(d1_after) = d1_after_opt else { assert false; return }
+        let rx0 = d1_after.parts[0].groups[0].prescriptions[0]
+        assert rx0.exercise_notes == "Tuck elbows slightly, pin 3"
+        assert rx0.exercise_video_url == "https://example.com/bench"
+    }
+}
+
+test "cardio protocols seed and cardio logs save idempotently" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+        init_db("seeds")?
+        let protos = list_cardio_protocols()?
+        assert protos.len() == 3
+
+        let custom = create_cardio_protocol(CreateCardioProtocolRequest {
+            name: "Bike Tabata",
+            kind: "hiit",
+            description: "8x20s/10s",
+            phases_json: r#"[{"kind":"intervals","label":"Tabata","rounds":8,"work_sec":20,"rest_sec":10}]"#,
+        })?
+        assert !custom.is_builtin
+        assert list_cardio_protocols()?.len() == 4
+        assert delete_cardio_protocol(custom.id)?
+        assert list_cardio_protocols()?.len() == 3
+
+        // Built-in protocol cannot be deleted
+        assert !delete_cardio_protocol(protos[0].id)?
+
+        let empty: Vec<i64> = []
+        let run = start_run("generic-bulking-routine", empty.view_of())?
+        let s1 = save_cardio_log(SaveCardioLogRequest {
+            mutation_id: "cardio-mut-1",
+            run_id: run.id,
+            rel_day: 3,
+            cycle_number: 1,
+            protocol_id: protos[2].id,
+            protocol_name: "Sprint & Steady Hybrid",
+            kind: "hiit",
+            modality: "Bike",
+            duration_sec: 2700,
+            notes: "Felt great",
+        })?
+        assert !s1.duplicate
+        let s2 = save_cardio_log(SaveCardioLogRequest {
+            mutation_id: "cardio-mut-1",
+            run_id: run.id,
+            rel_day: 3,
+            cycle_number: 1,
+            protocol_id: protos[2].id,
+            protocol_name: "Sprint & Steady Hybrid",
+            kind: "hiit",
+            modality: "Bike",
+            duration_sec: 2700,
+        })?
+        assert s2.duplicate
+
+        let logs = list_cardio_logs(10)?
+        assert logs.len() == 1
+        assert logs[0].modality == "Bike"
+
+        let d3_opt = get_day_workout(run.id, 3)?
+        let .Some(d3) = d3_opt else { assert false; return }
+        assert d3.cardio_logs.len() == 1
+
+        let exp = export_all_json()?
+        assert exp.cardio_logs.len() == 1
+
+        assert delete_cardio_log(s1.id)?
+        assert list_cardio_logs(10)?.len() == 0
+    }
+}
+
+test "exercise detail surfaces deduplicated media links and routine notes" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+        init_db("seeds")?
+        let synthetic_json = r#"{"slug":"demo-import","name":"Demo Import","author":"Test","cycle_days":1,"repeatable":true,"allow_block_reorder":false,"overview":"Synthetic fixture","default_rest_min":60,"default_rest_max":120,"reference_links":[],"blocks":[{"ordinal":1,"name":"Block 1","week_start":1,"week_end":1,"description":"","notes":""}],"days":[{"rel_day":1,"week_num":1,"day_in_week":1,"block_ordinal":1,"day_part":"full","kind":"training","title":"Day 1","diet_note":"","flavor_note":"","groups":[{"ordinal":1,"kind":"straight","label":"","rounds_min":1,"rounds_max":1,"pass_index":1,"prescriptions":[{"ordinal":1,"exercise_slug":"cable-row-demo","exercise_name":"Cable Row Demo","primary_muscle":"Back","equipment_note":"","alternatives":[],"sets_min":3,"sets_max":3,"reps_display":"8-10","rpe_min":0,"rpe_max":0,"rest_min":90,"rest_max":90,"goal":"","short_cue":"","coaching_notes":"Squeeze shoulder blades.","swap_notes":"","links":[{"kind":"primary_video","label":"Demo 1","url":"https://example.com/1"},{"kind":"alt_video","label":"Demo 2","url":"https://example.com/2"}]}]},{"ordinal":2,"kind":"straight","label":"","rounds_min":1,"rounds_max":1,"pass_index":1,"prescriptions":[{"ordinal":1,"exercise_slug":"cable-row-demo","exercise_name":"Cable Row Demo","primary_muscle":"Back","equipment_note":"","alternatives":[],"sets_min":2,"sets_max":2,"reps_display":"12-15","rpe_min":0,"rpe_max":0,"rest_min":60,"rest_max":60,"goal":"","short_cue":"","coaching_notes":"Controlled eccentric.","swap_notes":"","links":[]}]}]}]}"#
+        let imported = import_program_seed(std.json.decode<bloodwork.shared.SeedProgram>(synthetic_json)?)?
+        assert imported.slug == "demo-import"
+
+        let ex_id = sql"SELECT id FROM exercises WHERE slug = 'cable-row-demo' LIMIT 1".scalar<i64>()?
+        let det_opt = get_exercise_detail(ex_id)?
+        let .Some(det) = det_opt else { assert false; return }
+        assert det.links.len() == 2
+        assert det.program_notes.len() == 2
+        assert det.program_notes[0].context_label.len() > 0
+
+        let first_url = det.links[0].url.clone()
+        let removed = remove_exercise_link(ex_id, first_url)?
+        assert removed >= 1
+        let det2_opt = get_exercise_detail(ex_id)?
+        let .Some(det2) = det2_opt else { assert false; return }
+        assert det2.links.len() == det.links.len() - 1
+    }
+}
+
+test "strip_url_fragments removes broken youtube chunks and preserves prose" {
+    let s1 = strip_url_fragments("Do 4 sets of 20 here. v=PUxztoB1RkY&index=19&list=PL1F60A60A3E4E2E83")
+    assert s1 == "Do 4 sets of 20 here."
+    let s2 = strip_url_fragments("Watch Fouad. 1n9X3P0&index=59&t=7s&list=PLA808445EA052D63A doing back 3 times!")
+    assert s2 == "Watch Fouad. doing back 3 times!"
+    let s3 = strip_url_fragments("Use a t-bar! v=AY4YjAHcWrw&index=14&list=PLA808445EA052D63 A v=QrB4QO1E_AU&index=46&list=PLA808445EA052D63A")
+    assert s3 == "Use a t-bar!"
+    let s4 = strip_url_fragments("Explode up. Do 3 sets of 8. w&list=PLA808445EA052D63A&index=22")
+    assert s4 == "Explode up. Do 3 sets of 8."
+    let s5 = strip_url_fragments("Don’t drop–set! v=PUxztoB1RkY&index=19&list=PL1F60A60A3E4E2E83")
+    assert s5 == "Don’t drop–set!"
+}
+
+test "normalize_exercise_catalog scrubs urls, merges aliases preserving custom notes, and fixes muscle bugs" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+        init_db("seeds")?
+
+        let bad_urls = sql"SELECT count(*) FROM prescriptions WHERE coaching_notes LIKE '%v=%' OR coaching_notes LIKE '%list=PL%' OR coaching_notes LIKE '%youtu%'".scalar<i64>()?
+        assert bad_urls == 0
+
+        // Inject synthetic legacy duplicates (with custom_notes) + buggy muscles + URL fragments
+        let _ = sql"INSERT INTO exercises(slug, name, primary_muscle, equipment_note) VALUES('reverse-pec-deck', 'Reverse Pec Deck', 'Shoulders', '')".exec()?
+        let _ = sql"INSERT INTO exercises(slug, name, primary_muscle, equipment_note, custom_notes) VALUES('machine-rear-laterals-reverse-pec-deck', 'Machine Rear Laterals/Reverse Pec Deck', 'Shoulders', '', 'Seat pin 4')".exec()?
+        let _ = sql"INSERT INTO exercises(slug, name, primary_muscle, equipment_note) VALUES('reverse-pec-dec', 'Reverse Pec-Dec', 'Shoulders', '')".exec()?
+        let _ = sql"INSERT INTO exercises(slug, name, primary_muscle, equipment_note) VALUES('ez-bar-curls-narrow-grip', 'EZ Bar Curls Narrow Grip', 'Back', '')".exec()?
+        let _ = sql"INSERT INTO exercises(slug, name, primary_muscle, equipment_note) VALUES('one-legged-extension', 'One Legged Extension', 'Triceps', '')".exec()?
+        let rx_id = sql"SELECT id FROM prescriptions LIMIT 1".scalar<i64>()?
+        let _ = sql"UPDATE prescriptions SET coaching_notes = 'Hard squeeze! v=PUxztoB1RkY&index=19&list=PL1F60A60A3E4E2E83' WHERE id = $rx_id".exec()?
+
+        normalize_exercise_catalog()?
+
+        let rpd_cnt2 = sql"SELECT count(*) FROM exercises WHERE slug IN ('reverse-pec-deck', 'machine-rear-laterals-reverse-pec-deck', 'reverse-pec-dec')".scalar<i64>()?
+        assert rpd_cnt2 == 1
+        let kept_notes = sql"SELECT custom_notes FROM exercises WHERE slug = 'reverse-pec-deck'".scalar<str>()?
+        assert kept_notes.contains("Seat pin 4")
+
+        let scrubbed = sql"SELECT coaching_notes FROM prescriptions WHERE id = $rx_id".scalar<str>()?
+        assert scrubbed == "Hard squeeze!"
+
+        let ez_muscle = sql"SELECT primary_muscle FROM exercises WHERE slug = 'ez-bar-curls-narrow-grip'".scalar<str>()?
+        assert ez_muscle == "Biceps"
+        let leg_muscle = sql"SELECT primary_muscle FROM exercises WHERE slug = 'one-legged-extension'".scalar<str>()?
+        assert leg_muscle == "Quads"
+    }
+}
+
+priv fn draw_sample_text(mut t: std.Tape) -> str {
+    let toks: Vec<str> = [
+        "Bench", "press", "Don’t", "drop–set!", "1-arm", "EZ", "row",
+        "narrow", "machine", "chin", "v=PUxztoB1RkY&index=19&list=PL1F60A60A3E4E2E83",
+        "https://youtu.be/6Xfyk6i9MUA?t=272", "A", "with", "and", "of",
+        "rdl", "push-up", "dip", "squat",
+    ]
+    let n = t.pick(8)
+    let out = ""
+    for i in 0..n {
+        if i > 0 { out.push_byte(' ') }
+        let idx = t.pick(toks.len())
+        out.push(toks[idx])
+    }
+    out
+}
+
+test "property: text cleaners are UTF-8 safe and idempotent" {
+    verify.property(verify.TrialOptions { seed: 2026u64, trials: 200u64, name: "text_cleaners" }) { mut t =>
+        let raw = draw_sample_text(mut t)
+        let stripped = strip_url_fragments(raw)
+        let stripped2 = strip_url_fragments(stripped)
+        let no_urls = !stripped.contains("https://") && !stripped.contains("list=PL")
+        let titled = format_exercise_title(raw)
+        let titled2 = format_exercise_title(titled)
+        let mg = classify_muscle(raw, "")
+        let mg_ok = bloodwork.shared.MuscleGroup.parse(mg.as_str()) == .Some(mg)
+        no_urls && stripped == stripped2 && titled == titled2 && mg_ok
+    }
+}
+
+test "fuzz text cleaners" (seed: u64, mut t: std.Tape) {
+    let raw = draw_sample_text(mut t)
+    let stripped = strip_url_fragments(raw)
+    assert stripped == strip_url_fragments(stripped)
+    assert !stripped.contains("https://")
+    assert !stripped.contains("list=PL")
+    let titled = format_exercise_title(raw)
+    assert titled == format_exercise_title(titled)
+}

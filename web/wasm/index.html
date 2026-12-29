@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#0c0c0f" />
+  <title>Bloodwork (WASM)</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background: #0c0c0f;
+      color: #f4f4f6;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    #surface {
+      position: relative;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      outline: none;
+      touch-action: none;
+    }
+    #surface canvas,
+    #access,
+    #access-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    #back, #overlay { z-index: 1; pointer-events: none; }
+    #labels, #overlay-labels { z-index: 2; pointer-events: none; }
+    #access, #access-overlay { z-index: 3; }
+    #error {
+      position: fixed;
+      inset: 16px 16px auto 16px;
+      z-index: 100;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: #3a1118;
+      border: 1px solid #d42d43;
+      color: #ffd7dc;
+      font-size: 13px;
+      white-space: pre-wrap;
+    }
+    #error[hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <div id="surface" data-manual-start="true" data-capture-scroll="true">
+    <canvas id="back"></canvas>
+    <canvas id="labels"></canvas>
+    <div id="access"></div>
+  </div>
+  <div id="error" hidden></div>
+  <script type="module" src="/wasm/bridge.js"></script>
+</body>
+</html>

@@ -1,0 +1,143 @@
+namespace bloodwork.shared
+
+/// Formats weight in pounds without unit suffix.
+/// 13500 -> "135", 13250 -> "132.5", Bodyweight -> "BW", Assisted 4000 -> "-40".
+pub fn format_weight_lb(weight_x100: i64, mode: LoadMode) -> str {
+    match mode {
+        .Bodyweight => "BW",
+        .Assisted => {
+            let abs_val = if weight_x100 < 0 { -weight_x100 } else { weight_x100 }
+            let num = format_decimal_x100(abs_val)
+            if abs_val == 0 { "BW" } else { "-$num" }
+        },
+        .External => format_decimal_x100(weight_x100),
+    }
+}
+
+priv fn format_decimal_x100(v: i64) -> str {
+    let neg = v < 0
+    let mag = if neg { -v } else { v }
+    let whole = mag / 100
+    let rem = mag % 100
+    let prefix = if neg { "-" } else { "" }
+    if rem == 0 {
+        "$prefix$whole"
+    } else if rem % 10 == 0 {
+        let tenths = rem / 10
+        "$prefix$whole.$tenths"
+    } else if rem < 10 {
+        "$prefix$whole.0$rem"
+    } else {
+        "$prefix$whole.$rem"
+    }
+}
+
+/// Formats a grouped round of true work sets into a compact inline summary:
+/// - Uniform weight/mode: "12, 11, 10, 9 @ 135"
+/// - Mixed weights: "8@135, 8@155, 8@175"
+/// - Bodyweight uniform: "15, 12, 10 @ BW"
+/// - Empty: ""
+pub fn format_round_summary(sets: [SetEntry]) -> str
+    ensures { r => sets.len() == 0 || r.len() > 0 }
+{
+    if sets.len() == 0 {
+        return ""
+    }
+    let first_w = sets[0].weight_x100
+    let first_m = sets[0].load_mode
+    let uniform = for s in sets {
+        if s.weight_x100 != first_w || s.load_mode != first_m {
+            break false
+        }
+    } else {
+        true
+    }
+    let out = ""
+    if uniform {
+        for i in 0..sets.len() {
+            if i > 0 { out.push(", ") }
+            let r = sets[i].reps
+            out.push("$r")
+        }
+        let w_str = format_weight_lb(first_w, LoadMode.from_code(first_m))
+        out.push(" @ $w_str")
+    } else {
+        for i in 0..sets.len() {
+            if i > 0 { out.push(", ") }
+            let r = sets[i].reps
+            let w_str = format_weight_lb(sets[i].weight_x100, LoadMode.from_code(sets[i].load_mode))
+            out.push("$r@$w_str")
+        }
+    }
+    out
+}
+
+/// Advances a 1-indexed relative day cursor, incrementing cycle_number on wrap.
+pub fn next_rel_day(current: i64, cycle_days: i64, cycle_number: i64, repeatable: bool) -> (i64, i64)
+    ensures { r => r.0 >= 1 && r.1 >= cycle_number }
+{
+    if cycle_days <= 0 {
+        return (1, cycle_number)
+    }
+    if current < cycle_days {
+        (current + 1, cycle_number)
+    } else if repeatable {
+        (1, cycle_number + 1)
+    } else {
+        (cycle_days, cycle_number)
+    }
+}
+
+/// Validates a custom block ordering: non-empty and no two adjacent
+/// entries repeat the same block ordinal (prevents back-to-back overtraining).
+pub fn validate_block_order(order: [i64]) -> bool {
+    if order.len() == 0 {
+        return false
+    }
+    for i in 0..order.len() {
+        if order[i] <= 0 {
+            return false
+        }
+        if i > 0 && order[i] == order[i - 1] {
+            return false
+        }
+    }
+    true
+}
+
+/// Maps a logical relative day (1..=total_days) into the actual seeded block's
+/// relative day when a user reorders 4-week blocks (28 days each).
+/// `block_order` holds 1-indexed block ordinals (e.g. [3, 2, 3, 4]).
+pub fn resolve_reordered_day(logical_day: i64, block_days: i64, block_order: [i64]) -> i64 {
+    if block_days <= 0 || block_order.len() == 0 || logical_day <= 0 {
+        return logical_day
+    }
+    let idx_u64 = ((logical_day - 1) / block_days).to_u64()
+    if idx_u64 >= block_order.len() {
+        return logical_day
+    }
+    let day_in_block = ((logical_day - 1) % block_days) + 1
+    let target_block = block_order[idx_u64]
+    (target_block - 1) * block_days + day_in_block
+}
+
+/// Returns true when a workout context tag indicates a compromised session
+/// (sick, fatigued, poor sleep, rushed, or sore/tweaked) that should not
+/// silently lower next week's benchmark target.
+pub fn is_compromised_tag(tag: str) -> bool {
+    tag == "sick"
+        || tag == "fatigued"
+        || tag == "poor_sleep"
+        || tag == "rushed"
+        || tag == "sore"
+        || tag == "incomplete"
+}
+
+pub fn has_compromised_tag(tags: [str]) -> bool {
+    for t in tags {
+        if is_compromised_tag(t) {
+            return true
+        }
+    }
+    false
+}

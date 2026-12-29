@@ -9,8 +9,8 @@ test "AppModel full Milestone 1 logging, offline queue, swap, settings, and head
     assert m.pending_cmds.len() == 5
 
     // Hydrate cached Today + show_info via apply_init_state
-    m.apply_init_state("test1", "http://192.168.8.2:8083", "", sample_today_json(), "1")
-    assert m.server_url == "http://192.168.8.2:8083"
+    m.apply_init_state("test1", "http://bloodwork.local:8083", "", sample_today_json(), "1")
+    assert m.server_url == "http://bloodwork.local:8083"
     assert m.show_info
     assert m.cards.len() == 1
     assert m.cards[0].sets[0].weight_text == "245" // autopopulated from clean_sets
@@ -82,7 +82,7 @@ test "AppModel full Milestone 1 logging, offline queue, swap, settings, and head
 
     let _ = app_on(mut m, .ToggleSettings, ui.Cmds.new<Msg>())
     let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
-    let _ = app_on(mut m, .SetServerUrlDraft("http://192.168.8.2:8083"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SetServerUrlDraft("http://bloodwork.local:8083"), ui.Cmds.new<Msg>())
     let _ = app_on(mut m, .SaveServerUrl, ui.Cmds.new<Msg>())
     assert !m.show_settings
 
@@ -103,7 +103,7 @@ test "AppModel full Milestone 1 logging, offline queue, swap, settings, and head
 
 test "Milestone 2 cardio timer, history modes, past workout editing, and headless dial render" {
     let m = AppModel.new("")
-    m.apply_init_state("m2", "http://192.168.8.2:8083", "", sample_today_json(), "0")
+    m.apply_init_state("m2", "http://bloodwork.local:8083", "", sample_today_json(), "0")
     m.pending_cmds = []
 
     // Seed cardio protocols response
@@ -178,7 +178,7 @@ test "Milestone 2 cardio timer, history modes, past workout editing, and headles
 
 test "Milestone 3 exercises editor, program schedule editor, and headless render" {
     let m = AppModel.new("")
-    m.apply_init_state("m3", "http://192.168.8.2:8083", "", sample_today_json(), "0")
+    m.apply_init_state("m3", "http://bloodwork.local:8083", "", sample_today_json(), "0")
     m.pending_cmds = []
 
     // Seed exercise catalog
@@ -242,7 +242,7 @@ test "SerumUI theme packs, title shortening, category dropdown, and two-step ski
     assert short_program_title("PHAT (Power Hypertrophy Adaptive Training)", 32u64) == "PHAT"
 
     let m = AppModel.new("")
-    m.apply_init_state("sr", "http://192.168.8.2:8083", "", sample_today_json(), "0", "ember")
+    m.apply_init_state("sr", "http://bloodwork.local:8083", "", sample_today_json(), "0", "ember")
     assert m.theme_pack == "ember"
 
     // Two-step destructive skip guard
@@ -286,35 +286,45 @@ test "SerumUI theme packs, title shortening, category dropdown, and two-step ski
 
 test "Rest timer, wall-clock cardio sync, keep_screen_on, haptic, and back stack" {
     let m = AppModel.new("")
-    m.apply_init_state("rt", "http://192.168.8.2:8083", "", sample_today_json(), "0", "crimson")
+    m.apply_init_state("rt", "http://bloodwork.local:8083", "", sample_today_json(), "0", "crimson")
     let protos_json = r#"[{"id":2,"slug":"hiit-simple","name":"Simple HIIT","kind":"hiit","description":"Classic HIIT","phases_json":"[{\"kind\":\"warmup\",\"label\":\"Warm-Up\",\"duration_sec\":10}]","is_builtin":true}]"#
     apply_http_response(mut m, m.pending_cardio_protos_id, true, 200, protos_json)
     m.pending_cmds = []
 
-    // Seed monotonic clock and complete a set -> auto-starts 180s rest timer
+    // Seed monotonic clock and complete a set -> auto-starts 180s rest timer + schedules notif
     let _ = m.sync_clock(10_000_000_000u64)
     let _ = app_on(mut m, .ToggleSet(0, 0), ui.Cmds.new<Msg>())
     assert m.rest_running
     assert m.rest_rem_sec == 180
     assert m.rest_end_ns == 190_000_000_000u64
+    let saw_sched = false
+    for c in m.pending_cmds {
+        if c.kind == "schedule_rest_notif" && c.target == "180" { saw_sched = true }
+    }
+    assert saw_sched
 
     // Render Today with active inline rest bar
     let win = ui.Scene.open<Msg>(512, 390.0, 844.0)
     let sh = ui.FakeShell {}
     let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
 
-    // Adjust rest timer down by 15s
+    // Adjust rest timer down by 15s -> reschedules notif
+    m.pending_cmds = []
     let _ = app_on(mut m, .AdjustRest(-15), ui.Cmds.new<Msg>())
     assert m.rest_rem_sec == 165
+    assert m.pending_cmds.len() == 1
+    assert m.pending_cmds[0].kind == "schedule_rest_notif"
+    assert m.pending_cmds[0].target == "165"
 
-    // Advance wall clock past rest_end_ns -> stops and emits haptic
+    // Advance wall clock past rest_end_ns -> stops, cancels notif, and emits haptic
     m.pending_cmds = []
     let changed = m.sync_clock(180_000_000_000u64)
     assert changed
     assert !m.rest_running
     assert m.rest_rem_sec == 0
-    assert m.pending_cmds.len() == 1
-    assert m.pending_cmds[0].kind == "haptic"
+    assert m.pending_cmds.len() == 2
+    assert m.pending_cmds[0].kind == "cancel_rest_notif"
+    assert m.pending_cmds[1].kind == "haptic"
 
     // Cardio start emits keep_screen_on=1, sync_clock advances elapsed, pause emits 0
     m.pending_cmds = []
@@ -354,4 +364,44 @@ test "Rest timer, wall-clock cardio sync, keep_screen_on, haptic, and back stack
     // Empty state renders cleanly with centered pill button
     m.tab = .History
     let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+}
+
+test "Native first-run server onboarding and auto-flush on reconnect" {
+    let m = AppModel.new("")
+    m.apply_init_state("onb", "", "", "", "0", "crimson", true)
+    assert m.needs_server_setup()
+    assert m.pending_cmds.len() == 0
+
+    // Render onboarding screen headlessly
+    let win = ui.Scene.open<Msg>(512, 390.0, 844.0)
+    let sh = ui.FakeShell {}
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    // Empty URL stays on onboarding screen with helpful error
+    let _ = app_on(mut m, .SaveServerUrl, ui.Cmds.new<Msg>())
+    assert m.needs_server_setup()
+    assert m.status_note.len() > 0
+
+    // Valid URL exits onboarding, persists URL, and triggers initial sync
+    let _ = app_on(mut m, .SetServerUrlDraft("http://bloodwork.local:8083"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SaveServerUrl, ui.Cmds.new<Msg>())
+    assert !m.needs_server_setup()
+    assert m.server_url == "http://bloodwork.local:8083"
+    assert m.status_note == ""
+    assert m.pending_cmds.len() >= 6
+
+    // Offline outbox auto-flushes when on_network_online() fires
+    m.pending_cmds = []
+    m.inflight_mut_req_id = 0
+    m.sync_status = .Offline
+    m.outbox = [QueuedMutation {
+        mutation_id: "m1",
+        method: "PUT",
+        path: "/api/workouts/session",
+        body: "{}",
+    }]
+    m.on_network_online()
+    assert m.inflight_mut_req_id != 0
+    assert m.pending_cmds.len() == 1
+    assert m.pending_cmds[0].kind == "http_req"
 }

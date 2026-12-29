@@ -1,6 +1,6 @@
 Package {
     name: "bloodwork_web"
-    version: "0.1.5"
+    version: "0.2.0"
     entry: "bloodwork_web.main"
     caps: []
     deps: [
@@ -31,6 +31,7 @@ Package {
             "bloodwork_poll_cmd",
             "bloodwork_deliver_http",
             "bloodwork_init_state",
+            "bloodwork_online",
             "bloodwork_set_insets",
         ]
         common: Link { ld_flags: ["--export-memory"] }

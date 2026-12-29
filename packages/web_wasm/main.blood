@@ -232,12 +232,22 @@ pub fn bloodwork_init_state(handle: u64, payload: [u8]) -> u32 {
                 init.cached_today_json,
                 init.show_info,
                 init.theme_pack,
+                init.is_native,
             )
             slot.surface.win.invalidate()
         } catch {
             std.json.Bad { .. } => {},
         }
     }
+    std.hot.box_put<Slot>(handle, move slot)
+    1u32
+}
+
+@export("bloodwork_online")
+pub fn bloodwork_online(handle: u64) -> u32 {
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    slot.model.on_network_online()
+    slot.surface.win.invalidate()
     std.hot.box_put<Slot>(handle, move slot)
     1u32
 }

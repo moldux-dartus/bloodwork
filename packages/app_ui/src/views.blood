@@ -7,7 +7,9 @@ pub fn app_draw(m: AppModel, mut v: ui.View<Msg>) {
         draw_header(m, p, mut v)
         let scroll_pad = ui.Insets { left: 14.0, right: 14.0, top: 12.0, bottom: 18.0 }
         v.scroll("body", ui.Box { w: .Fill, h: .Fill, pad: scroll_pad, gap: 12.0 }) { mut v =>
-            if m.show_settings {
+            if m.needs_server_setup() {
+                draw_server_setup(m, p, mut v)
+            } else if m.show_settings {
                 draw_settings_panel(m, p, mut v)
             } else {
                 match m.tab {
@@ -19,7 +21,41 @@ pub fn app_draw(m: AppModel, mut v: ui.View<Msg>) {
                 }
             }
         }
-        draw_floating_nav(m, p, mut v)
+        if !m.needs_server_setup() && !m.ime_open {
+            draw_floating_nav(m, p, mut v)
+        }
+    }
+}
+
+priv fn draw_server_setup(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
+    let body_st = v.style(ui.Style { font: font_body(12.5), color: .Some(p.muted) })
+    let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
+    let err_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.danger) })
+    let field_st = v.style(field_style(p, p.border))
+    let uspec = ui.FieldSpec {
+        w: .Fill,
+        h: .Fixed(38.0),
+        font: .Some(font_mono(12.5)),
+        style: field_st,
+    }
+
+    serum.components.card(mut v, "setup_card", "Connect to Server", "First-run setup", p) { mut v =>
+        v.text("setup_desc", "Enter your self-hosted Bloodwork server URL (LAN or Tailscale). You can change it anytime in History → Settings.", body_st)
+        v.text("setup_lbl", "SERVER URL", lbl_st)
+        v.field("setup_url_inp", "http://your-server:8083", m.server_url_draft, uspec) { move txt =>
+            Msg.SetServerUrlDraft(move txt)
+        }
+        if m.status_note.len() > 0 {
+            v.text("setup_err", m.status_note, err_st)
+        }
+        serum.components.button(
+            mut v,
+            "setup_connect",
+            "Connect & Sync",
+            serum.components.ButtonSpec { kind: .Primary, size: .Lg, fill: true },
+            p,
+            .SaveServerUrl,
+        )
     }
 }
 
@@ -250,7 +286,7 @@ priv fn draw_settings_panel(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) 
             font: .Some(font_mono(12.0)),
             style: field_st,
         }
-        v.field("cfg_url_inp", "http://192.168.8.2:8083", m.server_url_draft, uspec) { move txt =>
+        v.field("cfg_url_inp", "http://your-server:8083", m.server_url_draft, uspec) { move txt =>
             Msg.SetServerUrlDraft(move txt)
         }
         v.row("cfg_btns", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>

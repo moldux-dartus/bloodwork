@@ -306,7 +306,7 @@ priv fn draw_act1(r: StageRig, t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.
         let _ = bloodshot.draw_panel(mut v, "a1_dot", ui.Rect.new(44.0, 32.0, 6.0, 6.0), bloodshot.PanelSpec {
             radius: 3.0, fill: c_crimson(tag_a),
         })
-        bloodshot.draw_text(mut v, mut stage, "a1_tag", "BUILT IN BLOOD v0.0.25", bloodshot.TextSpec {
+        bloodshot.draw_text(mut v, mut stage, "a1_tag", "BLOODWORK v0.2.0  ·  BLOOD v0.0.25", bloodshot.TextSpec {
             x: 56.0, y: 29.0, size_pt: 9.5, face: ui.FACE_MONO, ink: c_hot(0.92 * tag_a), loose: 1.6,
         })
     }
@@ -335,8 +335,8 @@ priv fn draw_act1(r: StageRig, t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.
         }
         let sub_a = bloodshot.ramp(t_ns, g.beat_ns(5), bloodshot.ms(350)) * fade_out
         if sub_a > 0.01 {
-            bloodshot.draw_text(mut v, mut stage, "a1_sub", "STRUCTURED TRAINING  ·  SINGLE NATIVE BINARY", bloodshot.TextSpec {
-                x: 46.0, y: 474.0, size_pt: 11.5, face: ui.FACE_MEDIUM, ink: c_white(0.92 * sub_a), loose: 1.5,
+            bloodshot.draw_text(mut v, mut stage, "a1_sub", "PURE BLOOD MONOREPO  ·  WASM + ANDROID VULKAN + SQLITE", bloodshot.TextSpec {
+                x: 46.0, y: 474.0, size_pt: 11.0, face: ui.FACE_MEDIUM, ink: c_white(0.92 * sub_a), loose: 1.3,
             })
         }
     }
@@ -406,19 +406,19 @@ priv fn draw_act2(r: StageRig, t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.
         x: 642.0, y: 124.0, size_pt: 8.5, face: ui.FACE_MONO, ink: c_dim_text(0.75 * a * box_u), loose: 0.7,
     })
     if call_a > 0.01 {
-        bloodshot.draw_text(mut v, mut stage, "a2_tiny_lbl", "6.8 MB", bloodshot.TextSpec {
+        bloodshot.draw_text(mut v, mut stage, "a2_tiny_lbl", "1.9 MB", bloodshot.TextSpec {
             x: sx + 14.0, y: sy + small_sz * 0.5 - 7.0, size_pt: 12.0, face: ui.FACE_TABULAR_MONO, ink: c_white(call_a), loose: 0.5,
         })
-        bloodshot.draw_text(mut v, mut stage, "a2_call", "ENTIRE APP + SQLITE", bloodshot.TextSpec {
+        bloodshot.draw_text(mut v, mut stage, "a2_call", "NATIVE VULKAN APK", bloodshot.TextSpec {
             x: sx + small_sz + 64.0, y: sy + small_sz * 0.5 - 42.0, size_pt: 9.5, face: ui.FACE_MONO, ink: c_white(call_a), loose: 0.9,
         })
-        bloodshot.draw_text(mut v, mut stage, "a2_calls", "22x SMALLER FOOTPRINT", bloodshot.TextSpec {
+        bloodshot.draw_text(mut v, mut stage, "a2_calls", "+ 1.5 MB ZERO-IMPORT WASM", bloodshot.TextSpec {
             x: sx + small_sz + 64.0, y: sy + small_sz * 0.5 - 16.0, size_pt: 9.0, face: ui.FACE_MONO, ink: c_hot(0.9 * call_a), loose: 0.8,
         })
     }
 
     // Left column: giant BLOODWORK / 6.8 MB halated serif + rippled mirror
-    bloodshot.draw_text(mut v, mut stage, "a2_eye", "ZERO RUNTIME  ·  ZERO JS BUILD STEP", bloodshot.TextSpec {
+    bloodshot.draw_text(mut v, mut stage, "a2_eye", "ZERO HTML / CSS / JS  ·  ONE CODEBASE", bloodshot.TextSpec {
         x: 62.0, y: 88.0, size_pt: 10.0, face: ui.FACE_MONO, ink: c_hot(0.94 * a), loose: 1.5,
     })
     let br_spot = bloodshot.DisplaySpot {
@@ -449,14 +449,14 @@ priv fn draw_act2(r: StageRig, t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.
         let _ = bloodshot.draw_panel(mut v, "a2_rule", ui.Rect.new(62.0, 338.0, 390.0 * sp_a, 1.5), bloodshot.PanelSpec {
             fill: c_crimson(0.85 * sp_a),
         })
-        bloodshot.draw_text(mut v, mut stage, "a2_s1", "SINGLE NATIVE EXECUTABLE", bloodshot.TextSpec {
+        bloodshot.draw_text(mut v, mut stage, "a2_s1", "ONE PURE-BLOOD MONOREPO", bloodshot.TextSpec {
             x: 62.0, y: 352.0, size_pt: 12.0, face: ui.FACE_BOLD, ink: c_white(sp_a), loose: 1.2,
         })
-        bloodshot.draw_text(mut v, mut stage, "a2_s2", "SQLITE WAL  +  EMBEDDED OFFLINE PWA", bloodshot.TextSpec {
-            x: 62.0, y: 378.0, size_pt: 10.5, face: ui.FACE_MONO, ink: c_rose(0.95 * sp_a), loose: 0.9,
+        bloodshot.draw_text(mut v, mut stage, "a2_s2", "1.5 MB WASM  +  1.9 MB ANDROID VULKAN APK", bloodshot.TextSpec {
+            x: 62.0, y: 378.0, size_pt: 10.0, face: ui.FACE_MONO, ink: c_rose(0.95 * sp_a), loose: 0.8,
         })
-        bloodshot.draw_text(mut v, mut stage, "a2_s3", "5,072 LOC  ·  ZERO NODE / JVM / PYTHON", bloodshot.TextSpec {
-            x: 62.0, y: 402.0, size_pt: 10.5, face: ui.FACE_MONO, ink: c_hot(0.90 * sp_a), loose: 0.9,
+        bloodshot.draw_text(mut v, mut stage, "a2_s3", "SINGLE SQLITE SERVER  ·  6 SERUMUI THEMES", bloodshot.TextSpec {
+            x: 62.0, y: 402.0, size_pt: 10.0, face: ui.FACE_MONO, ink: c_hot(0.90 * sp_a), loose: 0.8,
         })
     }
 
@@ -598,9 +598,9 @@ priv fn draw_act3(t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodsho
     }
 
     bloodshot.draw_text(mut v, mut stage, "a3_foot",
-        "AD-HOC SWAPS & FATIGUE TAGS NEVER CORRUPT YOUR CLEAN PROGRESSION",
+        "INLINE REST TIMER  ·  HAPTICS + LOCK-SCREEN ALERTS  ·  NATIVE NUMERIC KEYPAD",
         bloodshot.TextSpec {
-            x: 222.0, y: 474.0, size_pt: 9.5, face: ui.FACE_MONO, ink: c_rose(0.85 * a), loose: 1.1,
+            x: 168.0, y: 474.0, size_pt: 9.2, face: ui.FACE_MONO, ink: c_rose(0.88 * a), loose: 1.0,
         })
 }
 
@@ -624,10 +624,10 @@ priv fn draw_act4(t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodsho
     let p_names = [
         "Generic Bulking Routine",
         "PHAT Powerbuilding",
-        "Import Program JSON",
+        "SerumUI · 6 Theme Packs",
         "Live Schedule Editor",
     ]
-    let p_meta = ["7d · Upper/Lower", "7d · 5-day split", "API / Browser / Dir", "Swap · Reorder"]
+    let p_meta = ["7d · Upper/Lower", "7d · 5-day split", "WASM + Vulkan", "Swap · Reorder"]
     for i in 0..4 {
         let enter = ease_out_cubic(bloodshot.ramp(t_ns, g.beat_ns(30) + i * bloodshot.ms(160), bloodshot.ms(320)))
         let px = 62.0 - (1.0 - enter) * 28.0
@@ -857,7 +857,7 @@ priv fn draw_act5(t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodsho
             ink: if active { c_white(a) } else { c_dim_text(0.90 * a) },
         })
     }
-    bloodshot.draw_text(mut v, mut stage, "a5_foot", "LISS & HIIT  ·  ZERO EXTERNAL TIMER APPS", bloodshot.TextSpec {
+    bloodshot.draw_text(mut v, mut stage, "a5_foot", "WAKE LOCK  ·  WALL-CLOCK SYNC  ·  LISS & HIIT", bloodshot.TextSpec {
         x: 62.0, y: 428.0, size_pt: 9.5, face: ui.FACE_MONO, ink: c_rose(0.85 * a), loose: 1.0,
     })
 
@@ -1086,9 +1086,9 @@ priv fn draw_act7(r: StageRig, t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.
     })
 
     let badges = [
-        ("blood lint --dead", "0 FINDINGS  ·  0 DEAD"),
-        ("VM TAPE FUZZER", "200 CASES  ·  678 EDGES"),
-        ("pkg/verify", "4 SUITES  ·  800 TRIALS"),
+        ("blood test (5 pkgs)", "35 / 35 PASSED  ·  0 FAIL"),
+        ("OFFLINE QUEUE", "AUTO-FLUSH ON RECONNECT"),
+        ("ZERO-IMPORT WASM", "1.5 MB  +  1.9 MB APK"),
     ]
     for i in 0..3 {
         let by = 292.0 + i.to_f32() * 56.0
@@ -1176,10 +1176,10 @@ priv fn draw_act8(r: StageRig, t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.
         }
         let sub_a = bloodshot.ramp(t_ns, g.beat_ns(72), bloodshot.ms(420)) * out_fade
         if sub_a > 0.01 {
-            bloodshot.draw_text(mut v, mut stage, "a8_sub", "TRAIN STRUCTURED.   SHIP NATIVE.", bloodshot.TextSpec {
-                x: r.sub8_x, y: 444.0, size_pt: 13.5, face: ui.FACE_BOLD, ink: c_white(0.96 * sub_a), loose: 2.0,
+            bloodshot.draw_text(mut v, mut stage, "a8_sub", "ONE PURE-BLOOD CODEBASE.  WEB + ANDROID + SERVER.", bloodshot.TextSpec {
+                x: r.sub8_x, y: 444.0, size_pt: 12.0, face: ui.FACE_BOLD, ink: c_white(0.96 * sub_a), loose: 1.6,
             })
-            bloodshot.draw_text(mut v, mut stage, "a8_meta", "6.8 MB SINGLE BINARY   ·   WRITTEN IN BLOOD v0.0.25", bloodshot.TextSpec {
+            bloodshot.draw_text(mut v, mut stage, "a8_meta", "BLOODWORK v0.2.0   ·   WRITTEN IN BLOOD v0.0.25", bloodshot.TextSpec {
                 x: r.meta8_x, y: 472.0, size_pt: 10.0, face: ui.FACE_MONO, ink: c_hot(0.92 * sub_a), loose: 1.3,
             })
         }
@@ -1246,16 +1246,16 @@ priv fn build_scene(wav_path: str, spp: u32) -> bloodshot.Scene<StageRig> needs 
     let dl_brand_sm = bloodshot.DisplayLine.shape("BLOODWORK", bloodshot.DisplayFace {
         slot: bloodshot.FACE_SERIF, size_pt: 58.0, squeeze: 0.72, tracking_em: 0.04,
     })?
-    let dl_size = bloodshot.DisplayLine.shape("6.8 MB", bloodshot.DisplayFace {
+    let dl_size = bloodshot.DisplayLine.shape("1.9 MB", bloodshot.DisplayFace {
         slot: bloodshot.FACE_SERIF, size_pt: 84.0, squeeze: 0.72, tracking_em: 0.03,
     })?
-    let dl_pass = bloodshot.DisplayLine.shape("27 of 27", bloodshot.DisplayFace {
+    let dl_pass = bloodshot.DisplayLine.shape("35 of 35", bloodshot.DisplayFace {
         slot: bloodshot.FACE_SERIF, size_pt: 92.0, squeeze: 0.72, tracking_em: 0.02,
     })?
-    let sub8_txt = "TRAIN STRUCTURED.   SHIP NATIVE."
-    let meta8_txt = "6.8 MB SINGLE BINARY   ·   WRITTEN IN BLOOD v0.0.25"
-    let sub8_w = bloodshot.exact_advance(sub8_txt, 13.5, ui.FACE_BOLD) + 31.0 * 2.0
-    let meta8_w = bloodshot.exact_advance(meta8_txt, 10.0, ui.FACE_MONO) + 50.0 * 1.3
+    let sub8_txt = "ONE PURE-BLOOD CODEBASE.  WEB + ANDROID + SERVER."
+    let meta8_txt = "BLOODWORK v0.2.0   ·   WRITTEN IN BLOOD v0.0.25"
+    let sub8_w = bloodshot.exact_advance(sub8_txt, 12.0, ui.FACE_BOLD) + 48.0 * 1.6
+    let meta8_w = bloodshot.exact_advance(meta8_txt, 10.0, ui.FACE_MONO) + 46.0 * 1.3
     let rig = StageRig {
         plate: g.add(competition_plate())
         barbell: g.add(olympic_barbell())

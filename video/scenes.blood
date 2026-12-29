@@ -222,7 +222,7 @@ priv fn render_scene1(t_ns: u64) -> str {
     let b_y = (1.0 - b_p) * -28.0
     let pill = rect_svg(780.0, 248.0, 360.0, 48.0, 24.0, "#1e1218", "#ef4444", 1.5, 1.0)
     pill.push("<circle cx=\"812\" cy=\"272\" r=\"6\" fill=\"#ef4444\"/>\n")
-    pill.push(text_svg(972.0, 279.0, 19.0, "700", "#fca5a5", "middle", "DejaVu Sans Mono", "BUILT IN BLOOD v0.0.25", 1.0, 1.8))
+    pill.push(text_svg(972.0, 279.0, 19.0, "700", "#fca5a5", "middle", "DejaVu Sans Mono", "BLOODWORK v0.2.0", 1.0, 1.8))
     out.push(g_translate_scale(0.0, b_y, 0.85 + 0.15 * b_p, 960.0, 272.0, clamp01(b_p * 1.4), pill))
 
     // Main title slam
@@ -243,11 +243,11 @@ priv fn render_scene1(t_ns: u64) -> str {
     // Tagline
     let tag_u = ease_in(t_ns, beat_ns(1.4), 380, motion.Ease.glide())
     let tag_y = (1.0 - tag_u) * 20.0
-    let tag = text_svg(960.0, 578.0, 32.0, "400", "#cbd5e1", "middle", "Liberation Sans", "Structured Training  ·  Single Native Binary  ·  Zero JS Build", 1.0, 0.5)
+    let tag = text_svg(960.0, 578.0, 32.0, "400", "#cbd5e1", "middle", "Liberation Sans", "One Pure-Blood Codebase  ·  WASM + Vulkan Android + SQLite", 1.0, 0.5)
     out.push(g_translate_scale(0.0, tag_y, 1.0, 960.0, 568.0, tag_u, tag))
 
     // 4 staggered stat pills
-    let labels: Vec<str> = ["5 Programs", "269 Exercises", "SQLite WAL", "Offline PWA"]
+    let labels: Vec<str> = ["1.5 MB WASM", "1.9 MB APK", "6 SerumUI Themes", "Auto-Sync Queue"]
     let accents: Vec<str> = ["#ef4444", "#818cf8", "#10b981", "#22d3ee"]
     let st = timeline.Stagger.new(beat_ns(2.0), beat_ns(0.35), 4u32)
     let pill_w: f32 = 248.0
@@ -370,7 +370,7 @@ priv fn render_scene2(t_ns: u64) -> str {
     }
 
     // Bottom subtle action footer
-    card.push(text_svg(cx + 46.0, cy + 598.0, 17.0, "600", "#64748b", "start", "DejaVu Sans Mono", "Edit Sets   ·   350ms debounced autosave", 1.0, 0.6))
+    card.push(text_svg(cx + 46.0, cy + 598.0, 17.0, "600", "#64748b", "start", "DejaVu Sans Mono", "Inline Rest Timer  ·  Numeric Keypad  ·  Auto-Flush Queue", 1.0, 0.5))
 
     out.push(g_translate_scale((1.0 - c_p) * 56.0, 0.0, 0.94 + 0.06 * c_p, cx + cw * 0.5, cy + ch * 0.5, clamp01(c_p * 1.4), card))
     g_translate_scale(0.0, 0.0, 1.0, 960.0, 540.0, sop, out)
@@ -394,10 +394,10 @@ priv fn render_scene3(t_ns: u64) -> str {
     out.push(g_translate_scale(0.0, (1.0 - h_p) * 24.0, 1.0, 960.0, 220.0, clamp01(h_p * 1.5), hdr))
 
     // 5 program/feature cards (row of 5 across 1920px: 5*312 + 4*28 = 1672 -> start_x = 124)
-    let names: Vec<str> = ["Generic Bulking", "PHAT 5-Day", "Import JSON", "Schedule Editor", "66 Demo Links"]
-    let subs: Vec<str> = ["Lyle McDonald", "Layne Norton", "API / Browser / Dir", "Swap & Reorder", "YouTube Verified"]
-    let metas: Vec<str> = ["7-Day Cycle", "7-Day Cycle", "SeedProgram", "Live Edits", "44 Exercises"]
-    let badges: Vec<str> = ["Upper / Lower", "Power + Hyp", "Drop-in Ready", "Block Order", "1-Tap Video"]
+    let names: Vec<str> = ["Generic Bulking", "PHAT 5-Day", "SerumUI", "Schedule Editor", "66 Demo Links"]
+    let subs: Vec<str> = ["Lyle McDonald", "Layne Norton", "6 Live Themes", "Swap &amp; Reorder", "YouTube Verified"]
+    let metas: Vec<str> = ["7-Day Cycle", "7-Day Cycle", "Zero HTML/JS", "Live Edits", "44 Exercises"]
+    let badges: Vec<str> = ["Upper / Lower", "Power + Hyp", "WASM + Vulkan", "Block Order", "1-Tap Video"]
     let colors: Vec<str> = ["#64748b", "#38bdf8", "#a78bfa", "#ef4444", "#10b981"]
     let st = timeline.Stagger.new(beat_ns(11.6), beat_ns(0.22), 5u32)
     let card_w: f32 = 312.0
@@ -502,8 +502,8 @@ priv fn render_scene4(t_ns: u64) -> str {
     left.push(text_svg(120.0, 310.0, 21.0, "700", "#34d399", "start", "DejaVu Sans Mono", "03  ·  GUIDED CARDIO", 1.0, 2.4))
     left.push(text_svg(120.0, 408.0, 74.0, "700", "#f8fafc", "start", "Liberation Sans", "LISS &amp; HIIT.", 1.0, -1.2))
     left.push(text_svg(120.0, 496.0, 74.0, "700", "#94a3b8", "start", "Liberation Sans", "Live dual-ring dial.", 1.0, -1.2))
-    left.push(text_svg(120.0, 570.0, 25.0, "400", "#64748b", "start", "Liberation Sans", "Web Audio chimes, haptics, Wake Lock,", 1.0, 0.2))
-    left.push(text_svg(120.0, 608.0, 25.0, "400", "#64748b", "start", "Liberation Sans", "and built-in Sprint &amp; Steady Hybrid.", 1.0, 0.2))
+    left.push(text_svg(120.0, 570.0, 25.0, "400", "#64748b", "start", "Liberation Sans", "Vulkan canvas dial, haptics, Wake Lock,", 1.0, 0.2))
+    left.push(text_svg(120.0, 608.0, 25.0, "400", "#64748b", "start", "Liberation Sans", "and wall-clock background rest alerts.", 1.0, 0.2))
 
     // 3 protocol chips
     let p_names: Vec<str> = ["LISS Steady State · 30m", "Simple HIIT · 8 × 30s/60s", "Sprint &amp; Steady · Active"]
@@ -620,15 +620,15 @@ priv fn render_scene5(t_ns: u64) -> str {
 
     let cmds: Vec<str> = [
         "blood check",
-        "blood lint --dead",
-        "blood test --fuzz 200",
-        "blood build",
+        "blood test",
+        "blood build --target wasm32",
+        "blood build --target android-arm64",
     ]
     let outs: Vec<str> = [
-        "ok: check",
-        "ok: 0 lint findings  ·  0 dead definitions",
-        "27/27 passed  ·  200 fuzz cases  ·  678 edges",
-        "ok: single native binary  (Clock.Test · verify · regex · log)",
+        "ok: check  (5-member pure-Blood monorepo)",
+        "35/35 passed  ·  0 failed  ·  Clock.Test + fuzz",
+        "ok: bloodwork.wasm  (1.5 MB · 0 imports)",
+        "ok: app-debug.apk   (1.9 MB · Vulkan 1.1)",
     ]
     let out_cols: Vec<str> = ["#34d399", "#34d399", "#38bdf8", "#a78bfa"]
     let beats: Vec<f64> = [23.8, 24.7, 25.6, 26.5]
@@ -695,8 +695,8 @@ priv fn render_scene6(t_ns: u64) -> str {
     let text_p = spring_in(t_ns, beat_ns(29.3), motion.SETTLE)
     let txt = ""
     txt.push(text_svg(960.0, 586.0, 102.0, "700", "url(#titleGrad)", "middle", "Liberation Sans", "BLOODWORK", 1.0, 6.5))
-    txt.push(text_svg(960.0, 650.0, 32.0, "400", "#cbd5e1", "middle", "Liberation Sans", "Train structured. Ship native.", 1.0, 0.8))
-    txt.push(text_svg(960.0, 728.0, 20.0, "700", "#f87171", "middle", "DejaVu Sans Mono", "WRITTEN IN BLOOD v0.0.25", 1.0, 2.2))
+    txt.push(text_svg(960.0, 650.0, 32.0, "400", "#cbd5e1", "middle", "Liberation Sans", "One codebase.  Web + Android + Server.", 1.0, 0.8))
+    txt.push(text_svg(960.0, 728.0, 20.0, "700", "#f87171", "middle", "DejaVu Sans Mono", "BLOODWORK v0.2.0  ·  BLOOD v0.0.25", 1.0, 2.2))
     out.push(g_translate_scale(0.0, (1.0 - text_p) * 20.0, 1.0, 960.0, 630.0, clamp01(text_p * 1.5), txt))
 
     g_translate_scale(0.0, 0.0, 1.0, 960.0, 540.0, sop, out)

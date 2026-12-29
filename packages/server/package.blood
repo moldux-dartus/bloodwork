@@ -1,6 +1,6 @@
 Package {
     name: "gym_tracker"
-    version: "0.1.5"
+    version: "0.2.0"
     entry: "gym_tracker.main"
     deps: [
         Dep { name: "bloodwork_shared", source: .Path { path: "../shared" } }

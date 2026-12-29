@@ -94,6 +94,7 @@ pub struct InitStateDto {
     pub cached_today_json: str = "",
     pub show_info: str = "",
     pub theme_pack: str = "crimson",
+    pub is_native: bool = false,
 }
 
 @derive(Eq, Show)
@@ -198,6 +199,8 @@ pub const STORAGE_KEY_THEME_PACK: str = "bloodwork_theme_pack"
 @derive(Eq)
 pub struct AppModel {
     pub server_url: str,
+    pub is_native: bool = false,
+    pub ime_open: bool = false,
     pub tab: Tab = .Today,
     pub sync_status: SyncStatus = .Checking,
     pub health_version: str = "",
@@ -323,16 +326,21 @@ pub fn AppModel.apply_init_state(
     cached_today_json: str,
     show_info_val: str,
     theme_pack: str = "crimson",
+    is_native: bool = false,
 ) {
     // Discard pre-init commands created by AppModel.new before local state hydrated.
     m.pending_cmds = []
     m.inflight_mut_req_id = 0
+    m.is_native = is_native
     if seed.len() > 0 {
         m.session_seed = seed.clone()
     }
-    if server_url.len() > 0 {
+    if server_url.trim().len() > 0 {
         m.server_url = server_url.trim()
         m.server_url_draft = m.server_url.clone()
+    } else {
+        m.server_url = ""
+        m.server_url_draft = ""
     }
     if theme_pack.len() > 0 {
         m.theme_pack = theme_pack.trim()
@@ -356,9 +364,32 @@ pub fn AppModel.apply_init_state(
         }
     }
 
+    if m.needs_server_setup() {
+        m.sync_status = .Offline
+        m.program_name = "BLOODWORK"
+        m.cycle_label = "SERVER SETUP"
+        return
+    }
+
     // Flush any queued offline mutations before pulling fresh state.
     pump_outbox(mut m)
     enqueue_initial_sync(mut m)
+}
+
+pub fn AppModel.needs_server_setup(m: AppModel) -> bool {
+    m.is_native && m.server_url.trim().len() == 0
+}
+
+pub fn AppModel.set_ime_open(mut m: AppModel, open: bool) {
+    m.ime_open = open
+}
+
+pub fn AppModel.on_network_online(mut m: AppModel) {
+    if m.needs_server_setup() { return }
+    pump_outbox(mut m)
+    if m.sync_status == .Offline && m.outbox.len() == 0 {
+        enqueue_initial_sync(mut m)
+    }
 }
 
 pub fn enqueue_initial_sync(mut m: AppModel) {
@@ -475,6 +506,26 @@ priv fn push_haptic(mut m: AppModel, style: str) {
     })
 }
 
+priv fn push_rest_notif(mut m: AppModel, secs: i64, label: str) {
+    m.pending_cmds.push(PlatformCmd {
+        kind: "schedule_rest_notif",
+        req_id: 0,
+        method: "",
+        target: "$secs",
+        body: label.clone(),
+    })
+}
+
+priv fn push_cancel_rest_notif(mut m: AppModel) {
+    m.pending_cmds.push(PlatformCmd {
+        kind: "cancel_rest_notif",
+        req_id: 0,
+        method: "",
+        target: "",
+        body: "",
+    })
+}
+
 pub fn AppModel.sync_clock(mut m: AppModel, now_ns: u64) -> bool {
     if now_ns == 0u64 { return false }
     m.now_ns = now_ns
@@ -507,6 +558,7 @@ pub fn AppModel.sync_clock(mut m: AppModel, now_ns: u64) -> bool {
             m.rest_running = false
             m.rest_end_ns = 0u64
             m.rest_timer_gen += 1u64
+            push_cancel_rest_notif(mut m)
             push_haptic(mut m, "done")
             changed = true
         } else {
@@ -595,6 +647,7 @@ priv fn start_rest_timer(mut m: AppModel, move cmds: ui.Cmds<Msg>, secs: i64, la
     m.rest_running = true
     m.rest_timer_gen += 1u64
     m.rest_end_ns = if m.now_ns > 0u64 { m.now_ns + dur.to_u64() * 1_000_000_000u64 } else { 0u64 }
+    push_rest_notif(mut m, dur, m.rest_label.clone())
     let g = m.rest_timer_gen
     cmds.after(std.time.Duration { ns: 1_000_000_000 }, .RestTick(g))
     move cmds
@@ -1193,8 +1246,13 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         }
         .SaveServerUrl => {
             let trimmed = m.server_url_draft.trim()
+            if m.is_native && trimmed.len() == 0 {
+                m.status_note = "Enter your Bloodwork server URL (e.g. http://your-server:8083)"
+                return move cmds
+            }
             m.server_url = trimmed.clone()
             m.server_url_draft = trimmed.clone()
+            m.status_note = ""
             push_save_storage(mut m, STORAGE_KEY_SERVER_URL, trimmed)
             m.show_settings = false
             pump_outbox(mut m)
@@ -1569,6 +1627,9 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.rest_rem_sec = clamped
             if clamped > m.rest_total_sec { m.rest_total_sec = clamped }
             m.rest_end_ns = if m.now_ns > 0u64 { m.now_ns + clamped.to_u64() * 1_000_000_000u64 } else { 0u64 }
+            if m.rest_running {
+                push_rest_notif(mut m, clamped, m.rest_label.clone())
+            }
         }
         .DismissRest => {
             m.rest_running = false
@@ -1576,6 +1637,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.rest_total_sec = 0
             m.rest_end_ns = 0u64
             m.rest_timer_gen += 1u64
+            push_cancel_rest_notif(mut m)
         }
         .RestTick(gen) => {
             if m.rest_running && gen == m.rest_timer_gen {
@@ -1594,6 +1656,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                     m.rest_rem_sec = 0
                     m.rest_running = false
                     m.rest_end_ns = 0u64
+                    push_cancel_rest_notif(mut m)
                     push_haptic(mut m, "done")
                 }
             }

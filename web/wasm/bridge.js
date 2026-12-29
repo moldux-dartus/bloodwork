@@ -50,6 +50,7 @@ function initState(ui, triggerRender) {
     cached_today_json: readStorage(KEY_CACHED_TODAY),
     show_info: readStorage(KEY_SHOW_INFO),
     theme_pack: readStorage(KEY_THEME_PACK) || 'crimson',
+    is_native: false,
   })
   const bytes = encoder.encode(payload)
   const allocLen = Math.max(bytes.length, 1)
@@ -174,6 +175,15 @@ function showError(err) {
 
 start({
   wasmUrl: '/wasm/bloodwork.wasm',
-  onReady: initState,
+  onReady: (ui, triggerRender) => {
+    initState(ui, triggerRender)
+    window.addEventListener('online', () => {
+      if (!ui.dead && typeof ui.exports.bloodwork_online === 'function') {
+        ui.exports.bloodwork_online(ui.handle)
+        triggerRender()
+        drainCommands(ui, triggerRender)
+      }
+    })
+  },
   onFrame: drainCommands,
 }).catch(showError)

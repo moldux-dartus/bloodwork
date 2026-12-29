@@ -8,6 +8,7 @@ extern service Bridge {
 
 priv const EV_HTTP_RESP: i32 = 1001i32
 priv const EV_INIT_STATE: i32 = 1003i32
+priv const EV_ONLINE: i32 = 1004i32
 
 struct Slot {
     surface: ui.android.Surface<bloodwork.ui.Msg>,
@@ -117,6 +118,8 @@ priv fn sync_android_editor(mut slot: Slot) {
                 size: 13.0,
                 face: 0u8,
                 rgb: 0xdee2e7u32,
+                follow_caret: true,
+                smooth_ime_step: true,
                 revision: slot.editor.revision + 1u64,
             }
             slot.editor_id = fid
@@ -159,6 +162,7 @@ pub fn blood_android_event(
             let combined = edges.combined()
             let _ = slot.surface.set_insets(combined)
             slot.model.set_insets(combined.top, combined.bottom)
+            slot.model.set_ime_open(edges.ime.bottom > 40.0)
             slot.surface.inner.window.invalidate()
         }
     } else if kind == ui.android.EV_EDIT {
@@ -202,6 +206,9 @@ pub fn blood_android_event(
         if a == EV_HTTP_RESP {
             handle_http_resp(mut slot.model, text)
             slot.surface.inner.window.invalidate()
+        } else if a == EV_ONLINE {
+            slot.model.on_network_online()
+            slot.surface.inner.window.invalidate()
         } else if a == EV_INIT_STATE {
             let payload = try {
                 std.text.from_utf8_slice(text)?
@@ -218,6 +225,7 @@ pub fn blood_android_event(
                         init.cached_today_json,
                         init.show_info,
                         init.theme_pack,
+                        init.is_native,
                     )
                     slot.surface.inner.window.invalidate()
                 } catch {

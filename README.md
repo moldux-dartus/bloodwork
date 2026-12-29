@@ -2,31 +2,36 @@
 
 https://github.com/user-attachments/assets/dc60a55d-f2ee-455a-942e-a7cb7c51b6e6
 
-A self-hosted workout tracker written end-to-end in **Blood** — one shared pure-Blood UI codebase (`packages/app_ui`) compiled to both **zero-import WebAssembly** (served at `/`) and a **native Vulkan 1.1 Android APK** (built automatically in GitHub Actions), backed by a single SQLite database. It works offline when gym reception drops, shows your previous session right on each exercise card, and lets you edit or import any training program.
+**Bloodwork (`v0.2.0`)** is a self-hosted workout tracker written end-to-end in **Blood v0.0.25** — one shared pure-Blood UI codebase (`packages/app_ui`) compiled to both **zero-import Browser WebAssembly** (served at `/`) and a **~1.9 MB native Vulkan 1.1 Android APK** (built automatically in GitHub Actions), backed by a single SQLite database. There is zero HTML/CSS/JS frontend framework, zero cloud lock-in, and full offline support when gym reception drops.
 
 ## Features
-- **Last session on every card:** Weights and reps pre-fill from your last clean workout so you do not have to dig through a history screen between sets.
-- **Relative-day schedules:** Programs count days (`Day 1`, `Day 2`, ...) instead of locking to weekdays. Rest days advance automatically, and forgetting to tap Finish triggers a quick review prompt next time you open the app.
-- **Bad-day tags and one-day swaps:** Tag a session (`Sick`, `Fatigued`, etc.) or swap an occupied machine for the day without changing your program or skewing next cycle's numbers.
-- **Schedule and exercise editors:** Permanently swap, reorder, add, or remove exercises in any program, and keep personal notes, demo video links, and load modes (`Weighted`, `Bodyweight`, `Assisted`) on each exercise.
-- **Guided cardio timer:** Includes a live LISS/HIIT dial timer with editable stages, audio cues, and screen wake lock, alongside manual cardio logging.
-- **Offline support and portable data:** Saves changes locally when offline and syncs them automatically when you reconnect. Everything lives in one SQLite file with one-tap JSON and `.db` exports.
+- **One codebase, two native UI targets:** Shared pure-Blood **SerumUI** interface (with 6 live-switchable theme packs: `Crimson`, `Slate`, `Ember`, `Nord`, `Contrast`, `Light`) compiled to zero-import WebAssembly for browsers and native Vulkan 1.1 for Android.
+- **Last session on every card:** Weights and reps pre-fill from your last clean workout right on the active card so you never dig through history between sets.
+- **Inline rest timer & background alerts:** Checking off a set automatically starts a wall-clock rest countdown using the exercise's rest target (`-15`, `+15`, `Skip`), with haptic confirmation in the foreground and lock-screen Android notifications when backgrounded.
+- **Native Android gym-floor UX:** Smart soft keyboards (numeric keypad for weights, URL keyboard for server setup, Search action for filters), system **Back** navigation through nested views, screen wake lock during cardio, and a custom adaptive launcher icon.
+- **Relative-day schedules & bad-day context:** Programs count days (`Day 1`, `Day 2`, ...) instead of locking to weekdays. Tag a session (`Sick`, `Fatigued`, etc.) or swap an occupied machine for the day without altering your program or skewing next cycle's targets.
+- **Schedule & exercise editors:** Permanently swap, reorder, add, or remove exercises in any program. Maintain personal cues, load modes (`Weighted`, `Bodyweight`, `Assisted`), and verified YouTube demo links using a single-select category dropdown.
+- **Guided cardio timer:** Dual-ring live LISS/HIIT dial timer (Vulkan canvas on Android, WebGL/canvas WASM in browser) with editable stages, wall-clock tracking, screen wake lock, and manual logging.
+- **First-run setup & automatic offline sync:** No hardcoded server URL — native Android prompts for your LAN or Tailscale server URL on first launch. Mutations queue locally with idempotent `mutation_id` keys and auto-flush the moment connectivity returns (`ConnectivityManager.NetworkCallback` on Android, `online` event in browsers).
 
 ## Screenshots
 
-| Active Workout & Inline Benchmarks | Guided HIIT / LISS Dial Timer |
-| :---: | :---: |
-| <img src="docs/screenshots/today.png" width="260" alt="Active workout card showing pre-filled sets, rest timer, coaching note, and demo video button" /> | <img src="docs/screenshots/cardio.png" width="260" alt="Live dual-ring SVG cardio dial timer running Sprint and Steady Hybrid" /> |
+Captured directly from the native Vulkan 1.1 Android APK (`v0.2.0`) running on Android 16:
 
-| Program Schedule & Editor | Exercise Notes & Demo Links |
+| Active Workout, Rest Timer & Benchmarks | Guided HIIT / LISS Dual-Ring Dial |
 | :---: | :---: |
-| <img src="docs/screenshots/schedule.png" width="260" alt="PHAT program schedule overview with days, sets, reps, rest ranges, and edit controls" /> | <img src="docs/screenshots/exercises.png" width="260" alt="Exercise editor showing muscle group, load type, personal notes, routine cues, and verified YouTube demo link" /> |
+| <img src="docs/screenshots/today.png" width="260" alt="Today workout screen showing pre-filled sets, inline rest timer bar, numeric weight fields, and green Sync status" /> | <img src="docs/screenshots/cardio.png" width="260" alt="Guided Cardio screen with live dual-ring Vulkan canvas dial timer running LISS" /> |
+
+| Programs & Schedule Overview | Exercise Library & Category Filter |
+| :---: | :---: |
+| <img src="docs/screenshots/schedule.png" width="260" alt="Program schedule view with relative days, sets, reps, and edit controls" /> | <img src="docs/screenshots/exercises.png" width="260" alt="Exercises library showing clean list cards, single-select Category dropdown, Notes toggle, and New button" /> |
 
 ## How to Use
-1. **Pick or edit a program:** Open the **Programs** tab to select a routine with **Start Program**, or tap **View Schedule** to inspect and edit days, sets, reps, and exercises.
-2. **Log your workout:** On the **Today** tab, enter weights and reps (pre-filled from your last clean round). Use **Swap** for a one-day machine substitution, tap **INFO** to view day cues or coaching notes, and edit set counts as needed.
-3. **Wrap up:** If a day went poorly for outside reasons, add a tag or short note at the bottom so you have context next cycle, then tap **Finish Workout**.
-4. **Track cardio, history, and exercises:** Log LISS/HIIT sessions on rest days or after lifting. Use the **History** tab to review or edit past workouts and export backups, and the **Exercises** tab to maintain notes, demo links, and load modes across programs.
+1. **Connect to your server (Android first run):** On first launch, enter your self-hosted Bloodwork URL (e.g. `http://your-server:8083` over LAN or Tailscale) and tap **Connect & Sync**. You can change it anytime in **History → Settings**.
+2. **Pick or edit a program:** Open **Programs** to start a routine or tap **View / Edit Schedule** to inspect and permanently customize days, sets, reps, and exercises.
+3. **Log your workout:** On **Today**, tap any `wt` box for the numeric keypad, adjust reps with `-`/`+`, and check off sets to trigger the inline rest timer. Use **Swap** for one-day substitutions, **Info** for coaching cues/rest notes, and **Edit** to add/remove sets.
+4. **Wrap up & track cardio:** Tag off-days or add notes at the bottom so you have context next cycle, then tap **Finish Workout → Next Day**. Tap **+ Cardio** anytime for the live LISS/HIIT dial timer.
+5. **History, themes, & backups:** Use **History** to review/edit past workouts, browse cardio logs or per-exercise history, export JSON/SQLite backups, and open **Settings** to switch theme packs or update your server URL.
 
 ### Included Programs
 - **Generic Bulking Routine (Upper/Lower)** (`generic-bulking-routine`, Lyle McDonald) — 7-day cycle with Lower A, Upper A, Rest, Lower B, Upper B, Rest, Rest.
@@ -35,22 +40,21 @@ A self-hosted workout tracker written end-to-end in **Blood** — one shared pur
 - **Cardio presets:** **LISS (Steady State)**, **Simple HIIT**, and **Sprint & Steady Hybrid**.
 
 ### Importing Your Own Programs
-You can add custom or third-party routines without rebuilding the app or committing them to the repo:
-1. **In the browser:** Open the **Programs** tab and click **Import Program JSON** (`POST /api/programs/import`) to upload one or more `.json` files directly into SQLite.
-2. **Via CLI / `curl`:**
+Add custom or third-party routines without rebuilding the app or committing them to the repo:
+1. **Via CLI / `curl`:**
    ```sh
    curl -fsS -X POST http://<server-ip>:8083/api/programs/import \
      -H 'Content-Type: application/json' \
      --data-binary @my-program.json
    ```
-3. **Drop-in folder (auto-loaded on startup):** Place `*.json` files in `/data/seeds` (or whatever directory `GYM_EXTRA_SEEDS_DIR` points to) and restart the server.
+2. **Drop-in folder (auto-loaded on startup):** Place `*.json` files in `/data/seeds` (or whatever directory `GYM_EXTRA_SEEDS_DIR` points to) and restart the server.
 
-Imports are idempotent and keyed by `slug`. Re-importing an existing `slug` is a no-op; use a new `slug` for a variant, or edit the existing routine in **Programs → View Schedule**. To generate a valid JSON file from a routine PDF or text, see the [AI Agent Program Authoring Spec](#ai-agent-program-authoring-spec) at the bottom of this page.
+Imports are idempotent and keyed by `slug`. Re-importing an existing `slug` is a no-op; use a new `slug` for a variant, or edit the existing routine in **Programs → View / Edit Schedule**. See the [AI Agent Program Authoring Spec](#ai-agent-program-authoring-spec) below to generate valid JSON from any routine text or PDF.
 
 ## How to Deploy
 
 ### Docker Compose (Recommended)
-Pre-built images are published to GitHub Container Registry on every push to `main`. Add this service to your `docker-compose.yml`:
+Pre-built images are published to GitHub Container Registry on every push to `main`:
 
 ```yaml
 services:
@@ -72,20 +76,22 @@ services:
       TZ: America/Chicago
 ```
 
-Start it with:
+Start with `docker compose up -d`, or build locally with `docker compose up -d --build`.
 
+### Native Android App (`arm64-v8a`)
+Every push to `main` builds a fresh APK artifact (`bloodwork-android-arm64`) in GitHub Actions (**Actions → Build Android APK**). Download and sideload it onto your phone — on first launch it prompts for your server URL (LAN or Tailscale).
+
+To build a **signed release APK** locally (so future updates upgrade cleanly in place without wiping local prefs/outbox), set these environment variables before running Gradle:
 ```sh
-docker compose up -d
+export BLOODWORK_KEYSTORE_PATH=/path/to/bloodwork.jks
+export BLOODWORK_KEYSTORE_PASSWORD=...
+export BLOODWORK_KEY_ALIAS=...
+export BLOODWORK_KEY_PASSWORD=...
+
+blood build bloodwork_android.main --emit cdylib --target android-arm64 \
+  -o android/gradle/app/src/main/jniLibs/arm64-v8a/libbloodwork.so
+cd android/gradle && gradle :app:assembleRelease --no-daemon
 ```
-
-To build the image yourself instead of pulling from GHCR (no local Blood toolchain required), clone this repo and run:
-
-```sh
-docker compose up -d --build
-```
-
-### Install on Your Phone (PWA)
-Open `http://<server-ip>:8083` over your local network or Tailscale in Chrome/Safari and choose **Add to Home screen** to use Bloodwork as a full-screen app with offline caching.
 
 ### Environment Variables
 
@@ -95,43 +101,51 @@ Open `http://<server-ip>:8083` over your local network or Tailscale in Chrome/Sa
 | `GYM_DB_PATH` | `data/gym_tracker.db` | Path to the SQLite database file (`/data/bloodwork.db` in Docker). |
 | `GYM_SEEDS_DIR` | `seeds` | Directory containing bundled public program JSON files. |
 | `GYM_EXTRA_SEEDS_DIR` | `<dir-of-db>/seeds` | Optional folder scanned on startup for custom `*.json` programs (`/data/seeds` in Docker). |
-| `GYM_WEB_DIR` | `web` | Directory serving the frontend assets. |
+| `GYM_WEB_DIR` | `web` | Directory serving the WASM frontend assets. |
 | `PUID` / `PGID` | `1000` / `1000` | User and group IDs used by the Docker entrypoint to own `/data`. |
 | `TZ` | system default | Time zone for container logs and date boundaries (e.g., `America/Chicago`). |
 
 ### Backups & Migration
-All workout history lives in a single SQLite database (`bloodwork.db` in Docker, `data/gym_tracker.db` locally). You can copy that file directly or export from the **History** tab:
+All workout history lives in a single SQLite file (`bloodwork.db` in Docker, `data/gym_tracker.db` locally). Export anytime from **History → Off-Device Backups**:
 - `GET /api/export/json` — full JSON backup of runs, workouts, grouped rounds, sets, and cardio logs.
 - `GET /api/export/db` — WAL-checkpointed SQLite `.db` snapshot download.
 
 ## Technical Overview
-The backend is a single ~7 MB native binary written in **Blood v0.0.25** using `sql`, `sql.sqlite`, `bsqlite`, `http`, `regex`, `log`, and `verify`, paired with a plain HTML/CSS/JS PWA frontend.
+Bloodwork is a 5-member **Blood v0.0.25** monorepo (`workspace.blood`) with zero external frontend frameworks:
 
-- **Single-file storage & offline sync:** SQLite runs in WAL mode. The Service Worker (`sw.js`) caches the app shell, and the frontend queues writes in `localStorage` with unique `mutation_id` tokens deduplicated by `client_mutations`, so retries after losing reception never double-log or double-advance.
-- **Blood language features used:** `RelDay` refinement types (`1..=366`), `ensures` postcondition contracts, algebraic effects (`needs { sql.Db, std.sys.Clock }` with `Clock.Test` virtual time in tests), typed `ApiError` routing, `pkg/verify` property tests, and VM tape fuzzing.
-- **Post-import normalization:** `normalize_exercise_catalog()` runs automatically after every import to apply Smart Title Case to exercise names, infer load modes (`Weighted`, `Bodyweight`, `Assisted`), fix muscle-group classifications, and scrub stray URL fragments from `coaching_notes`.
+| Member | Purpose |
+| --- | --- |
+| `packages/shared` | Shared DTOs, `RelDay` refinement types, session/benchmark logic, cardio phase expansion. |
+| `packages/server` | Native HTTP API + SQLite WAL backend (`sql`, `sql.sqlite`, `bsqlite`, `http`, `regex`, `log`). |
+| `packages/app_ui` | Shared pure-Blood UI using vendored MIT **SerumUI** components (`6` live theme packs). |
+| `packages/web_wasm` | Zero-import Browser WebAssembly target (`~1.5 MB`) served directly at `/`. |
+| `android/` | Native Android `BloodView` Vulkan 1.1 host + JNI bridge, IME, Back navigation, alarms, and adaptive icon. |
+
+- **Language features used:** `RelDay` refinement types (`1..=366`), `ensures` postcondition contracts, algebraic effects (`needs { sql.Db, std.sys.Clock }` with `Clock.Test` virtual time in tests), typed `ApiError` routing, `pkg/verify` property tests, VM tape fuzzing, and **35 passing tests** across all 5 workspace members.
+- **Offline sync architecture:** Both web and Android queue mutations locally with unique `mutation_id` tokens coalesced per exercise/context and deduplicated server-side by `client_mutations`. Retries after losing reception never double-log or double-advance.
+- **Post-import normalization:** `normalize_exercise_catalog()` automatically applies Smart Title Case, infers load modes (`Weighted`, `Bodyweight`, `Assisted`), fixes muscle-group classifications, and scrubs stray URL fragments from coaching notes.
 
 ### Building from Source
 ```sh
 blood pkg fetch
 blood check
 blood test
-blood build gym_tracker.main -o ./bloodwork
+blood build gym_tracker.main --release -o ./bloodwork
+blood build bloodwork_web.main --emit cdylib --target wasm32-unknown-unknown -o web/wasm/bloodwork.wasm
 ./bloodwork
 ```
 Open `http://localhost:8080`. To regenerate the bundled public seed files in `seeds/` (with verified YouTube demo links), run `python3 scripts/generate_seeds.py`.
 
 ### Showcase Videos
-- `video/` — standalone Blood video generator (`motion`, `timeline`, `color`, `audio`, `audio.sfx`) including the dark techno synthesizer (`techno.blood`).
-- `video_bloodshot/` — archived Bloodshot showcase sources (`bloodwork_bloodshot.bloodshot`, `bloodwork_epic.bloodshot`).
-- `video/out/bloodwork_epic.mp4` — full 37.5s 1080p showcase film rendered from the clean public baseline.
+- `video_bloodshot/bloodwork_epic.bloodshot` — 37.5s 8-act 3D OpenPBR + crimson-halation hero film rendered with Bloodshot (1080p60) to `video/out/bloodwork_epic.mp4`.
+- `video/` — standalone 15s Blood SVG + dark techno synthesizer showcase (`video/render.sh` → `video/out/bloodwork_showcase.mp4`).
 
 ## AI Agent Program Authoring Spec
 Use this section when asking an AI agent or script to convert a routine PDF, spreadsheet, or text write-up into a Bloodwork-compatible JSON file.
 
-- **Canonical schema:** [`src/domain/program.blood`](src/domain/program.blood)
+- **Canonical schema:** [`packages/shared/src/program.blood`](packages/shared/src/program.blood)
 - **Full working examples:** [`seeds/gbr.json`](seeds/gbr.json) and [`seeds/phat.json`](seeds/phat.json)
-- **Upload endpoint:** `POST /api/programs/import` (or upload via **Programs → Import Program JSON**)
+- **Upload endpoint:** `POST /api/programs/import`
 
 > **Important (strict JSON decoder):** Blood's `@derive(std.Json)` requires **every field on every object to be present** — do not omit optional or unused fields. Use `""`, `0`, `false`, or `[]` instead.
 
@@ -241,16 +255,10 @@ Use this section when asking an AI agent or script to convert a routine PDF, spr
 - **Two-a-days (`day_part`):** `"full"` for normal days, or `"am"` and `"pm"` as two `days[]` entries sharing the same `rel_day`.
 - **Day kind (`kind`):** `"training"` or `"rest"`.
 - **Exercise groups (`groups[].kind`):** `"straight"`, `"superset"`, `"circuit_pass"`, or `"giant_set"`. Non-`straight` groups render `label` as a visual header. Use `pass_index` (`1`, `2`, ...) to distinguish repeated passes of a circuit on the same day.
-- **Canonical `primary_muscle` values:** One of the 9 `MuscleGroup` values defined in [`src/domain/types.blood`](src/domain/types.blood):
+- **Canonical `primary_muscle` values:** One of the 9 `MuscleGroup` values defined in [`packages/shared/src/types.blood`](packages/shared/src/types.blood):
   `Chest`, `Back`, `Shoulders`, `Quads`, `Hamstrings & Glutes`, `Biceps`, `Triceps`, `Calves`, `Abs`.
 - **Consistent `exercise_slug` values:** Reuse the same lowercase kebab-case `exercise_slug` across days/cycles so previous-session history links automatically.
 - **Links (`links[].kind`):** `"primary_video"` (Video pill), `"alt_video"` (Alt pill), or `"equipment"` (Gear pill). Program-level links go in `reference_links`.
 - **Sets, reps, rest, RPE:**
   - `sets_min` / `sets_max`: true work sets (`3` and `4` render as `3-4`).
   - `reps_display`: string (e.g. `"6-8"`, `"10-12"`, `"AMRAP"`).
-  - `rest_min` / `rest_max` and `default_rest_min` / `default_rest_max`: **seconds** (`0` if unspecified).
-  - `rpe_min` / `rpe_max`: `1..10` (`0` if unused).
-- **`allow_block_reorder`:** Set to `false` for normal sequential splits.
-
-### Example Agent Prompt
-> Convert this routine PDF/text into a single `SeedProgram` JSON file following the **AI Agent Program Authoring Spec** in `README.md` (`src/domain/program.blood`). Include every required field (use `""`/`0`/`false`/`[]` when unused), normalize weekdays to 1-indexed `rel_day` slots with explicit rest days, reuse `exercise_slug` values consistently, validate with `python3 -m json.tool`, and POST it to `http://<server-ip>:8083/api/programs/import` (or save it for upload via **Programs → Import Program JSON**).

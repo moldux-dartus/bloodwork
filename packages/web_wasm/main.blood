@@ -32,6 +32,9 @@ pub fn step_surface(
 ) -> u32 {
     if handle == 0u64 || header_words.to_u64() < ui.web.HEADER_WORDS { return 0u32 }
     let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    if slot.model.sync_clock(now_ns) {
+        slot.surface.win.invalidate()
+    }
     let hdr = slot.surface.step_with(
         mut slot.model,
         now_ns,

@@ -22,6 +22,7 @@ Package {
             "blood_android_open",
             "blood_android_close",
             "blood_android_event",
+            "blood_android_editor",
             "blood_android_snapshot",
             "bloodwork_register_bridge",
             "bloodwork_push_cmd",

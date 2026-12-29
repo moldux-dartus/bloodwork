@@ -39,7 +39,19 @@ pub fn empty_state<Msg>(
         font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center)
         color: .Some(p.muted)
     })
-    let action_sid = v.style(serum.pill_style(p, p.accent, ui.Color.from_rgb(0xffffffu32, 1.0)))
+    let (act_hv, act_pr) = serum.hover_pair(p.accent, ui.Color.from_rgb(0xffffffu32, 1.0))
+    let action_sid = v.style(ui.Style {
+        font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Center)
+        bg: .Some(p.accent)
+        hover_bg: act_hv
+        pressed_bg: act_pr
+        color: .Some(ui.Color.from_rgb(0xffffffu32, 1.0))
+        border: .Some(p.border.with_alpha(0.45))
+        border_w: p.border_w
+        pad: ui.Insets.xy(16.0, 6.0)
+        corners: .Capsule
+        animate: true
+    })
 
     v.col(key, ui.Box {
         w: .Fill

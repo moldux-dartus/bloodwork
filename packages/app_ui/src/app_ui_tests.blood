@@ -283,3 +283,75 @@ test "SerumUI theme packs, title shortening, category dropdown, and two-step ski
     let _ = app_on(mut m, .ToggleSettings, ui.Cmds.new<Msg>())
     let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
 }
+
+test "Rest timer, wall-clock cardio sync, keep_screen_on, haptic, and back stack" {
+    let m = AppModel.new("")
+    m.apply_init_state("rt", "http://192.168.8.2:8083", "", sample_today_json(), "0", "crimson")
+    let protos_json = r#"[{"id":2,"slug":"hiit-simple","name":"Simple HIIT","kind":"hiit","description":"Classic HIIT","phases_json":"[{\"kind\":\"warmup\",\"label\":\"Warm-Up\",\"duration_sec\":10}]","is_builtin":true}]"#
+    apply_http_response(mut m, m.pending_cardio_protos_id, true, 200, protos_json)
+    m.pending_cmds = []
+
+    // Seed monotonic clock and complete a set -> auto-starts 180s rest timer
+    let _ = m.sync_clock(10_000_000_000u64)
+    let _ = app_on(mut m, .ToggleSet(0, 0), ui.Cmds.new<Msg>())
+    assert m.rest_running
+    assert m.rest_rem_sec == 180
+    assert m.rest_end_ns == 190_000_000_000u64
+
+    // Render Today with active inline rest bar
+    let win = ui.Scene.open<Msg>(512, 390.0, 844.0)
+    let sh = ui.FakeShell {}
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    // Adjust rest timer down by 15s
+    let _ = app_on(mut m, .AdjustRest(-15), ui.Cmds.new<Msg>())
+    assert m.rest_rem_sec == 165
+
+    // Advance wall clock past rest_end_ns -> stops and emits haptic
+    m.pending_cmds = []
+    let changed = m.sync_clock(180_000_000_000u64)
+    assert changed
+    assert !m.rest_running
+    assert m.rest_rem_sec == 0
+    assert m.pending_cmds.len() == 1
+    assert m.pending_cmds[0].kind == "haptic"
+
+    // Cardio start emits keep_screen_on=1, sync_clock advances elapsed, pause emits 0
+    m.pending_cmds = []
+    let _ = app_on(mut m, .OpenCardio, ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .CardioStartPause, ui.Cmds.new<Msg>())
+    assert m.cardio_running
+    assert m.pending_cmds.len() == 1
+    assert m.pending_cmds[0].kind == "keep_screen_on"
+    assert m.pending_cmds[0].target == "1"
+
+    let _ = m.sync_clock(184_000_000_000u64)
+    assert m.cardio_elapsed_sec == 4
+
+    m.pending_cmds = []
+    let _ = app_on(mut m, .CardioStartPause, ui.Cmds.new<Msg>())
+    assert !m.cardio_running
+    assert m.pending_cmds.len() == 1
+    assert m.pending_cmds[0].kind == "keep_screen_on"
+    assert m.pending_cmds[0].target == "0"
+
+    // Back stack unwinds layers in priority order
+    m.show_settings = true
+    m.ex_cat_open = true
+    m.swap_card_idx = .Some(0)
+    assert m.has_back_target()
+    assert m.handle_back() // ex_cat_open
+    assert !m.ex_cat_open
+    assert m.handle_back() // show_settings
+    assert !m.show_settings
+    assert m.handle_back() // Cardio
+    assert m.tab == .Today
+    assert m.handle_back() // Swap
+    assert m.swap_card_idx == .None
+    assert !m.has_back_target()
+    assert !m.handle_back()
+
+    // Empty state renders cleanly with centered pill button
+    m.tab = .History
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+}

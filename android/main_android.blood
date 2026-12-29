@@ -12,6 +12,10 @@ priv const EV_INIT_STATE: i32 = 1003i32
 struct Slot {
     surface: ui.android.Surface<bloodwork.ui.Msg>,
     model: bloodwork.ui.AppModel,
+    editor: ui.android.Editor = ui.android.Editor {},
+    editor_id: ui.Id = ui.Id.none(),
+    editor_dirty: bool = false,
+    editor_prev_len: u64 = 0u64,
 }
 
 @export("JNI_OnLoad")
@@ -61,6 +65,71 @@ priv fn handle_http_resp(mut m: bloodwork.ui.AppModel, text: [u8]) {
     bloodwork.ui.apply_http_response(mut m, req_id, ok, status, body)
 }
 
+priv fn sem_slice_str(names: [u8], at: u32, len: u32) -> str {
+    let start = at.to_u64()
+    let n = len.to_u64()
+    if n == 0u64 || start + n > names.len() { return "" }
+    try {
+        std.text.from_utf8_slice(names[start..start + n])?
+    } catch {
+        std.Malformed => "",
+    }
+}
+
+priv fn str_starts_with(s: str, prefix: str) -> bool {
+    if prefix.len() > s.len() { return false }
+    for i in 0u64..prefix.len() {
+        if s.byte(i) != prefix.byte(i) { return false }
+    }
+    true
+}
+
+priv fn sync_android_editor(mut slot: Slot) {
+    let fid = slot.surface.inner.window.focused()
+    if fid != ui.Id.none() && slot.surface.inner.window.field_route(fid).is_some() {
+        if fid != slot.editor_id {
+            let label = ""
+            let val = ""
+            if slot.surface.inner.window.a11y.node(fid) is .Some(sem) {
+                let names = slot.surface.inner.window.a11y.curr.name_bytes()
+                label = sem_slice_str(names, sem.label_at, sem.label_len)
+                val = sem_slice_str(names, sem.value_at, sem.value_len)
+            }
+            let (kbd, act): (ui.android.Keyboard, ui.android.ReturnKey) = if label == "wt" {
+                (.Number, .Done)
+            } else if str_starts_with(label, "http") {
+                (.Link, .Done)
+            } else if str_starts_with(label, "Search") {
+                (.Text, .Search)
+            } else {
+                (.Text, .Done)
+            }
+            slot.editor = ui.android.Editor {
+                value: val.clone(),
+                selection: ui.FieldSelection { anchor: val.len(), caret: val.len() },
+                placeholder: label,
+                hint_rgb: 0x73787fu32,
+                keyboard: kbd,
+                action: act,
+                height: 34.0,
+                max_height: 44.0,
+                line_height: 18.0,
+                size: 13.0,
+                face: 0u8,
+                rgb: 0xdee2e7u32,
+                revision: slot.editor.revision + 1u64,
+            }
+            slot.editor_id = fid
+            slot.editor_prev_len = val.len()
+            slot.editor_dirty = true
+        }
+    } else if slot.editor_id != ui.Id.none() {
+        slot.editor_id = ui.Id.none()
+        slot.editor_prev_len = 0u64
+        slot.editor_dirty = true
+    }
+}
+
 @export("blood_android_event")
 pub fn blood_android_event(
     handle: u64,
@@ -75,6 +144,9 @@ pub fn blood_android_event(
     if handle == 0u64 { return 0u32 }
     let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
     slot.surface.inner.window.motion.pref = if reduce_motion { .Reduced } else { .Full }
+    if slot.model.sync_clock(now_ns) {
+        slot.surface.inner.window.invalidate()
+    }
     let ev = ui.engine.HostEvent {
         kind,
         mods,
@@ -88,6 +160,43 @@ pub fn blood_android_event(
             let _ = slot.surface.set_insets(combined)
             slot.model.set_insets(combined.top, combined.bottom)
             slot.surface.inner.window.invalidate()
+        }
+    } else if kind == ui.android.EV_EDIT {
+        if slot.editor_id != ui.Id.none() && slot.editor.receive(slot.editor_id, ev, text) {
+            let next_val = slot.editor.value.clone()
+            let prev_len = slot.editor_prev_len
+            let _ = slot.surface.inner.window.edit_field_with(
+                mut slot.model,
+                slot.editor_id,
+                ui.FieldChange {
+                    operation: .Paste,
+                    selection: ui.FieldSelection { anchor: 0u64, caret: prev_len },
+                    text: next_val.clone(),
+                    time_ns: now_ns,
+                },
+                bloodwork.ui.app_draw,
+                bloodwork.ui.app_on,
+            )
+            slot.editor_prev_len = next_val.len()
+            slot.surface.inner.window.invalidate()
+        }
+    } else if kind == ui.android.EV_SUBMIT || kind == ui.android.EV_EDITOR_DISMISS {
+        ui.engine.clear_focus_state(mut slot.surface.inner.window.eph)
+        slot.editor_id = ui.Id.none()
+        slot.editor_prev_len = 0u64
+        slot.editor_dirty = true
+        slot.surface.inner.window.invalidate()
+    } else if kind == ui.engine.EV_KEY && a == ui.engine.HOST_KEY_ESCAPE {
+        if slot.model.handle_back() {
+            slot.surface.inner.window.invalidate()
+        } else {
+            ui.android.route_with(
+                mut slot.surface.inner.window,
+                mut slot.model,
+                ev,
+                bloodwork.ui.app_draw,
+                bloodwork.ui.app_on,
+            )
         }
     } else if kind == ui.android.EV_EXTERNAL {
         if a == EV_HTTP_RESP {
@@ -135,9 +244,29 @@ pub fn blood_android_event(
         )
     }
     drain_cmds(mut slot.model)
-    let req = slot.surface.requests(0u32, false)
+    sync_android_editor(mut slot)
+    let editor_bytes: u32 = if slot.editor_id != ui.Id.none() { 1024u32 } else { 0u32 }
+    let dirty = slot.editor_dirty
+    slot.editor_dirty = false
+    let req = slot.surface.requests(editor_bytes, dirty)
+    if slot.model.has_back_target() {
+        req = req | ui.android.REQ_BACK
+    }
     std.hot.box_put<Slot>(handle, move slot)
     req
+}
+
+@export("blood_android_editor")
+pub fn blood_android_editor(handle: u64, mut out: [u8]) -> u64 {
+    if handle == 0u64 { return 0u64 }
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u64 }
+    let n = if slot.editor_id != ui.Id.none() {
+        slot.editor.write(slot.surface, slot.editor_id, mut out)
+    } else {
+        0u64
+    }
+    std.hot.box_put<Slot>(handle, move slot)
+    n
 }
 
 @export("blood_android_snapshot")

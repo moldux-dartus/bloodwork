@@ -23,6 +23,22 @@ priv fn sched_contains_ci(haystack: str, needle: str) -> bool {
     false
 }
 
+priv fn truncate_words(s: str, max_len: u64) -> str {
+    let clean = s.trim()
+    if clean.len() <= max_len { return clean }
+    let limit = clean.floor_char_boundary(if max_len > 2u64 { max_len - 2u64 } else { max_len })
+    let cut = limit
+    let floor_idx = if limit > 14u64 { limit - 14u64 } else { 0u64 }
+    for i in 0u64..(limit - floor_idx) {
+        let idx = limit - 1u64 - i
+        if clean.byte(idx) == 32u8 {
+            cut = idx
+            break
+        }
+    }
+    "${clean[0..clean.floor_char_boundary(cut)].trim()}…"
+}
+
 pub fn draw_programs(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     if m.sched_picker != .None {
         draw_sched_picker(m, p, mut v)
@@ -63,11 +79,7 @@ pub fn draw_programs(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
             }
             v.text("pm_$i", "${pr.author} · ${cdays}-day cycle", meta_st)
             if pr.overview.len() > 0 {
-                let ov = if pr.overview.len() > 48 {
-                    "${pr.overview[0..pr.overview.floor_char_boundary(46)]}…"
-                } else {
-                    pr.overview.clone()
-                }
+                let ov = truncate_words(pr.overview, 64u64)
                 v.text("po_$i", ov, body_st)
             }
             v.row("pacts_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>

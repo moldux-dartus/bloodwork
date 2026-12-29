@@ -18,9 +18,24 @@ android {
         }
     }
 
+    def releaseStorePath = System.getenv("BLOODWORK_KEYSTORE_PATH")
+    signingConfigs {
+        if (releaseStorePath != null && !releaseStorePath.isEmpty()) {
+            release {
+                storeFile file(releaseStorePath)
+                storePassword System.getenv("BLOODWORK_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("BLOODWORK_KEY_ALIAS")
+                keyPassword System.getenv("BLOODWORK_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled = false
+            if (releaseStorePath != null && !releaseStorePath.isEmpty()) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 

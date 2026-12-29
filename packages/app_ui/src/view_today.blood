@@ -102,6 +102,44 @@ pub fn draw_today(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         if total_sets > 0 {
             serum.components.progress_bar(mut v, "day_prog", progress_f, "$done_sets / $total_sets sets complete", p)
         }
+        if m.rest_running || m.rest_rem_sec > 0 {
+            let rest_st = v.style(ui.Style {
+                bg: .Some(p.raised),
+                radius: 8.0,
+                corners: .Squircle,
+                border_w: p.border_w,
+                border: .Some(p.accent.with_alpha(0.4)),
+                pad: ui.Insets.xy(10.0, 7.0),
+            })
+            let rest_lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.accent) })
+            let rest_clk_st = v.style(ui.Style { font: font_mono(14.0), color: .Some(p.text) })
+            let rest_ex_st = v.style(ui.Style { font: font_body(11.5), color: .Some(p.muted) })
+            let short_ex = if m.rest_label.len() > 16 {
+                "${m.rest_label[0..m.rest_label.floor_char_boundary(14)]}…"
+            } else {
+                m.rest_label.clone()
+            }
+            let r_done: f32 = if m.rest_total_sec > 0 {
+                (m.rest_total_sec - m.rest_rem_sec).to_f32() / m.rest_total_sec.to_f32()
+            } else {
+                0.0
+            }
+            let r_frac: f32 = if r_done < 0.0 { 0.0 } else if r_done > 1.0 { 1.0 } else { r_done }
+            v.col("rest_bar", ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: rest_st }) { mut v =>
+                v.row("rest_top", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                    v.text("rest_tag", "REST", rest_lbl_st)
+                    v.text("rest_clk", bloodwork.shared.format_clock_mmss(m.rest_rem_sec), rest_clk_st)
+                    if short_ex.len() > 0 {
+                        v.text("rest_ex", short_ex, rest_ex_st)
+                    }
+                    v.space()
+                    serum.components.button(mut v, "rest_m15", "-15", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .AdjustRest(-15))
+                    serum.components.button(mut v, "rest_p15", "+15", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .AdjustRest(15))
+                    serum.components.button(mut v, "rest_skip", "Skip", serum.components.ButtonSpec { kind: .Ghost, size: .Sm }, p, .DismissRest)
+                }
+                serum.components.progress_bar(mut v, "rest_prog", r_frac, "", p)
+            }
+        }
         if m.auto_closed_notice.len() > 0 {
             let n_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.muted) })
             v.text("auto_closed", m.auto_closed_notice, n_st)
@@ -338,7 +376,6 @@ priv fn draw_set_row(ci: u64, si: u64, load_mode: i64, s: SetDraft, p: serum.Pal
     })
     let idx_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.faint) })
     let val_st = v.style(ui.Style { font: font_mono(14.0), color: .Some(p.text) })
-    let unit_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
     let inp_bd = if done { p.accent.with_alpha(0.45) } else { p.border }
     let f_st = v.style(field_style(p, inp_bd))
     let (step_hv, step_pr) = serum.hover_pair(p.surface, p.text)
@@ -382,10 +419,9 @@ priv fn draw_set_row(ci: u64, si: u64, load_mode: i64, s: SetDraft, p: serum.Pal
                 font: .Some(font_mono(13.0)),
                 style: f_st,
             }
-            v.field("sw_${ci}_${si}", "lb", s.weight_text, fspec) { move txt =>
+            v.field("sw_${ci}_${si}", "wt", s.weight_text, fspec) { move txt =>
                 Msg.SetWeight(ci, si, move txt)
             }
-            v.text("su_${ci}_${si}", "lb", unit_st)
         }
         v.space()
         v.row("sm_${ci}_${si}", ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: step_st }) { mut v =>

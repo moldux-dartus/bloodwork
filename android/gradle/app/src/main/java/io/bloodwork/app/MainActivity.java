@@ -7,7 +7,9 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
+import android.view.WindowManager;
 
 import org.bloodlang.ui.BloodView;
 import org.json.JSONObject;
@@ -129,6 +131,16 @@ public final class MainActivity extends Activity {
                     }
                 } else if ("open_url".equals(kind) && !target.isEmpty()) {
                     openUrl(resolveUrl(target));
+                } else if ("keep_screen_on".equals(kind)) {
+                    if ("1".equals(target)) {
+                        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    } else {
+                        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    }
+                } else if ("haptic".equals(kind)) {
+                    if (bloodView != null) {
+                        bloodView.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
+                    }
                 }
             } catch (Exception ignored) {
             }

@@ -25,32 +25,92 @@ pub struct SetDraft {
 
 @derive(Eq, Show)
 pub struct CardDraft {
+    pub day_slot_id: i64,
+    pub round_index: i64,
     pub prescription_id: i64,
+    pub primary_exercise_id: i64,
+    pub exercise_id: i64,
     pub exercise_name: str,
+    pub load_mode: i64,
     pub target_label: str,
     pub rest_label: str,
     pub cue_label: str,
     pub note_text: str,
+    pub coaching_notes: str,
     pub benchmark_summary: str,
+    pub benchmark_clean_summary: str,
+    pub benchmark_compromised: bool,
+    pub benchmark_sub_note: str,
+    pub benchmark_tags: Vec<str>,
     pub video_url: str,
+    pub alternatives: Vec<bloodwork.shared.ExerciseDto>,
+    pub recent_swaps: Vec<bloodwork.shared.ExerciseDto>,
+    pub editing_sets: bool,
     pub sets: Vec<SetDraft>,
 }
 
 @derive(Eq, Show, std.Json)
 pub struct PlatformCmd {
-    pub kind: str,
+    pub kind: str,           // "http_req", "open_url", "save_storage"
     pub req_id: i64 = 0,
+    pub method: str = "GET",
     pub target: str = "",
+    pub body: str = "",
 }
 
-@derive(Copy, Eq, Show)
+@derive(Eq, Show, std.Json)
+pub struct QueuedMutation {
+    pub mutation_id: str,
+    pub method: str,
+    pub path: str,
+    pub body: str,
+    pub coalesce_key: str = "",
+    pub reload_after: bool = false,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct InitStateDto {
+    pub seed: str = "s0",
+    pub server_url: str = "",
+    pub outbox_json: str = "",
+    pub cached_today_json: str = "",
+    pub show_info: str = "",
+}
+
+@derive(Eq, Show)
 pub enum Msg {
     SelectTab(Tab),
     Refresh,
+    ToggleShowInfo,
+    ToggleSettings,
+    SetServerUrlDraft(str),
+    SaveServerUrl,
+    FlushQueue,
     ToggleSet(u64, u64),
     StepReps(u64, u64, i64),
+    SetWeight(u64, u64, str),
+    ToggleEditSets(u64),
+    AddSet(u64),
+    RemoveSet(u64),
     OpenVideo(u64),
+    OpenSwap(u64),
+    CloseSwap,
+    SetSwapSearch(str),
+    SetSwapMuscle(str),
+    ApplySwap(i64),
+    ToggleTag(str),
+    SetWorkoutNotes(str),
+    SaveWorkoutNotes,
+    FinishWorkout,
+    SkipDay,
+    ResolveReview,
+    StartProgram(str),
 }
+
+pub const STORAGE_KEY_SERVER_URL: str = "bloodwork_server_url"
+pub const STORAGE_KEY_OUTBOX: str = "bloodwork_outbox"
+pub const STORAGE_KEY_CACHED_TODAY: str = "bloodwork_cached_today"
+pub const STORAGE_KEY_SHOW_INFO: str = "bloodwork_show_info"
 
 @derive(Eq)
 pub struct AppModel {
@@ -58,39 +118,210 @@ pub struct AppModel {
     pub tab: Tab = .Today,
     pub sync_status: SyncStatus = .Checking,
     pub health_version: str = "",
+    pub run_id: i64 = 0,
+    pub active_program_slug: str = "",
     pub program_name: str = "BLOODWORK",
     pub cycle_label: str = "CONNECTING...",
+    pub day_slot_id: i64 = 0,
+    pub logical_rel_day: i64 = 1,
+    pub cycle_number: i64 = 1,
+    pub is_rest_day: bool = false,
     pub day_title: str = "Today",
     pub block_label: str = "",
+    pub workout_tags: Vec<str> = [],
+    pub workout_notes: str = "",
+    pub prev_context_text: str = "",
+    pub pending_review_id: i64 = 0,
+    pub pending_review_text: str = "",
+    pub auto_closed_notice: str = "",
+    pub toast_msg: str = "",
+    pub show_info: bool = false,
+    pub show_settings: bool = false,
+    pub server_url_draft: str = "",
+    pub swap_card_idx: Option<u64> = .None,
+    pub swap_search: str = "",
+    pub swap_muscle: str = "All",
     pub cards: Vec<CardDraft> = [],
     pub programs: Vec<bloodwork.shared.ProgramSummaryDto> = [],
+    pub exercises: Vec<bloodwork.shared.ExerciseCatalogDto> = [],
     pub status_note: str = "",
     pub inset_top: f32 = 0.0,
     pub inset_bottom: f32 = 0.0,
+    pub session_seed: str = "s0",
     pub next_req_id: i64 = 1,
+    pub next_mut_seq: i64 = 1,
+    pub outbox: Vec<QueuedMutation> = [],
+    pub inflight_mut_req_id: i64 = 0,
     pub pending_health_id: i64 = 0,
     pub pending_today_id: i64 = 0,
     pub pending_programs_id: i64 = 0,
+    pub pending_exercises_id: i64 = 0,
+    pub pending_swap_bm_req_id: i64 = 0,
+    pub pending_swap_bm_card_idx: u64 = 0,
     pub pending_cmds: Vec<PlatformCmd> = [],
 }
 
 pub fn AppModel.new(server_url: str) -> AppModel {
-    let m = AppModel { server_url: server_url.clone() }
+    let m = AppModel {
+        server_url: server_url.clone(),
+        server_url_draft: server_url.clone(),
+    }
     enqueue_initial_sync(mut m)
     m
 }
 
+pub fn AppModel.apply_init_state(
+    mut m: AppModel,
+    seed: str,
+    server_url: str,
+    outbox_json: str,
+    cached_today_json: str,
+    show_info_val: str,
+) {
+    // Discard pre-init commands created by AppModel.new before local state hydrated.
+    m.pending_cmds = []
+    m.inflight_mut_req_id = 0
+    if seed.len() > 0 {
+        m.session_seed = seed.clone()
+    }
+    if server_url.len() > 0 {
+        m.server_url = server_url.trim()
+        m.server_url_draft = m.server_url.clone()
+    }
+    m.show_info = show_info_val == "1" || show_info_val == "true"
+
+    if outbox_json.len() > 0 {
+        try {
+            let restored = std.json.decode<Vec<QueuedMutation>>(outbox_json)?
+            m.outbox = restored
+        } catch {
+            std.json.Bad { .. } => { m.outbox = [] },
+        }
+    }
+    if cached_today_json.len() > 0 {
+        try {
+            let day = std.json.decode<bloodwork.shared.ActiveDayDto>(cached_today_json)?
+            apply_active_day(mut m, day)
+        } catch {
+            std.json.Bad { .. } => {},
+        }
+    }
+
+    // Flush any queued offline mutations before pulling fresh state.
+    pump_outbox(mut m)
+    enqueue_initial_sync(mut m)
+}
+
 pub fn enqueue_initial_sync(mut m: AppModel) {
     m.sync_status = .Checking
-    let h_id = m.next_req_id; m.next_req_id += 1
-    let t_id = m.next_req_id; m.next_req_id += 1
-    let p_id = m.next_req_id; m.next_req_id += 1
+    let h_id = next_id(mut m)
+    let t_id = next_id(mut m)
+    let p_id = next_id(mut m)
+    let e_id = next_id(mut m)
     m.pending_health_id = h_id
     m.pending_today_id = t_id
     m.pending_programs_id = p_id
-    m.pending_cmds.push(PlatformCmd { kind: "http_get", req_id: h_id, target: "/api/health" })
-    m.pending_cmds.push(PlatformCmd { kind: "http_get", req_id: t_id, target: "/api/today" })
-    m.pending_cmds.push(PlatformCmd { kind: "http_get", req_id: p_id, target: "/api/programs" })
+    m.pending_exercises_id = e_id
+    push_http_get(mut m, h_id, "/api/health")
+    push_http_get(mut m, t_id, "/api/today")
+    push_http_get(mut m, p_id, "/api/programs")
+    push_http_get(mut m, e_id, "/api/exercises")
+}
+
+priv fn enqueue_today_reload(mut m: AppModel) {
+    let t_id = next_id(mut m)
+    m.pending_today_id = t_id
+    push_http_get(mut m, t_id, "/api/today")
+}
+
+priv fn next_id(mut m: AppModel) -> i64 {
+    let id = m.next_req_id
+    m.next_req_id += 1
+    id
+}
+
+priv fn next_mut_id(mut m: AppModel) -> str {
+    let seq = m.next_mut_seq
+    m.next_mut_seq += 1
+    "${m.session_seed}-${seq}"
+}
+
+priv fn push_http_get(mut m: AppModel, req_id: i64, target: str) {
+    m.pending_cmds.push(PlatformCmd {
+        kind: "http_req",
+        req_id,
+        method: "GET",
+        target: target.clone(),
+        body: "",
+    })
+}
+
+priv fn push_save_storage(mut m: AppModel, key: str, value: str) {
+    m.pending_cmds.push(PlatformCmd {
+        kind: "save_storage",
+        req_id: 0,
+        method: "",
+        target: key.clone(),
+        body: value.clone(),
+    })
+}
+
+priv fn persist_outbox(mut m: AppModel) {
+    let encoded = std.json.encode(m.outbox)
+    push_save_storage(mut m, STORAGE_KEY_OUTBOX, encoded)
+}
+
+priv fn enqueue_mutation(
+    mut m: AppModel,
+    method: str,
+    path: str,
+    body: str,
+    coalesce_key: str,
+    reload_after: bool,
+) {
+    let mut_id = next_mut_id(mut m)
+    let item = QueuedMutation {
+        mutation_id: mut_id,
+        method: method.clone(),
+        path: path.clone(),
+        body: body.clone(),
+        coalesce_key: coalesce_key.clone(),
+        reload_after,
+    }
+
+    // Coalesce pending (not yet in-flight) mutations with the same key.
+    let start_idx: u64 = if m.inflight_mut_req_id != 0 { 1u64 } else { 0u64 }
+    let replaced = false
+    if coalesce_key.len() > 0 && m.outbox.len() > start_idx {
+        for i in start_idx..m.outbox.len() {
+            if m.outbox[i].coalesce_key == coalesce_key {
+                m.outbox[i] = item.clone()
+                replaced = true
+                break
+            }
+        }
+    }
+    if !replaced {
+        m.outbox.push(move item)
+    }
+    persist_outbox(mut m)
+    pump_outbox(mut m)
+}
+
+pub fn pump_outbox(mut m: AppModel) {
+    if m.inflight_mut_req_id != 0 || m.outbox.len() == 0 {
+        return
+    }
+    let req_id = next_id(mut m)
+    m.inflight_mut_req_id = req_id
+    let head = m.outbox[0]
+    m.pending_cmds.push(PlatformCmd {
+        kind: "http_req",
+        req_id,
+        method: head.method.clone(),
+        target: head.path.clone(),
+        body: head.body.clone(),
+    })
 }
 
 pub fn AppModel.take_cmd_json(mut m: AppModel) -> Option<str> {
@@ -111,6 +342,33 @@ pub fn AppModel.set_insets(mut m: AppModel, top: f32, bottom: f32) {
 }
 
 pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, body: str) {
+    // Handle queued offline mutation responses first.
+    if m.inflight_mut_req_id != 0 && req_id == m.inflight_mut_req_id {
+        m.inflight_mut_req_id = 0
+        if ok && status >= 200 && status < 300 {
+            let reload = if m.outbox.len() > 0 { m.outbox[0].reload_after } else { false }
+            let _ = try { m.outbox.remove(0)? } catch { std.NotFound => QueuedMutation { mutation_id: "", method: "", path: "", body: "" } }
+            persist_outbox(mut m)
+            m.sync_status = .Synced
+            m.status_note = ""
+            if m.outbox.len() > 0 {
+                pump_outbox(mut m)
+            } else if reload {
+                enqueue_today_reload(mut m)
+            }
+        } else if ok && status >= 400 && status < 500 {
+            let _ = try { m.outbox.remove(0)? } catch { std.NotFound => QueuedMutation { mutation_id: "", method: "", path: "", body: "" } }
+            persist_outbox(mut m)
+            m.status_note = "Rejected write (HTTP $status)"
+            m.toast_msg = "Server rejected change ($status)"
+            pump_outbox(mut m)
+        } else {
+            m.sync_status = .Offline
+            m.status_note = if ok { "Server error HTTP $status — queued" } else { "Offline — saved to queue" }
+        }
+        return
+    }
+
     if !ok || status < 200 || status >= 300 {
         m.sync_status = .Offline
         if m.cards.len() == 0 {
@@ -118,11 +376,13 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
         }
         return
     }
+
     if req_id == m.pending_health_id {
         try {
             let h = std.json.decode<bloodwork.shared.HealthDto>(body)?
             m.health_version = h.version
             m.sync_status = .Synced
+            pump_outbox(mut m)
         } catch {
             std.json.Bad { .. } => { m.status_note = "Invalid /api/health JSON" },
         }
@@ -132,6 +392,7 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
         try {
             let day = std.json.decode<bloodwork.shared.ActiveDayDto>(body)?
             apply_active_day(mut m, day)
+            push_save_storage(mut m, STORAGE_KEY_CACHED_TODAY, body)
             m.sync_status = .Synced
             m.status_note = ""
         } catch {
@@ -148,30 +409,166 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
         }
         return
     }
+    if req_id == m.pending_exercises_id {
+        try {
+            let exs = std.json.decode<Vec<bloodwork.shared.ExerciseCatalogDto>>(body)?
+            m.exercises = exs
+        } catch {
+            std.json.Bad { .. } => {},
+        }
+        return
+    }
+    if m.pending_swap_bm_req_id != 0 && req_id == m.pending_swap_bm_req_id {
+        m.pending_swap_bm_req_id = 0
+        let ci = m.pending_swap_bm_card_idx
+        if ci < m.cards.len() {
+            try {
+                let res = std.json.decode<bloodwork.shared.BenchmarkResDto>(body)?
+                apply_swap_benchmark(mut m, ci, res.benchmark)
+                enqueue_save_session(mut m, ci)
+            } catch {
+                std.json.Bad { .. } => {},
+            }
+        }
+        return
+    }
+}
+
+priv fn apply_swap_benchmark(mut m: AppModel, ci: u64, bm_opt: Option<bloodwork.shared.RoundBenchmark>) {
+    match bm_opt {
+        .None => {
+            m.cards[ci].benchmark_summary = ""
+            m.cards[ci].benchmark_clean_summary = ""
+            m.cards[ci].benchmark_compromised = false
+            m.cards[ci].benchmark_sub_note = ""
+            m.cards[ci].benchmark_tags = []
+        }
+        .Some(bm) => {
+            m.cards[ci].benchmark_summary = bm.summary.clone()
+            m.cards[ci].benchmark_clean_summary = bm.clean_summary.clone()
+            m.cards[ci].benchmark_compromised = bm.compromised
+            m.cards[ci].benchmark_sub_note = bm.last_sub_note.clone()
+            m.cards[ci].benchmark_tags = bm.tags.clone()
+            let src = if bm.compromised && bm.clean_sets.len() > 0 { bm.clean_sets.view_of() } else { bm.sets.view_of() }
+            if src.len() > 0 {
+                for si in 0u64..m.cards[ci].sets.len() {
+                    if !m.cards[ci].sets[si].completed {
+                        let bidx = if si < src.len() { si } else { src.len() - 1 }
+                        let bs = src[bidx]
+                        m.cards[ci].sets[si].weight_text = format_weight_input(bs.weight_x100, m.cards[ci].load_mode)
+                        m.cards[ci].sets[si].reps = bs.reps
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn format_tag_label(key: str) -> str {
+    match key {
+        "incomplete" => "Incomplete",
+        "sick" => "Sick",
+        "fatigued" => "Fatigued",
+        "poor_sleep" => "Poor Sleep",
+        "rushed" => "Rushed",
+        "sore" => "Sore",
+        "felt_strong" => "Felt Strong",
+        _ => key.clone(),
+    }
+}
+
+priv fn format_prev_context(ctx_opt: Option<bloodwork.shared.WorkoutContext>) -> str {
+    match ctx_opt {
+        .None => "",
+        .Some(ctx) => {
+            let cyc = ctx.cycle_number
+            let tag_str = ""
+            for i in 0u64..ctx.tags.len() {
+                if i > 0 { tag_str.push(", ") }
+                tag_str.push(format_tag_label(ctx.tags[i]))
+            }
+            if tag_str.len() > 0 && ctx.notes.len() > 0 {
+                "Last Cycle $cyc ($tag_str): ${ctx.notes}"
+            } else if tag_str.len() > 0 {
+                "Last Cycle $cyc: $tag_str"
+            } else if ctx.notes.len() > 0 {
+                "Last Cycle $cyc: ${ctx.notes}"
+            } else {
+                ""
+            }
+        }
+    }
+}
+
+priv fn format_weight_input(weight_x100: i64, load_mode: i64) -> str {
+    if load_mode == 1 { return "" }
+    if weight_x100 <= 0 { return "" }
+    let whole = weight_x100 / 100
+    let frac = weight_x100 % 100
+    if frac == 0 {
+        "$whole"
+    } else if frac % 10 == 0 {
+        let d = frac / 10
+        "$whole.$d"
+    } else if frac < 10 {
+        "$whole.0$frac"
+    } else {
+        "$whole.$frac"
+    }
 }
 
 priv fn apply_active_day(mut m: AppModel, day: bloodwork.shared.ActiveDayDto) {
+    m.run_id = day.run.id
+    m.active_program_slug = day.run.program_slug.clone()
     m.program_name = day.run.program_name.clone()
+    m.logical_rel_day = day.logical_rel_day
+    m.cycle_number = day.run.cycle_number
     let cyc = day.run.cycle_number
     let rel = day.logical_rel_day
     let tot = day.run.cycle_days
     m.cycle_label = "CYCLE $cyc · DAY $rel OF $tot"
+    m.auto_closed_notice = day.auto_closed_notice.clone()
+    match day.pending_review {
+        .Some(pr) => {
+            m.pending_review_id = pr.workout_log_id
+            m.pending_review_text = "Last ${pr.title} (Day ${pr.rel_day}) only logged ${pr.logged_exercises}/${pr.total_exercises} exercises."
+        }
+        .None => {
+            m.pending_review_id = 0
+            m.pending_review_text = ""
+        }
+    }
 
     let built: Vec<CardDraft> = []
     if day.parts.len() > 0 {
         let p0 = day.parts[0]
+        m.day_slot_id = p0.day_slot.id
+        m.is_rest_day = p0.day_slot.kind == "rest"
         m.day_title = p0.day_slot.title.clone()
         let wk = p0.day_slot.week_num
         m.block_label = "${p0.block.name} · Week $wk"
+        m.workout_tags = p0.workout_tags.clone()
+        m.workout_notes = p0.workout_notes.clone()
+        m.prev_context_text = format_prev_context(p0.prev_day_context)
+
         for g in p0.groups {
+            let round_idx = if g.pass_index > 0 { g.pass_index } else { 1 }
             for rx in g.prescriptions {
                 let srange = bloodwork.shared.format_sets_range(rx.sets_min, rx.sets_max)
                 let target_label = "$srange × ${rx.reps_display}"
                 let rest_label = bloodwork.shared.format_rest_pair(rx.rest_min, rx.rest_max)
                 let rest_txt = if rest_label.len() > 0 { "Rest $rest_label" } else { "" }
-                let bm_summary = match rx.benchmark {
-                    .Some(bm) => bm.summary.clone(),
-                    .None => "",
+                let bm_summary = ""
+                let bm_clean = ""
+                let bm_comp = false
+                let bm_sub = ""
+                let bm_tags: Vec<str> = []
+                if rx.benchmark is .Some(bm) {
+                    bm_summary = bm.summary.clone()
+                    bm_clean = bm.clean_summary.clone()
+                    bm_comp = bm.compromised
+                    bm_sub = bm.last_sub_note.clone()
+                    bm_tags = bm.tags.clone()
                 }
                 let video_url = if rx.exercise_video_url.len() > 0 {
                     rx.exercise_video_url.clone()
@@ -180,71 +577,345 @@ priv fn apply_active_day(mut m: AppModel, day: bloodwork.shared.ActiveDayDto) {
                 } else {
                     ""
                 }
-                let sets = build_initial_sets(rx)
+                let ex_id = rx.primary_exercise_id
+                let ex_name = rx.primary_exercise_name.clone()
+                let load_mode = rx.default_load_mode
+                if rx.current_session is .Some(sess) {
+                    if sess.exercise_id > 0 { ex_id = sess.exercise_id }
+                    if sess.exercise_name.len() > 0 { ex_name = sess.exercise_name.clone() }
+                    if sess.sets.len() > 0 { load_mode = sess.sets[0].load_mode }
+                }
+                let sets = build_initial_sets(rx, load_mode)
                 built.push(CardDraft {
+                    day_slot_id: p0.day_slot.id,
+                    round_index: round_idx,
                     prescription_id: rx.id,
-                    exercise_name: rx.primary_exercise_name.clone(),
+                    primary_exercise_id: rx.primary_exercise_id,
+                    exercise_id: ex_id,
+                    exercise_name: ex_name,
+                    load_mode,
                     target_label,
                     rest_label: rest_txt,
                     cue_label: rx.short_cue.clone(),
                     note_text: rx.exercise_notes.clone(),
+                    coaching_notes: rx.coaching_notes.clone(),
                     benchmark_summary: bm_summary,
+                    benchmark_clean_summary: bm_clean,
+                    benchmark_compromised: bm_comp,
+                    benchmark_sub_note: bm_sub,
+                    benchmark_tags: bm_tags,
                     video_url,
+                    alternatives: rx.alternatives.clone(),
+                    recent_swaps: rx.recent_swaps.clone(),
+                    editing_sets: false,
                     sets,
                 })
             }
         }
     } else {
+        m.day_slot_id = 0
+        m.is_rest_day = true
         m.day_title = "Rest Day"
         m.block_label = ""
+        m.workout_tags = []
+        m.workout_notes = ""
+        m.prev_context_text = ""
     }
     m.cards = built
+    m.swap_card_idx = .None
 }
 
-priv fn build_initial_sets(rx: bloodwork.shared.PrescriptionDto) -> Vec<SetDraft> {
+priv fn build_initial_sets(rx: bloodwork.shared.PrescriptionDto, load_mode: i64) -> Vec<SetDraft> {
     let out: Vec<SetDraft> = []
     if rx.current_session is .Some(sess) {
-        for s in sess.sets {
-            let wt = bloodwork.shared.format_weight_lb(s.weight_x100, bloodwork.shared.LoadMode.from_code(s.load_mode))
-            out.push(SetDraft { set_index: s.set_index, weight_text: wt, reps: s.reps, completed: s.completed })
+        if sess.sets.len() > 0 {
+            for s in sess.sets {
+                let wt = format_weight_input(s.weight_x100, s.load_mode)
+                out.push(SetDraft { set_index: s.set_index, weight_text: wt, reps: s.reps, completed: s.completed })
+            }
+            return out
         }
-        return out
     }
     if rx.benchmark is .Some(bm) {
         let src = if bm.compromised && bm.clean_sets.len() > 0 { bm.clean_sets.view_of() } else { bm.sets.view_of() }
-        for s in src {
-            let wt = bloodwork.shared.format_weight_lb(s.weight_x100, bloodwork.shared.LoadMode.from_code(s.load_mode))
-            out.push(SetDraft { set_index: s.set_index, weight_text: wt, reps: s.reps, completed: false })
+        if src.len() > 0 {
+            for s in src {
+                let wt = format_weight_input(s.weight_x100, load_mode)
+                out.push(SetDraft { set_index: s.set_index, weight_text: wt, reps: s.reps, completed: false })
+            }
+            return out
         }
-        return out
     }
     let count = if rx.sets_min > 0 { rx.sets_min } else { 3 }
     for i in 0..count {
-        out.push(SetDraft { set_index: i + 1, weight_text: "—", reps: 0, completed: false })
+        out.push(SetDraft { set_index: i + 1, weight_text: "", reps: 0, completed: false })
     }
     out
 }
 
+priv fn enqueue_save_session(mut m: AppModel, ci: u64) {
+    if ci >= m.cards.len() || m.run_id <= 0 { return }
+    let card = m.cards[ci]
+    let payload_sets: Vec<bloodwork.shared.SetEntry> = []
+    let all_done = card.sets.len() > 0
+    for si in 0u64..card.sets.len() {
+        let s = card.sets[si]
+        if !s.completed { all_done = false }
+        let wx = if card.load_mode == 1 { 0 } else { bloodwork.shared.parse_weight_x100(s.weight_text) }
+        payload_sets.push(bloodwork.shared.SetEntry {
+            id: 0,
+            session_id: 0,
+            set_index: si.to_i64() + 1,
+            reps: s.reps,
+            weight_x100: wx,
+            load_mode: card.load_mode,
+            rpe_tenth: 0,
+            completed: s.completed,
+        })
+    }
+    let status = if all_done { "completed" } else { "in_progress" }
+    let req = bloodwork.shared.SaveSessionReqDto {
+        mutation_id: next_mut_id(mut m),
+        run_id: m.run_id,
+        day_slot_id: card.day_slot_id,
+        rel_day: m.logical_rel_day,
+        cycle_number: m.cycle_number,
+        prescription_id: card.prescription_id,
+        exercise_id: card.exercise_id,
+        round_index: card.round_index,
+        status,
+        notes: "",
+        sets: payload_sets,
+    }
+    let body = std.json.encode(req)
+    let ckey = "sess:${card.prescription_id}"
+    enqueue_mutation(mut m, "PUT", "/api/workouts/session", body, ckey, false)
+}
+
+priv fn enqueue_save_context(mut m: AppModel) {
+    if m.run_id <= 0 || m.day_slot_id <= 0 { return }
+    let req = bloodwork.shared.SaveWorkoutContextReqDto {
+        mutation_id: next_mut_id(mut m),
+        run_id: m.run_id,
+        day_slot_id: m.day_slot_id,
+        rel_day: m.logical_rel_day,
+        cycle_number: m.cycle_number,
+        tags: m.workout_tags.clone(),
+        notes: m.workout_notes.clone(),
+    }
+    let body = std.json.encode(req)
+    let ckey = "ctx:${m.day_slot_id}"
+    enqueue_mutation(mut m, "PUT", "/api/workouts/context", body, ckey, false)
+}
+
+priv fn find_exercise_meta(m: AppModel, ex_id: i64) -> Option<(str, i64)> {
+    for ex in m.exercises {
+        if ex.id == ex_id { return .Some((ex.name.clone(), ex.default_load_mode)) }
+    }
+    for card in m.cards {
+        for ex in card.alternatives {
+            if ex.id == ex_id { return .Some((ex.name.clone(), ex.default_load_mode)) }
+        }
+        for ex in card.recent_swaps {
+            if ex.id == ex_id { return .Some((ex.name.clone(), ex.default_load_mode)) }
+        }
+    }
+    .None
+}
+
 pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
-        .SelectTab(t) => { m.tab = t }
-        .Refresh => enqueue_initial_sync(mut m),
+        .SelectTab(t) => {
+            m.tab = t
+            m.swap_card_idx = .None
+            m.show_settings = false
+        }
+        .Refresh => {
+            pump_outbox(mut m)
+            enqueue_initial_sync(mut m)
+        }
+        .ToggleShowInfo => {
+            m.show_info = !m.show_info
+            let v = if m.show_info { "1" } else { "0" }
+            push_save_storage(mut m, STORAGE_KEY_SHOW_INFO, v)
+        }
+        .ToggleSettings => {
+            m.show_settings = !m.show_settings
+            if m.show_settings {
+                m.server_url_draft = m.server_url.clone()
+            }
+        }
+        .SetServerUrlDraft(txt) => {
+            m.server_url_draft = txt
+        }
+        .SaveServerUrl => {
+            let trimmed = m.server_url_draft.trim()
+            m.server_url = trimmed.clone()
+            m.server_url_draft = trimmed.clone()
+            push_save_storage(mut m, STORAGE_KEY_SERVER_URL, trimmed)
+            m.show_settings = false
+            m.toast_msg = "Server URL saved"
+            pump_outbox(mut m)
+            enqueue_initial_sync(mut m)
+        }
+        .FlushQueue => {
+            pump_outbox(mut m)
+        }
         .ToggleSet(ci, si) => {
             if ci < m.cards.len() && si < m.cards[ci].sets.len() {
                 m.cards[ci].sets[si].completed = !m.cards[ci].sets[si].completed
+                enqueue_save_session(mut m, ci)
             }
         }
         .StepReps(ci, si, delta) => {
             if ci < m.cards.len() && si < m.cards[ci].sets.len() {
                 let next = m.cards[ci].sets[si].reps + delta
                 m.cards[ci].sets[si].reps = if next < 0 { 0 } else { next }
+                enqueue_save_session(mut m, ci)
+            }
+        }
+        .SetWeight(ci, si, txt) => {
+            if ci < m.cards.len() && si < m.cards[ci].sets.len() {
+                m.cards[ci].sets[si].weight_text = txt
+                enqueue_save_session(mut m, ci)
+            }
+        }
+        .ToggleEditSets(ci) => {
+            if ci < m.cards.len() {
+                m.cards[ci].editing_sets = !m.cards[ci].editing_sets
+            }
+        }
+        .AddSet(ci) => {
+            if ci < m.cards.len() {
+                let n = m.cards[ci].sets.len()
+                let wt = if n > 0 { m.cards[ci].sets[n - 1].weight_text.clone() } else { "" }
+                let rp = if n > 0 { m.cards[ci].sets[n - 1].reps } else { 0 }
+                m.cards[ci].sets.push(SetDraft {
+                    set_index: n.to_i64() + 1,
+                    weight_text: wt,
+                    reps: rp,
+                    completed: false,
+                })
+                enqueue_save_session(mut m, ci)
+            }
+        }
+        .RemoveSet(ci) => {
+            if ci < m.cards.len() && m.cards[ci].sets.len() > 1 {
+                let last_idx = m.cards[ci].sets.len() - 1
+                let _ = try { m.cards[ci].sets.remove(last_idx)? } catch { std.NotFound => SetDraft { set_index: 1, weight_text: "", reps: 0, completed: false } }
+                enqueue_save_session(mut m, ci)
             }
         }
         .OpenVideo(ci) => {
             if ci < m.cards.len() && m.cards[ci].video_url.len() > 0 {
                 let url = m.cards[ci].video_url.clone()
-                m.pending_cmds.push(PlatformCmd { kind: "open_url", req_id: 0, target: url })
+                m.pending_cmds.push(PlatformCmd { kind: "open_url", req_id: 0, method: "", target: url, body: "" })
             }
+        }
+        .OpenSwap(ci) => {
+            if ci < m.cards.len() {
+                m.swap_card_idx = .Some(ci)
+                m.swap_search = ""
+                m.swap_muscle = "All"
+            }
+        }
+        .CloseSwap => {
+            m.swap_card_idx = .None
+        }
+        .SetSwapSearch(txt) => {
+            m.swap_search = txt
+        }
+        .SetSwapMuscle(mus) => {
+            m.swap_muscle = mus
+        }
+        .ApplySwap(new_ex_id) => {
+            if m.swap_card_idx is .Some(ci) {
+                if ci < m.cards.len() {
+                    if find_exercise_meta(m, new_ex_id) is .Some((new_name, new_mode)) {
+                        m.cards[ci].exercise_id = new_ex_id
+                        m.cards[ci].exercise_name = new_name
+                        m.cards[ci].load_mode = new_mode
+                        m.swap_card_idx = .None
+                        enqueue_save_session(mut m, ci)
+                        let rx_id = m.cards[ci].prescription_id
+                        let bm_req = next_id(mut m)
+                        m.pending_swap_bm_req_id = bm_req
+                        m.pending_swap_bm_card_idx = ci
+                        push_http_get(mut m, bm_req, "/api/exercises/$new_ex_id/benchmark?prescription_id=$rx_id")
+                    }
+                }
+            }
+        }
+        .ToggleTag(tag_key) => {
+            let found = false
+            let next_tags: Vec<str> = []
+            for t in m.workout_tags {
+                if t == tag_key {
+                    found = true
+                } else {
+                    next_tags.push(t.clone())
+                }
+            }
+            if !found {
+                next_tags.push(tag_key)
+            }
+            m.workout_tags = next_tags
+            enqueue_save_context(mut m)
+        }
+        .SetWorkoutNotes(txt) => {
+            m.workout_notes = txt
+        }
+        .SaveWorkoutNotes => {
+            enqueue_save_context(mut m)
+            m.toast_msg = "Note saved"
+        }
+        .FinishWorkout => {
+            if m.run_id > 0 && m.day_slot_id > 0 {
+                let req = bloodwork.shared.CompleteDayReqDto {
+                    mutation_id: next_mut_id(mut m),
+                    run_id: m.run_id,
+                    day_slot_id: m.day_slot_id,
+                    rel_day: m.logical_rel_day,
+                    cycle_number: m.cycle_number,
+                    has_context: true,
+                    tags: m.workout_tags.clone(),
+                    notes: m.workout_notes.clone(),
+                }
+                let body = std.json.encode(req)
+                m.toast_msg = "Day complete — advancing"
+                enqueue_mutation(mut m, "POST", "/api/workouts/complete-day", body, "", true)
+            }
+        }
+        .SkipDay => {
+            if m.run_id > 0 {
+                let req = bloodwork.shared.SkipDayReqDto { mutation_id: next_mut_id(mut m) }
+                let body = std.json.encode(req)
+                let rid = m.run_id
+                m.toast_msg = "Day skipped"
+                enqueue_mutation(mut m, "POST", "/api/runs/$rid/skip", body, "", true)
+            }
+        }
+        .ResolveReview => {
+            if m.pending_review_id > 0 {
+                let wid = m.pending_review_id
+                let req = bloodwork.shared.ResolveReviewReqDto {
+                    mutation_id: next_mut_id(mut m),
+                    has_context: false,
+                    tags: [],
+                    notes: "",
+                }
+                let body = std.json.encode(req)
+                m.pending_review_id = 0
+                m.pending_review_text = ""
+                enqueue_mutation(mut m, "POST", "/api/workouts/$wid/resolve-review", body, "", true)
+            }
+        }
+        .StartProgram(slug) => {
+            let req = bloodwork.shared.StartRunReqDto { program_slug: slug.clone(), block_order: [] }
+            let body = std.json.encode(req)
+            m.tab = .Today
+            m.toast_msg = "Starting program..."
+            enqueue_mutation(mut m, "POST", "/api/runs", body, "", true)
         }
     }
     move cmds

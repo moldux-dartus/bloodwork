@@ -1,33 +1,102 @@
 namespace bloodwork.ui
 
-test "AppModel decodes /api/today and toggles sets headlessly" {
-    let m = AppModel.new("http://127.0.0.1:8080")
-    assert m.pending_cmds.len() == 3
+priv fn sample_today_json() -> str {
+    r#"{"run":{"id":1,"program_id":1,"program_slug":"generic-bulking-routine","program_name":"Generic Bulking Routine","cycle_days":7,"allow_block_reorder":false,"cycle_number":2,"current_rel_day":1,"block_order_json":"[]","started_at":1,"active":true,"day_entered_at":1},"logical_rel_day":1,"mapped_rel_day":1,"reference_links":[],"parts":[{"day_slot":{"id":10,"program_id":1,"block_id":1,"rel_day":1,"week_num":1,"day_in_week":1,"day_part":"full","kind":"training","title":"Lower A","diet_note":"","flavor_note":""},"block":{"id":1,"program_id":1,"ordinal":1,"name":"Upper/Lower","week_start":1,"week_end":1,"description":"","notes":""},"workout_log_id":0,"workout_completed_at":0,"workout_notes":"","workout_tags":[],"prev_day_context":{"cycle_number":1,"rel_day":1,"completed_at":1,"tags":["fatigued"],"notes":"Short on sleep"},"groups":[{"id":1,"ordinal":1,"kind":"straight","label":"","rounds_min":1,"rounds_max":1,"pass_index":1,"prescriptions":[{"id":10,"ordinal":1,"primary_exercise_id":1,"primary_exercise_name":"Barbell Back Squat","primary_muscle":"Quads","default_load_mode":0,"exercise_notes":"Brace hard","exercise_video_url":"https://example.com/squat","sets_min":3,"sets_max":4,"reps_display":"6-8","rpe_min":0,"rpe_max":0,"rest_min":180,"rest_max":180,"goal":"","short_cue":"1-2 RIR","coaching_notes":"","swap_notes":"","alternatives":[{"id":2,"slug":"leg-press","name":"Leg Press","primary_muscle":"Quads","equipment_note":"","default_load_mode":0,"custom_notes":"","custom_video_url":""}],"recent_swaps":[],"links":[],"benchmark":{"source_label":"Prev Day 1","completed_at":1,"summary":"8, 8, 7 @ 225","sets":[{"id":1,"session_id":1,"set_index":1,"reps":8,"weight_x100":22500,"load_mode":0,"rpe_tenth":0,"completed":true}],"tags":["sick"],"compromised":true,"clean_source_label":"Last clean","clean_summary":"8, 8, 8 @ 245","clean_sets":[{"id":2,"session_id":2,"set_index":1,"reps":8,"weight_x100":24500,"load_mode":0,"rpe_tenth":0,"completed":true}],"last_sub_note":""},"current_session":null}]}]}],"editing_workout_id":0,"auto_closed_notice":"","pending_review":null,"cardio_logs":[]}"#
+}
 
-    let h_id = m.pending_health_id
-    let t_id = m.pending_today_id
-    apply_http_response(mut m, h_id, true, 200, r#"{"status":"ok","version":"0.1.5"}"#)
-    assert m.sync_status == .Synced
-    assert m.health_version == "0.1.5"
+test "AppModel full Milestone 1 logging, offline queue, swap, settings, and headless render" {
+    let m = AppModel.new("")
+    assert m.pending_cmds.len() == 4
 
-    let sample_today = r#"{"run":{"id":1,"program_id":1,"program_slug":"generic-bulking-routine","program_name":"Generic Bulking Routine","cycle_days":7,"allow_block_reorder":false,"cycle_number":2,"current_rel_day":1,"block_order_json":"[]","started_at":1,"active":true,"day_entered_at":1},"logical_rel_day":1,"mapped_rel_day":1,"reference_links":[],"parts":[{"day_slot":{"id":1,"program_id":1,"block_id":1,"rel_day":1,"week_num":1,"day_in_week":1,"day_part":"full","kind":"training","title":"Lower A","diet_note":"","flavor_note":""},"block":{"id":1,"program_id":1,"ordinal":1,"name":"Upper/Lower","week_start":1,"week_end":1,"description":"","notes":""},"workout_log_id":0,"workout_completed_at":0,"workout_notes":"","workout_tags":[],"prev_day_context":null,"groups":[{"id":1,"ordinal":1,"kind":"straight","label":"","rounds_min":1,"rounds_max":1,"pass_index":1,"prescriptions":[{"id":10,"ordinal":1,"primary_exercise_id":1,"primary_exercise_name":"Barbell Back Squat","primary_muscle":"Quads","default_load_mode":0,"exercise_notes":"Brace hard","exercise_video_url":"","sets_min":3,"sets_max":4,"reps_display":"6-8","rpe_min":0,"rpe_max":0,"rest_min":180,"rest_max":180,"goal":"","short_cue":"1-2 RIR","coaching_notes":"","swap_notes":"","alternatives":[],"recent_swaps":[],"links":[],"benchmark":{"source_label":"Prev Day 1","completed_at":1,"summary":"8, 8, 7 @ 225","sets":[{"id":1,"session_id":1,"set_index":1,"reps":8,"weight_x100":22500,"load_mode":0,"rpe_tenth":0,"completed":true}],"tags":[],"compromised":false,"clean_source_label":"","clean_summary":"","clean_sets":[],"last_sub_note":""},"current_session":null}]}]}],"editing_workout_id":0,"auto_closed_notice":"","pending_review":null,"cardio_logs":[]}"#
-    apply_http_response(mut m, t_id, true, 200, sample_today)
-    assert m.day_title == "Lower A"
+    // Hydrate cached Today + show_info via apply_init_state
+    m.apply_init_state("test1", "http://192.168.8.2:8083", "", sample_today_json(), "1")
+    assert m.server_url == "http://192.168.8.2:8083"
+    assert m.show_info
     assert m.cards.len() == 1
-    assert m.cards[0].exercise_name == "Barbell Back Squat"
-    assert m.cards[0].sets[0].reps == 8
-    assert !m.cards[0].sets[0].completed
+    assert m.cards[0].sets[0].weight_text == "245" // autopopulated from clean_sets
+    assert m.prev_context_text.contains("Short on sleep")
+    m.pending_cmds = []
 
-    let cmds = ui.Cmds.new<Msg>()
-    let _ = app_on(mut m, .ToggleSet(0, 0), move cmds)
-    assert m.cards[0].sets[0].completed
+    // Edit weight + step reps + toggle set -> enqueues & coalesces session PUT
+    let _ = app_on(mut m, .SetWeight(0, 0, "250.5"), ui.Cmds.new<Msg>())
+    assert m.cards[0].sets[0].weight_text == "250.5"
+    assert m.outbox.len() == 1
+    assert m.inflight_mut_req_id != 0
 
-    let cmds2 = ui.Cmds.new<Msg>()
-    let _ = app_on(mut m, .StepReps(0, 0, 1), move cmds2)
+    let _ = app_on(mut m, .StepReps(0, 0, 1), ui.Cmds.new<Msg>())
     assert m.cards[0].sets[0].reps == 9
+    // Second write queues behind in-flight item
+    assert m.outbox.len() == 2
 
-    // Verify headless draw runs cleanly with zero traps
-    let win = ui.Scene.open<Msg>(128, 390.0, 844.0)
+    // Third write coalesces into outbox[1] instead of growing unboundedly
+    let _ = app_on(mut m, .ToggleSet(0, 0), ui.Cmds.new<Msg>())
+    assert m.cards[0].sets[0].completed
+    assert m.outbox.len() == 2
+
+    // Failed network response keeps item in outbox and marks Offline
+    let fail_id = m.inflight_mut_req_id
+    apply_http_response(mut m, fail_id, false, 0, "")
+    assert m.sync_status == .Offline
+    assert m.outbox.len() == 2
+
+    // Retry succeeds and pumps second coalesced mutation
+    pump_outbox(mut m)
+    let ok1 = m.inflight_mut_req_id
+    apply_http_response(mut m, ok1, true, 200, r#"{"workout_log_id":1,"session_id":1,"duplicate":false,"summary":"9 @ 250.5"}"#)
+    assert m.sync_status == .Synced
+    assert m.outbox.len() == 1
+    let ok2 = m.inflight_mut_req_id
+    apply_http_response(mut m, ok2, true, 200, r#"{"workout_log_id":1,"session_id":1,"duplicate":false,"summary":"9 @ 250.5"}"#)
+    assert m.outbox.len() == 0
+
+    // Add / Remove set via folded edit mode
+    let _ = app_on(mut m, .ToggleEditSets(0), ui.Cmds.new<Msg>())
+    assert m.cards[0].editing_sets
+    let _ = app_on(mut m, .AddSet(0), ui.Cmds.new<Msg>())
+    assert m.cards[0].sets.len() == 2
+    let _ = app_on(mut m, .RemoveSet(0), ui.Cmds.new<Msg>())
+    assert m.cards[0].sets.len() == 1
+
+    // Toggle tag + workout note
+    let _ = app_on(mut m, .ToggleTag("fatigued"), ui.Cmds.new<Msg>())
+    assert m.workout_tags.len() == 1
+    let _ = app_on(mut m, .SetWorkoutNotes("Knee felt tight"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SaveWorkoutNotes, ui.Cmds.new<Msg>())
+
+    // Swap exercise -> fetches benchmark
+    let _ = app_on(mut m, .OpenSwap(0), ui.Cmds.new<Msg>())
+    assert m.swap_card_idx == .Some(0)
+    let _ = app_on(mut m, .ApplySwap(2), ui.Cmds.new<Msg>())
+    assert m.cards[0].exercise_id == 2
+    assert m.cards[0].exercise_name == "Leg Press"
+    assert m.pending_swap_bm_req_id != 0
+
+    // Render Today, Swap, Settings, and Programs headlessly with zero traps
+    let win = ui.Scene.open<Msg>(256, 390.0, 844.0)
     let sh = ui.FakeShell {}
     let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    let _ = app_on(mut m, .OpenSwap(0), ui.Cmds.new<Msg>())
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+    let _ = app_on(mut m, .CloseSwap, ui.Cmds.new<Msg>())
+
+    let _ = app_on(mut m, .ToggleSettings, ui.Cmds.new<Msg>())
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+    let _ = app_on(mut m, .SetServerUrlDraft("http://192.168.8.2:8083"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SaveServerUrl, ui.Cmds.new<Msg>())
+    assert !m.show_settings
+
+    // Finish workout sets reload_after
+    m.outbox = []
+    m.inflight_mut_req_id = 0
+    let _ = app_on(mut m, .FinishWorkout, ui.Cmds.new<Msg>())
+    assert m.outbox.len() == 1
+    assert m.outbox[0].reload_after
+
+    // Start program queues POST /api/runs and switches to Today
+    m.tab = .Programs
+    let _ = app_on(mut m, .StartProgram("phat"), ui.Cmds.new<Msg>())
+    assert m.tab == .Today
+    assert m.outbox.len() == 2
+    assert m.outbox[1].path == "/api/runs"
 }

@@ -196,3 +196,131 @@ priv fn format_seconds_short(sec: i64) -> str {
         "${sec}s"
     }
 }
+
+// --- Client-facing request/response DTOs (Milestone 1) ---
+
+@derive(Eq, Show, std.Json)
+pub struct SaveSessionReqDto {
+    pub mutation_id: str,
+    pub run_id: i64,
+    pub day_slot_id: i64,
+    pub rel_day: i64,
+    pub cycle_number: i64,
+    pub prescription_id: i64,
+    pub exercise_id: i64,
+    pub round_index: i64,
+    pub status: str,
+    pub notes: str,
+    pub sets: Vec<SetEntry>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SaveSessionResDto {
+    pub workout_log_id: i64,
+    pub session_id: i64,
+    pub duplicate: bool,
+    pub summary: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SaveWorkoutContextReqDto {
+    pub mutation_id: str,
+    pub run_id: i64,
+    pub day_slot_id: i64,
+    pub rel_day: i64,
+    pub cycle_number: i64,
+    pub tags: Vec<str>,
+    pub notes: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct CompleteDayReqDto {
+    pub mutation_id: str = "",
+    pub run_id: i64,
+    pub day_slot_id: i64,
+    pub rel_day: i64,
+    pub cycle_number: i64,
+    pub has_context: bool = false,
+    pub tags: Vec<str> = [],
+    pub notes: str = "",
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct CompleteWorkoutResDto {
+    pub workout_log_id: i64,
+    pub next_rel_day: i64,
+    pub next_cycle_number: i64,
+    pub duplicate: bool,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ResolveReviewReqDto {
+    pub mutation_id: str = "",
+    pub has_context: bool = false,
+    pub tags: Vec<str> = [],
+    pub notes: str = "",
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SkipDayReqDto {
+    pub mutation_id: str = "",
+}
+
+@derive(Eq, Show, std.Json)
+pub struct StartRunReqDto {
+    pub program_slug: str,
+    pub block_order: Vec<i64> = [],
+}
+
+@derive(Eq, Show, std.Json)
+pub struct BenchmarkResDto {
+    pub benchmark: Option<RoundBenchmark> = .None,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ExerciseCatalogDto {
+    pub id: i64,
+    pub slug: str,
+    pub name: str,
+    pub primary_muscle: str,
+    pub equipment_note: str,
+    pub default_load_mode: i64,
+    pub custom_notes: str,
+    pub custom_video_url: str,
+    pub logged_count: i64 = 0,
+}
+
+/// Parses trimmed decimal lb text (e.g. "135" -> 13500, "22.5" -> 2250, "135.25" -> 13525).
+/// Empty, negative, or non-numeric strings return 0. Fractional digits past 2 are truncated.
+pub fn parse_weight_x100(raw: str) -> i64 {
+    let s = raw.trim()
+    if s.len() == 0 { return 0 }
+    if s.byte(0) == 45u8 { return 0 } // leading '-'
+    let whole: i64 = 0
+    let frac: i64 = 0
+    let frac_digits: i64 = 0
+    let seen_dot = false
+    let seen_digit = false
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b == 46u8 { // '.'
+            if seen_dot { return 0 }
+            seen_dot = true
+        } else if b >= 48u8 && b <= 57u8 {
+            let d = (b - 48u8).to_i64()
+            seen_digit = true
+            if !seen_dot {
+                if whole > 1000000 { return 100000000 }
+                whole = whole * 10 + d
+            } else if frac_digits < 2 {
+                frac = frac * 10 + d
+                frac_digits += 1
+            }
+        } else {
+            return 0
+        }
+    }
+    if !seen_digit { return 0 }
+    let scaled_frac = if frac_digits == 1 { frac * 10 } else { frac }
+    whole * 100 + scaled_frac
+}

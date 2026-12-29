@@ -1,0 +1,695 @@
+namespace bloodwork.ui
+
+priv fn str_contains_ci(haystack: str, needle: str) -> bool {
+    let q = needle.trim()
+    if q.len() == 0 { return true }
+    let hn = haystack.len()
+    let qn = q.len()
+    if qn > hn { return false }
+    for start in 0u64..(hn - qn + 1) {
+        let matched = true
+        for j in 0u64..qn {
+            let hb = haystack.byte(start + j)
+            let qb = q.byte(j)
+            let hl = if hb >= 65u8 && hb <= 90u8 { hb + 32u8 } else { hb }
+            let ql = if qb >= 65u8 && qb <= 90u8 { qb + 32u8 } else { qb }
+            if hl != ql {
+                matched = false
+                break
+            }
+        }
+        if matched { return true }
+    }
+    false
+}
+
+priv fn has_tag(tags: [str], key: str) -> bool {
+    for t in tags {
+        if t == key { return true }
+    }
+    false
+}
+
+pub fn draw_today(m: AppModel, mut v: ui.View<Msg>) {
+    if m.swap_card_idx is .Some(ci) {
+        draw_swap_panel(m, ci, mut v)
+        return
+    }
+
+    let day_card_st = v.style(ui.Style {
+        bg: .Some(c_card()),
+        radius: 12.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.all(14.0),
+    })
+    let day_title_st = v.style(ui.Style { font: font_semi(20.0), color: .Some(c_text()) })
+    let sub_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(c_text_dim()) })
+
+    v.col("day_banner", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: day_card_st }) { mut v =>
+        v.text("day_title", m.day_title, day_title_st)
+        if m.block_label.len() > 0 {
+            v.text("day_block", m.block_label, sub_st)
+        }
+        if m.auto_closed_notice.len() > 0 {
+            let n_st = v.style(ui.Style { font: font_body(12.0), color: .Some(c_text_soft()) })
+            v.text("auto_closed", m.auto_closed_notice, n_st)
+        }
+        if m.status_note.len() > 0 {
+            let note_st = v.style(ui.Style { font: font_body(12.0), color: .Some(c_crimson_soft()) })
+            v.text("day_note", m.status_note, note_st)
+        }
+    }
+
+    if m.prev_context_text.len() > 0 {
+        let slate_st = v.style(ui.Style {
+            bg: .Some(c_slate_bg()),
+            radius: 10.0,
+            corners: .Squircle,
+            border_w: 1.0,
+            border: .Some(c_slate_border()),
+            pad: ui.Insets.xy(12.0, 9.0),
+        })
+        let slate_txt = v.style(ui.Style { font: font_body(12.0), color: .Some(c_text_soft()) })
+        v.row("prev_ctx", ui.Box { w: .Fill, h: .Hug, style: slate_st }) { mut v =>
+            v.text("prev_ctx_t", m.prev_context_text, slate_txt)
+        }
+    }
+
+    if m.pending_review_id > 0 {
+        let rev_st = v.style(ui.Style {
+            bg: .Some(c_slate_bg()),
+            radius: 10.0,
+            corners: .Squircle,
+            border_w: 1.0,
+            border: .Some(c_slate_border()),
+            pad: ui.Insets.xy(12.0, 10.0),
+        })
+        let rev_txt = v.style(ui.Style { font: font_body(12.0), color: .Some(c_text_soft()) })
+        let dis_st = v.style(ui.Style {
+            bg: .Some(c_raised()),
+            radius: 6.0,
+            corners: .Squircle,
+            border_w: 1.0,
+            border: .Some(c_border()),
+            pad: ui.Insets.xy(10.0, 6.0),
+        })
+        let dis_txt = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text()) })
+        v.row("pend_rev", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: rev_st }) { mut v =>
+            v.col("pend_rev_c", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                v.text("pend_rev_t", m.pending_review_text, rev_txt)
+            }
+            v.row("pend_rev_btn", ui.Box { w: .Hug, h: .Hug, align: .Center, justify: .Center, style: dis_st }) { mut v =>
+                v.text("pend_rev_bt", "OK", dis_txt)
+                v.on_click(.ResolveReview)
+            }
+        }
+    }
+
+    if m.cards.len() == 0 {
+        let empty_st = v.style(ui.Style {
+            bg: .Some(c_card()),
+            radius: 12.0,
+            corners: .Squircle,
+            border_w: 1.0,
+            border: .Some(c_border()),
+            pad: ui.Insets.all(16.0),
+        })
+        let body_st = v.style(ui.Style { font: font_body(13.0), color: .Some(c_text_soft()) })
+        let retry_st = v.style(ui.Style {
+            bg: .Some(c_crimson()),
+            radius: 8.0,
+            corners: .Squircle,
+            pad: ui.Insets.xy(14.0, 10.0),
+        })
+        let retry_txt_st = v.style(ui.Style { font: font_semi(13.0), color: .Some(c_text()) })
+        let msg = if m.is_rest_day {
+            "Rest day — log recovery notes below or skip ahead when ready."
+        } else {
+            "Tap Refresh to load today's workout from your Bloodwork server."
+        }
+        v.col("empty_card", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: empty_st }) { mut v =>
+            v.text("empty_msg", msg, body_st)
+            v.row("retry_btn", ui.Box { w: .Hug, h: .Hug, align: .Center, justify: .Center, style: retry_st }) { mut v =>
+                v.text("retry_lbl", "Refresh", retry_txt_st)
+                v.on_click(.Refresh)
+            }
+        }
+        if m.run_id > 0 && m.day_slot_id > 0 {
+            draw_context_footer(m, mut v)
+        }
+        return
+    }
+
+    for ci in 0..m.cards.len() {
+        draw_exercise_card(m, ci, m.cards[ci], mut v)
+    }
+
+    if m.run_id > 0 && m.day_slot_id > 0 {
+        draw_context_footer(m, mut v)
+    }
+}
+
+priv fn draw_exercise_card(m: AppModel, ci: u64, card: CardDraft, mut v: ui.View<Msg>) {
+    let card_st = v.style(ui.Style {
+        bg: .Some(c_card()),
+        radius: 12.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.all(14.0),
+    })
+    let name_st = v.style(ui.Style { font: font_semi(15.0), color: .Some(c_text()) })
+    let targ_st = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 10.0,
+        corners: .Capsule,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(12.0, 4.0),
+    })
+    let targ_txt_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_soft()) })
+    let act_st = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 7.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(12.0, 5.0),
+    })
+    let act_on_st = v.style(ui.Style {
+        bg: .Some(c_crimson_bg()),
+        radius: 7.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_crimson_border()),
+        pad: ui.Insets.xy(12.0, 5.0),
+    })
+    let act_txt_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_soft()) })
+    let act_on_txt = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_crimson_soft()) })
+    let vid_st = v.style(ui.Style {
+        bg: .Some(c_crimson_bg()),
+        radius: 8.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_crimson_border()),
+        pad: ui.Insets.xy(11.0, 4.0),
+    })
+    let vid_txt_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_crimson_soft()) })
+    let note_st = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 8.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(10.0, 7.0),
+    })
+    let note_txt_st = v.style(ui.Style { font: font_body(12.0), color: .Some(c_text_soft()) })
+    let bm_txt_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(c_text_dim()) })
+    let bm_slate_st = v.style(ui.Style {
+        bg: .Some(c_slate_bg()),
+        radius: 8.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_slate_border()),
+        pad: ui.Insets.xy(10.0, 6.0),
+    })
+    let bm_slate_txt = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_soft()) })
+
+    let has_bm_ctx = card.benchmark_tags.len() > 0 || card.benchmark_sub_note.len() > 0
+
+    v.col("ex_$ci", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }) { mut v =>
+        // Title row: Exercise name + inline target pill, Swap, and folded Edit button (no muscle subtitle)
+        v.row("ex_hdr_$ci", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+            v.text("ex_name_$ci", card.exercise_name, name_st)
+            v.row("ex_targ_$ci", ui.Box { w: .Hug, h: .Hug, style: targ_st }) { mut v =>
+                v.text("ex_tt_$ci", card.target_label, targ_txt_st)
+            }
+            v.space()
+            v.row("ex_swap_$ci", ui.Box { w: .Hug, h: .Hug, style: act_st }) { mut v =>
+                v.text("ex_swapt_$ci", "Swap", act_txt_st)
+                v.on_click(.OpenSwap(ci))
+            }
+            let edit_box = if card.editing_sets { act_on_st } else { act_st }
+            let edit_txt = if card.editing_sets { act_on_txt } else { act_txt_st }
+            v.row("ex_edit_$ci", ui.Box { w: .Hug, h: .Hug, style: edit_box }) { mut v =>
+                v.text("ex_editt_$ci", if card.editing_sets { "Done" } else { "Edit" }, edit_txt)
+                v.on_click(.ToggleEditSets(ci))
+            }
+        }
+
+        // Metadata row: VIDEO always shown when present; Rest/Cue only under top-level Info toggle
+        let show_rest = m.show_info && card.rest_label.len() > 0
+        let show_cue = m.show_info && card.cue_label.len() > 0
+        let show_vid = card.video_url.len() > 0
+        if show_rest || show_cue || show_vid {
+            v.row("ex_meta_$ci", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                if show_rest {
+                    v.row("ex_rest_$ci", ui.Box { w: .Hug, h: .Hug, style: targ_st }) { mut v =>
+                        v.text("ex_rt_$ci", card.rest_label, targ_txt_st)
+                    }
+                }
+                if show_cue {
+                    v.row("ex_cue_$ci", ui.Box { w: .Hug, h: .Hug, style: vid_st }) { mut v =>
+                        v.text("ex_ct_$ci", card.cue_label, vid_txt_st)
+                    }
+                }
+                if show_vid {
+                    v.row("ex_vid_$ci", ui.Box { w: .Hug, h: .Hug, style: vid_st }) { mut v =>
+                        v.text("ex_vt_$ci", "VIDEO", vid_txt_st)
+                        v.on_click(.OpenVideo(ci))
+                    }
+                }
+            }
+        }
+
+        // Benchmark: subtle dark-slate box ONLY when previous session had a tag or substitution
+        if card.benchmark_summary.len() > 0 || has_bm_ctx {
+            if has_bm_ctx {
+                let extra = ""
+                if card.benchmark_tags.len() > 0 {
+                    extra.push(" [")
+                    for ti in 0u64..card.benchmark_tags.len() {
+                        if ti > 0 { extra.push(", ") }
+                        extra.push(format_tag_label(card.benchmark_tags[ti]))
+                    }
+                    extra.push("]")
+                }
+                if card.benchmark_sub_note.len() > 0 {
+                    extra.push(" · ${card.benchmark_sub_note}")
+                }
+                let line = "Prev: ${card.benchmark_summary}$extra"
+                v.col("ex_bmb_$ci", ui.Box { w: .Fill, h: .Hug, gap: 2.0, style: bm_slate_st }) { mut v =>
+                    v.text("ex_bm_$ci", line, bm_slate_txt)
+                    if card.benchmark_compromised && card.benchmark_clean_summary.len() > 0 {
+                        v.text("ex_bmc_$ci", "Last clean: ${card.benchmark_clean_summary}", bm_txt_st)
+                    }
+                }
+            } else {
+                v.text("ex_bm_$ci", "Prev: ${card.benchmark_summary}", bm_txt_st)
+            }
+        }
+
+        if m.show_info {
+            if card.note_text.len() > 0 {
+                v.row("ex_note_$ci", ui.Box { w: .Fill, h: .Hug, style: note_st }) { mut v =>
+                    v.text("ex_nt_$ci", card.note_text, note_txt_st)
+                }
+            }
+            if card.coaching_notes.len() > 0 {
+                v.row("ex_cnote_$ci", ui.Box { w: .Fill, h: .Hug, style: note_st }) { mut v =>
+                    v.text("ex_cnt_$ci", card.coaching_notes, note_txt_st)
+                }
+            }
+        }
+
+        for si in 0..card.sets.len() {
+            draw_set_row(ci, si, card.load_mode, card.sets[si], mut v)
+        }
+
+        // Folded set management controls revealed by Edit button
+        if card.editing_sets {
+            v.row("ex_setedit_$ci", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                v.row("ex_addset_$ci", ui.Box { w: .Hug, h: .Hug, style: act_st }) { mut v =>
+                    v.text("ex_addsett_$ci", "+ Add Set", act_txt_st)
+                    v.on_click(.AddSet(ci))
+                }
+                if card.sets.len() > 1 {
+                    v.row("ex_remset_$ci", ui.Box { w: .Hug, h: .Hug, style: act_on_st }) { mut v =>
+                        v.text("ex_remsett_$ci", "- Remove Set", act_on_txt)
+                        v.on_click(.RemoveSet(ci))
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_set_row(ci: u64, si: u64, load_mode: i64, s: SetDraft, mut v: ui.View<Msg>) {
+    let done = s.completed
+    let row_bg = if done { c_crimson_bg() } else { c_raised() }
+    let row_bd = if done { c_crimson_border() } else { c_border() }
+    let row_st = v.style(ui.Style {
+        bg: .Some(row_bg),
+        radius: 8.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(row_bd),
+        pad: ui.Insets.xy(10.0, 5.0),
+    })
+    let idx_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(c_text_dim()) })
+    let val_st = v.style(ui.Style { font: font_mono(14.0), color: .Some(c_text()) })
+    let bw_st = v.style(ui.Style { font: font_mono(12.0), color: .Some(c_text_dim()) })
+    let field_st = v.style(ui.Style {
+        bg: .Some(c_void()),
+        radius: 6.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(if done { c_crimson_border() } else { c_border() }),
+        color: .Some(c_text()),
+        pad: ui.Insets.xy(8.0, 4.0),
+    })
+    let step_st = v.style(ui.Style {
+        bg: .Some(c_card()),
+        radius: 6.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+    })
+    let step_txt = v.style(ui.Style { font: font_mono(14.0), color: .Some(c_text_soft()) })
+    let chk_bg = if done { c_crimson() } else { c_card() }
+    let chk_bd = if done { c_crimson() } else { c_border() }
+    let chk_fg = if done { c_text() } else { c_text_dim() }
+    let chk_st = v.style(ui.Style {
+        bg: .Some(chk_bg),
+        radius: 6.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(chk_bd),
+    })
+    let chk_txt = v.style(ui.Style { font: font_semi(13.0), color: .Some(chk_fg) })
+    let sidx = s.set_index
+    let srep = s.reps
+
+    v.row("sr_${ci}_${si}", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
+        v.text("si_${ci}_${si}", "$sidx", idx_st)
+        if load_mode == 1 {
+            v.text("sw_bw_${ci}_${si}", "BW", bw_st)
+        } else {
+            let fspec = ui.FieldSpec {
+                w: .Fixed(78.0),
+                h: .Fixed(30.0),
+                font: .Some(font_mono(13.0)),
+                style: field_st,
+            }
+            v.field("sw_${ci}_${si}", "lb", s.weight_text, fspec) { move txt =>
+                Msg.SetWeight(ci, si, move txt)
+            }
+        }
+        v.space()
+        v.row("sm_${ci}_${si}", ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: step_st }) { mut v =>
+            v.text("smt_${ci}_${si}", "-", step_txt)
+            v.on_click(.StepReps(ci, si, -1))
+        }
+        v.text("srp_${ci}_${si}", "$srep", val_st)
+        v.row("sp_${ci}_${si}", ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: step_st }) { mut v =>
+            v.text("spt_${ci}_${si}", "+", step_txt)
+            v.on_click(.StepReps(ci, si, 1))
+        }
+        v.row("sc_${ci}_${si}", ui.Box { w: .Fixed(32.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: chk_st }) { mut v =>
+            v.text("sct_${ci}_${si}", "✓", chk_txt)
+            v.on_click(.ToggleSet(ci, si))
+        }
+    }
+}
+
+priv fn draw_context_footer(m: AppModel, mut v: ui.View<Msg>) {
+    let card_st = v.style(ui.Style {
+        bg: .Some(c_card()),
+        radius: 12.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.all(14.0),
+    })
+    let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_dim()) })
+    let tag_off_st = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 10.0,
+        corners: .Capsule,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(12.0, 5.0),
+    })
+    let tag_on_st = v.style(ui.Style {
+        bg: .Some(c_crimson_bg()),
+        radius: 10.0,
+        corners: .Capsule,
+        border_w: 1.0,
+        border: .Some(c_crimson_border()),
+        pad: ui.Insets.xy(12.0, 5.0),
+    })
+    let tag_good_st = v.style(ui.Style {
+        bg: .Some(c_ok_bg()),
+        radius: 10.0,
+        corners: .Capsule,
+        border_w: 1.0,
+        border: .Some(c_ok_border()),
+        pad: ui.Insets.xy(12.0, 5.0),
+    })
+    let tag_off_txt = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_soft()) })
+    let tag_on_txt = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_crimson_soft()) })
+    let tag_good_txt = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_ok_text()) })
+    let field_st = v.style(ui.Style {
+        bg: .Some(c_void()),
+        radius: 8.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        color: .Some(c_text()),
+        pad: ui.Insets.xy(10.0, 6.0),
+    })
+    let save_st = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 8.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(12.0, 8.0),
+    })
+    let save_txt = v.style(ui.Style { font: font_mono(11.0), color: .Some(c_text()) })
+    let finish_st = v.style(ui.Style {
+        bg: .Some(c_crimson()),
+        radius: 9.0,
+        corners: .Squircle,
+        pad: ui.Insets.xy(14.0, 12.0),
+    })
+    let finish_txt = v.style(ui.Style { font: font_semi(13.0), color: .Some(c_text()) })
+    let skip_st = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 9.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(14.0, 12.0),
+    })
+    let skip_txt = v.style(ui.Style { font: font_semi(12.0), color: .Some(c_text_soft()) })
+
+    v.col("ctx_footer", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: card_st }) { mut v =>
+        v.text("ctx_hdr", "SESSION TAGS", lbl_st)
+        v.row("ctx_tags_1", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            draw_tag_pill(m, "incomplete", "Incomplete", false, tag_off_st, tag_on_st, tag_good_st, tag_off_txt, tag_on_txt, tag_good_txt, mut v)
+            draw_tag_pill(m, "sick", "Sick", false, tag_off_st, tag_on_st, tag_good_st, tag_off_txt, tag_on_txt, tag_good_txt, mut v)
+            draw_tag_pill(m, "fatigued", "Fatigued", false, tag_off_st, tag_on_st, tag_good_st, tag_off_txt, tag_on_txt, tag_good_txt, mut v)
+            draw_tag_pill(m, "poor_sleep", "Poor Sleep", false, tag_off_st, tag_on_st, tag_good_st, tag_off_txt, tag_on_txt, tag_good_txt, mut v)
+        }
+        v.row("ctx_tags_2", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            draw_tag_pill(m, "rushed", "Rushed", false, tag_off_st, tag_on_st, tag_good_st, tag_off_txt, tag_on_txt, tag_good_txt, mut v)
+            draw_tag_pill(m, "sore", "Sore", false, tag_off_st, tag_on_st, tag_good_st, tag_off_txt, tag_on_txt, tag_good_txt, mut v)
+            draw_tag_pill(m, "felt_strong", "Felt Strong", true, tag_off_st, tag_on_st, tag_good_st, tag_off_txt, tag_on_txt, tag_good_txt, mut v)
+        }
+        v.text("ctx_note_lbl", "WORKOUT NOTES", lbl_st)
+        v.row("ctx_note_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            let nspec = ui.FieldSpec {
+                w: .Fill,
+                h: .Fixed(36.0),
+                font: .Some(font_body(13.0)),
+                style: field_st,
+            }
+            v.field("ctx_note_inp", "Notes for next week...", m.workout_notes, nspec) { move txt =>
+                Msg.SetWorkoutNotes(move txt)
+            }
+            v.row("ctx_note_save", ui.Box { w: .Hug, h: .Hug, align: .Center, justify: .Center, style: save_st }) { mut v =>
+                v.text("ctx_note_savet", "Save", save_txt)
+                v.on_click(.SaveWorkoutNotes)
+            }
+        }
+        v.row("ctx_actions", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            v.row("btn_finish", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, style: finish_st }) { mut v =>
+                v.text("btn_finish_t", "Finish Workout → Next Day", finish_txt)
+                v.on_click(.FinishWorkout)
+            }
+            v.row("btn_skip", ui.Box { w: .Hug, h: .Hug, align: .Center, justify: .Center, style: skip_st }) { mut v =>
+                v.text("btn_skip_t", "Skip", skip_txt)
+                v.on_click(.SkipDay)
+            }
+        }
+    }
+}
+
+priv fn draw_tag_pill(
+    m: AppModel,
+    key: str,
+    label: str,
+    is_good: bool,
+    off_st: ui.StyleId,
+    on_st: ui.StyleId,
+    good_st: ui.StyleId,
+    off_txt: ui.StyleId,
+    on_txt: ui.StyleId,
+    good_txt: ui.StyleId,
+    mut v: ui.View<Msg>,
+) {
+    let active = has_tag(m.workout_tags.view_of(), key)
+    let box_st = if active { if is_good { good_st } else { on_st } } else { off_st }
+    let txt_st = if active { if is_good { good_txt } else { on_txt } } else { off_txt }
+    v.row("tag_$key", ui.Box { w: .Hug, h: .Hug, style: box_st }) { mut v =>
+        v.text("tagt_$key", label, txt_st)
+        v.on_click(.ToggleTag(key.clone()))
+    }
+}
+
+priv fn draw_swap_panel(m: AppModel, ci: u64, mut v: ui.View<Msg>) {
+    if ci >= m.cards.len() { return }
+    let card = m.cards[ci]
+    let panel_st = v.style(ui.Style {
+        bg: .Some(c_card()),
+        radius: 12.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.all(14.0),
+    })
+    let title_st = v.style(ui.Style { font: font_semi(16.0), color: .Some(c_text()) })
+    let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_dim()) })
+    let field_st = v.style(ui.Style {
+        bg: .Some(c_void()),
+        radius: 8.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        color: .Some(c_text()),
+        pad: ui.Insets.xy(10.0, 6.0),
+    })
+    let row_st = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 8.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(12.0, 10.0),
+    })
+    let row_txt = v.style(ui.Style { font: font_body(13.0), color: .Some(c_text()) })
+    let close_st = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 7.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(10.0, 6.0),
+    })
+    let close_txt = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_soft()) })
+
+    let chip_off = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 8.0,
+        corners: .Capsule,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(9.0, 4.0),
+    })
+    let chip_on = v.style(ui.Style {
+        bg: .Some(c_crimson_bg()),
+        radius: 8.0,
+        corners: .Capsule,
+        border_w: 1.0,
+        border: .Some(c_crimson_border()),
+        pad: ui.Insets.xy(9.0, 4.0),
+    })
+    let chip_off_t = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_soft()) })
+    let chip_on_t = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_crimson_soft()) })
+
+    v.col("swap_panel", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: panel_st }) { mut v =>
+        v.row("swap_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+            v.text("swap_title", "Swap: ${card.exercise_name}", title_st)
+            v.space()
+            v.row("swap_close", ui.Box { w: .Hug, h: .Hug, style: close_st }) { mut v =>
+                v.text("swap_closet", "Cancel", close_txt)
+                v.on_click(.CloseSwap)
+            }
+        }
+
+        let sspec = ui.FieldSpec {
+            w: .Fill,
+            h: .Fixed(36.0),
+            font: .Some(font_body(13.0)),
+            style: field_st,
+        }
+        v.field("swap_search", "Search exercises...", m.swap_search, sspec) { move txt =>
+            Msg.SetSwapSearch(move txt)
+        }
+
+        v.row("swap_m_1", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+            draw_muscle_chip(m, "All", "All", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_muscle_chip(m, "Chest", "Chest", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_muscle_chip(m, "Back", "Back", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_muscle_chip(m, "Shoulders", "Shoulders", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+        }
+        v.row("swap_m_2", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+            draw_muscle_chip(m, "Quads", "Quads", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_muscle_chip(m, "Hamstrings & Glutes", "Hams", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_muscle_chip(m, "Biceps", "Biceps", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_muscle_chip(m, "Triceps", "Triceps", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+        }
+        v.row("swap_m_3", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+            draw_muscle_chip(m, "Calves", "Calves", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_muscle_chip(m, "Abs", "Abs", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+        }
+
+        if card.alternatives.len() > 0 && m.swap_search.len() == 0 && m.swap_muscle == "All" {
+            v.text("swap_alt_lbl", "SUGGESTED ALTERNATIVES", lbl_st)
+            for i in 0u64..card.alternatives.len() {
+                let ex = card.alternatives[i]
+                v.row("sw_alt_$i", ui.Box { w: .Fill, h: .Hug, style: row_st }) { mut v =>
+                    v.text("sw_altt_$i", ex.name, row_txt)
+                    v.on_click(.ApplySwap(ex.id))
+                }
+            }
+        }
+        if card.recent_swaps.len() > 0 && m.swap_search.len() == 0 && m.swap_muscle == "All" {
+            v.text("swap_rec_lbl", "RECENT SWAPS", lbl_st)
+            for i in 0u64..card.recent_swaps.len() {
+                let ex = card.recent_swaps[i]
+                v.row("sw_rec_$i", ui.Box { w: .Fill, h: .Hug, style: row_st }) { mut v =>
+                    v.text("sw_rect_$i", ex.name, row_txt)
+                    v.on_click(.ApplySwap(ex.id))
+                }
+            }
+        }
+
+        v.text("swap_cat_lbl", "LIBRARY", lbl_st)
+        let shown: u64 = 0
+        for i in 0u64..m.exercises.len() {
+            if shown >= 20 { break }
+            let ex = m.exercises[i]
+            let mus_ok = m.swap_muscle == "All" || ex.primary_muscle == m.swap_muscle
+            let q_ok = str_contains_ci(ex.name, m.swap_search)
+            if mus_ok && q_ok {
+                shown += 1
+                let eid = ex.id
+                v.row("sw_cat_$i", ui.Box { w: .Fill, h: .Hug, style: row_st }) { mut v =>
+                    v.text("sw_catt_$i", ex.name, row_txt)
+                    v.on_click(.ApplySwap(eid))
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_muscle_chip(
+    m: AppModel,
+    value: str,
+    label: str,
+    off_st: ui.StyleId,
+    on_st: ui.StyleId,
+    off_t: ui.StyleId,
+    on_t: ui.StyleId,
+    mut v: ui.View<Msg>,
+) {
+    let active = m.swap_muscle == value
+    v.row("smus_$label", ui.Box { w: .Hug, h: .Hug, style: if active { on_st } else { off_st } }) { mut v =>
+        v.text("smust_$label", label, if active { on_t } else { off_t })
+        v.on_click(.SetSwapMuscle(value.clone()))
+    }
+}

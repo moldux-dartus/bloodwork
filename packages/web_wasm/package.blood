@@ -30,6 +30,7 @@ Package {
             "read_surface_surfaces",
             "bloodwork_poll_cmd",
             "bloodwork_deliver_http",
+            "bloodwork_init_state",
             "bloodwork_set_insets",
         ]
         common: Link { ld_flags: ["--export-memory"] }

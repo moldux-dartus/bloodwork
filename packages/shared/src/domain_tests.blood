@@ -149,3 +149,17 @@ test "property: format_round_summary always formats non-empty sets with @" {
         summ.len() > 0 && summ.contains("@")
     }
 }
+
+test "parse_weight_x100 handles whole, decimal, truncated, and invalid inputs" {
+    assert parse_weight_x100("135") == 13500
+    assert parse_weight_x100(" 135 ") == 13500
+    assert parse_weight_x100("22.5") == 2250
+    assert parse_weight_x100("135.25") == 13525
+    assert parse_weight_x100("135.259") == 13525
+    assert parse_weight_x100(".5") == 50
+    assert parse_weight_x100("0") == 0
+    assert parse_weight_x100("") == 0
+    assert parse_weight_x100("-20") == 0
+    assert parse_weight_x100("abc") == 0
+    assert parse_weight_x100("12.3.4") == 0
+}

@@ -14,6 +14,7 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.ByteBuffer;
@@ -24,11 +25,14 @@ import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
     private static final String PREFS_NAME = "bloodwork_prefs";
-    private static final String KEY_SERVER_URL = "server_url";
-    private static final String DEFAULT_SERVER_URL = "http://100.64.0.1:8083";
+    private static final String KEY_SERVER_URL = "bloodwork_server_url";
+    private static final String KEY_OUTBOX = "bloodwork_outbox";
+    private static final String KEY_CACHED_TODAY = "bloodwork_cached_today";
+    private static final String KEY_SHOW_INFO = "bloodwork_show_info";
+    private static final String DEFAULT_SERVER_URL = "http://192.168.8.2:8083";
 
     private static final int EV_HTTP_RESP = 1001;
-    private static final int EV_SET_SERVER_URL = 1002;
+    private static final int EV_INIT_STATE = 1003;
     private static final long POLL_INTERVAL_MS = 32L;
 
     static {
@@ -37,6 +41,7 @@ public final class MainActivity extends Activity {
 
     private static native String nativePollCmd();
 
+    private SharedPreferences prefs;
     private BloodView bloodView;
     private final ExecutorService httpExecutor = Executors.newFixedThreadPool(4);
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -56,7 +61,7 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         serverUrl = prefs.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL);
 
         bloodView = new BloodView(this);
@@ -65,9 +70,17 @@ public final class MainActivity extends Activity {
         setContentView(bloodView);
 
         bloodView.post(() -> {
-            if (bloodView != null && serverUrl != null && !serverUrl.isEmpty()) {
-                bloodView.postEvent(EV_SET_SERVER_URL, serverUrl.getBytes(StandardCharsets.UTF_8));
+            if (bloodView == null) return;
+            try {
+                JSONObject init = new JSONObject();
+                init.put("seed", "a" + System.currentTimeMillis());
+                init.put("server_url", serverUrl != null ? serverUrl : DEFAULT_SERVER_URL);
+                init.put("outbox_json", prefs.getString(KEY_OUTBOX, ""));
+                init.put("cached_today_json", prefs.getString(KEY_CACHED_TODAY, ""));
+                init.put("show_info", prefs.getString(KEY_SHOW_INFO, ""));
+                bloodView.postEvent(EV_INIT_STATE, init.toString().getBytes(StandardCharsets.UTF_8));
                 bloodView.requestFrame();
+            } catch (Exception ignored) {
             }
         });
     }
@@ -95,16 +108,23 @@ public final class MainActivity extends Activity {
     }
 
     private void drainCommands() {
-        for (int i = 0; i < 16; i++) {
+        for (int i = 0; i < 24; i++) {
             String raw = nativePollCmd();
             if (raw == null) break;
             try {
                 JSONObject cmd = new JSONObject(raw);
                 String kind = cmd.optString("kind", "");
                 String target = cmd.optString("target", "");
+                String method = cmd.optString("method", "GET");
+                String body = cmd.optString("body", "");
                 long reqId = cmd.optLong("req_id", 0L);
-                if ("http_get".equals(kind) && !target.isEmpty()) {
-                    runHttpGet(reqId, resolveUrl(target));
+                if (("http_req".equals(kind) || "http_get".equals(kind)) && !target.isEmpty()) {
+                    runHttpReq(reqId, method, resolveUrl(target), body);
+                } else if ("save_storage".equals(kind) && !target.isEmpty()) {
+                    prefs.edit().putString(target, body).apply();
+                    if (KEY_SERVER_URL.equals(target)) {
+                        serverUrl = body.trim();
+                    }
                 } else if ("open_url".equals(kind) && !target.isEmpty()) {
                     openUrl(target);
                 }
@@ -122,7 +142,8 @@ public final class MainActivity extends Activity {
         return base + path;
     }
 
-    private void runHttpGet(long reqId, String urlStr) {
+    private void runHttpReq(long reqId, String method, String urlStr, String reqBody) {
+        String verb = method != null && !method.isEmpty() ? method.toUpperCase() : "GET";
         httpExecutor.execute(() -> {
             boolean ok = false;
             int status = 0;
@@ -131,9 +152,21 @@ public final class MainActivity extends Activity {
             try {
                 URL url = new URL(urlStr);
                 conn = (HttpURLConnection) url.openConnection();
-                conn.setRequestMethod("GET");
+                conn.setRequestMethod(verb);
                 conn.setConnectTimeout(8000);
                 conn.setReadTimeout(12000);
+                if (!"GET".equals(verb) && !"HEAD".equals(verb)) {
+                    conn.setRequestProperty("Content-Type", "application/json");
+                    if (reqBody != null && !reqBody.isEmpty()) {
+                        conn.setDoOutput(true);
+                        byte[] outBytes = reqBody.getBytes(StandardCharsets.UTF_8);
+                        conn.setFixedLengthStreamingMode(outBytes.length);
+                        OutputStream os = conn.getOutputStream();
+                        os.write(outBytes);
+                        os.flush();
+                        os.close();
+                    }
+                }
                 status = conn.getResponseCode();
                 InputStream in = status >= 200 && status < 400 ? conn.getInputStream() : conn.getErrorStream();
                 if (in != null) {

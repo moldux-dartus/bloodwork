@@ -215,6 +215,29 @@ pub fn bloodwork_deliver_http(handle: u64, req_id: u64, ok: u32, status: u32, bo
     1u32
 }
 
+@export("bloodwork_init_state")
+pub fn bloodwork_init_state(handle: u64, payload: [u8]) -> u32 {
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    let text = try { std.text.from_utf8_slice(payload)? } catch { std.Malformed => "" }
+    if text.len() > 0 {
+        try {
+            let init = std.json.decode<bloodwork.ui.InitStateDto>(text)?
+            slot.model.apply_init_state(
+                init.seed,
+                init.server_url,
+                init.outbox_json,
+                init.cached_today_json,
+                init.show_info,
+            )
+            slot.surface.win.invalidate()
+        } catch {
+            std.json.Bad { .. } => {},
+        }
+    }
+    std.hot.box_put<Slot>(handle, move slot)
+    1u32
+}
+
 @export("bloodwork_set_insets")
 pub fn bloodwork_set_insets(handle: u64, top: f32, bottom: f32) -> u32 {
     let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }

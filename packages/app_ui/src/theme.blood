@@ -15,6 +15,8 @@ pub fn c_text_dim() -> ui.Color { ui.Color.srgb(113u8, 113u8, 122u8, 1.0) }   //
 pub fn c_ok_bg() -> ui.Color { ui.Color.srgb(20u8, 36u8, 28u8, 1.0) }
 pub fn c_ok_text() -> ui.Color { ui.Color.srgb(74u8, 222u8, 128u8, 1.0) }
 pub fn c_ok_border() -> ui.Color { ui.Color.srgb(34u8, 84u8, 56u8, 1.0) }
+pub fn c_slate_bg() -> ui.Color { ui.Color.srgb(24u8, 27u8, 34u8, 1.0) }
+pub fn c_slate_border() -> ui.Color { ui.Color.srgb(52u8, 58u8, 70u8, 1.0) }
 
 pub fn font_body(size: f32) -> ui.Font {
     ui.Font.sized(size, ui.FACE_REGULAR)

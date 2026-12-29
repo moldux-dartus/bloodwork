@@ -6,7 +6,7 @@ extern service Bridge {
 }
 
 priv const EV_HTTP_RESP: i32 = 1001i32
-priv const EV_SET_SERVER_URL: i32 = 1002i32
+priv const EV_INIT_STATE: i32 = 1003i32
 
 struct Slot {
     surface: ui.android.Surface<bloodwork.ui.Msg>,
@@ -90,16 +90,26 @@ pub fn blood_android_event(
         if a == EV_HTTP_RESP {
             handle_http_resp(mut slot.model, text)
             slot.surface.inner.window.invalidate()
-        } else if a == EV_SET_SERVER_URL {
-            let url = try {
+        } else if a == EV_INIT_STATE {
+            let payload = try {
                 std.text.from_utf8_slice(text)?
             } catch {
                 std.Malformed => "",
             }
-            if url.len() > 0 {
-                slot.model.server_url = url
-                bloodwork.ui.enqueue_initial_sync(mut slot.model)
-                slot.surface.inner.window.invalidate()
+            if payload.len() > 0 {
+                try {
+                    let init = std.json.decode<bloodwork.ui.InitStateDto>(payload)?
+                    slot.model.apply_init_state(
+                        init.seed,
+                        init.server_url,
+                        init.outbox_json,
+                        init.cached_today_json,
+                        init.show_info,
+                    )
+                    slot.surface.inner.window.invalidate()
+                } catch {
+                    std.json.Bad { .. } => {},
+                }
             }
         }
     } else if kind == ui.engine.EV_TICK {

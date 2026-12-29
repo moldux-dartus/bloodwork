@@ -778,8 +778,9 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                     }
                 }
                 if !updated_existing {
+                    let temp_id = -next_id(mut m)
                     m.bw_entries.push(heem.shared.BodyweightEntryDto {
-                        id: 0,
+                        id: temp_id,
                         measured_date: date_use.clone(),
                         weight_x100: wx,
                         recorded_at: 0,
@@ -801,6 +802,21 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             let body = std.json.encode(req)
             let ckey = "bw:$date_use"
             enqueue_mutation(mut m, MutationSpec { method: "PUT", path: "/api/bodyweight", body: body, coalesce_key: ckey, reload_after: true })
+        }
+        .ResetBwDate => {
+            m.bw_date_text = m.bw_today_date.clone()
+            m.bw_notes_text = ""
+            m.bw_weight_dirty = false
+            m.status_note = ""
+            if m.bw_entries.len() > 0u64 {
+                let best_i: u64 = 0u64
+                for i in 1u64..m.bw_entries.len() {
+                    if m.bw_entries[i].measured_date > m.bw_entries[best_i].measured_date {
+                        best_i = i
+                    }
+                }
+                m.bw_weight_text = heem.shared.format_bw_x100(m.bw_entries[best_i].weight_x100)
+            }
         }
         .EditBodyweightEntry(eid) => {
             for e in m.bw_entries {
@@ -884,10 +900,21 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 enqueue_food_day_refresh(mut m)
             }
         }
+        .FoodGoToday => {
+            if m.bw_today_date.len() > 0u64 {
+                m.food_date = m.bw_today_date.clone()
+                m.food_edit_id = 0
+                m.food_copy_open = false
+                m.status_note = ""
+                enqueue_food_day_refresh(mut m)
+            }
+        }
         .ToggleFoodGoals => {
             m.food_show_goals = !m.food_show_goals
             if m.food_show_goals {
                 m.food_show_quick = false
+                m.food_copy_open = false
+                m.food_edit_id = 0
                 m.food_goal_kcal = "${m.food_goal.calories}"
                 m.food_goal_prot = heem.shared.format_x10(m.food_goal.protein_x10)
                 m.food_goal_carb = heem.shared.format_x10(m.food_goal.carbs_x10)
@@ -930,6 +957,8 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.food_show_quick = !m.food_show_quick
             if m.food_show_quick {
                 m.food_show_goals = false
+                m.food_copy_open = false
+                m.food_edit_id = 0
             }
         }
         .SetFoodQuickName(t) => { m.food_quick_name = t }
@@ -949,8 +978,9 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             let name = if m.food_quick_name.trim().len() > 0u64 { m.food_quick_name.trim() } else { "Quick Add" }
             let d = if m.food_date.trim().len() > 0u64 { m.food_date.trim() } else { m.bw_today_date.trim() }
             let now_t = m.current_hhmm()
+            let temp_id = -next_id(mut m)
             let entry = heem.shared.FoodLogEntryDto {
-                id: 0,
+                id: temp_id,
                 log_date: d.clone(),
                 logged_time: now_t.clone(),
                 food_name: name.clone(),
@@ -1003,6 +1033,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.food_selected_recipe = .None
             m.food_show_custom = false
             m.recipe_show_new = false
+            m.recipe_edit_id = 0
             m.food_online_results = []
             m.food_scan_note = ""
             m.food_online_busy = false
@@ -1056,8 +1087,9 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 let (kcal, prot, carb, fat) = heem.shared.scale_food_macros(f, grams)
                 let d = if m.food_date.trim().len() > 0u64 { m.food_date.trim() } else { m.bw_today_date.trim() }
                 let now_t = m.current_hhmm()
+                let temp_id = -next_id(mut m)
                 m.food_entries.push(heem.shared.FoodLogEntryDto {
-                    id: 0,
+                    id: temp_id,
                     log_date: d.clone(),
                     logged_time: now_t.clone(),
                     food_id: f.id,
@@ -1231,6 +1263,9 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             }
             for e in m.food_entries {
                 if e.id == eid {
+                    m.food_show_goals = false
+                    m.food_show_quick = false
+                    m.food_copy_open = false
                     m.food_edit_id = e.id
                     m.food_edit_food_id = e.food_id
                     m.food_edit_time = e.logged_time.clone()
@@ -1275,6 +1310,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             if m.food_copy_open {
                 m.food_show_quick = false
                 m.food_show_goals = false
+                m.food_edit_id = 0
                 let base_d = if m.food_date.trim().len() > 0u64 { m.food_date.trim() } else { m.bw_today_date.trim() }
                 m.food_copy_date = heem.shared.shift_ymd(base_d, -1)
                 m.food_copy_selected_ids = []
@@ -1345,29 +1381,79 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             for r in m.food_recipes {
                 if r.id == rid {
                     m.food_selected_recipe = .Some(r.clone())
+                    m.recipe_log_unit = "serving"
                     m.recipe_log_servings = "1"
                     m.recipe_show_new = false
+                    m.recipe_edit_id = 0
+                    break
+                }
+            }
+        }
+        .EditRecipe(rid) => {
+            for r in m.food_recipes {
+                if r.id == rid {
+                    m.recipe_edit_id = r.id
+                    m.recipe_new_name = r.name.clone()
+                    m.recipe_new_servings = heem.shared.format_x10(r.servings_x10)
+                    m.recipe_new_total_g = if r.total_grams_x10 > 0 { heem.shared.format_x10(r.total_grams_x10) } else { "" }
+                    m.recipe_draft_items = r.items.clone()
+                    m.recipe_show_new = true
+                    m.food_selected_recipe = .None
+                    m.status_note = ""
                     break
                 }
             }
         }
         .ClearRecipeSelection => { m.food_selected_recipe = .None }
         .SetRecipeLogServings(t) => { m.recipe_log_servings = t }
+        .SetRecipeLogUnit(mode) => {
+            if mode == "g" && m.recipe_log_unit != "g" {
+                m.recipe_log_servings = "200"
+            } else if mode == "oz" && m.recipe_log_unit != "oz" {
+                m.recipe_log_servings = "6"
+            } else if mode == "serving" && m.recipe_log_unit != "serving" {
+                m.recipe_log_servings = "1"
+            }
+            m.recipe_log_unit = mode
+        }
         .SubmitLogRecipe => {
             if m.food_selected_recipe is .Some(r_ref) {
                 let rec = r_ref.clone()
-                let srv = heem.shared.parse_x10(m.recipe_log_servings)
-                if srv <= 0 {
-                    m.status_note = "Enter positive servings"
+                let qty = heem.shared.parse_x10(m.recipe_log_servings)
+                if qty <= 0 {
+                    m.status_note = "Enter a positive portion"
                     return move cmds
                 }
                 let d = if m.food_date.trim().len() > 0u64 { m.food_date.trim() } else { m.bw_today_date.trim() }
+                let now_t = m.current_hhmm()
+                let unit_use = m.recipe_log_unit.clone()
+                let (grams, sk, sp, sc, sf) = heem.shared.scale_recipe_portion(rec, qty, unit_use)
+                let temp_id = -next_id(mut m)
+                m.food_entries.push(heem.shared.FoodLogEntryDto {
+                    id: temp_id,
+                    log_date: d.clone(),
+                    logged_time: now_t.clone(),
+                    food_id: 0,
+                    food_name: rec.name.clone(),
+                    brand: "Recipe",
+                    quantity_x10: qty,
+                    unit_mode: unit_use.clone(),
+                    grams_x10: grams,
+                    calories: sk,
+                    protein_x10: sp,
+                    carbs_x10: sc,
+                    fat_x10: sf,
+                })
+                m.food_totals = heem.shared.compute_day_totals(d, m.food_entries.view_of())
+                persist_food_day_cache(mut m)
                 let req = heem.shared.LogRecipeReqDto {
                     mutation_id: next_mut_id(mut m),
                     log_date: d,
-                    logged_time: m.current_hhmm(),
+                    logged_time: now_t,
                     recipe_id: rec.id,
-                    servings_x10: srv,
+                    servings_x10: if unit_use == "serving" { qty } else { 10 },
+                    unit_mode: unit_use,
+                    quantity_x10: qty,
                 }
                 m.food_selected_recipe = .None
                 m.food_picker_open = false
@@ -1380,16 +1466,28 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             if m.food_selected_recipe is .Some(sr) && sr.id == rid {
                 m.food_selected_recipe = .None
             }
+            if m.recipe_edit_id == rid {
+                m.recipe_edit_id = 0
+                m.recipe_show_new = false
+            }
             enqueue_mutation(mut m, MutationSpec { method: "DELETE", path: "/api/nutrition/recipes/$rid", reload_after: true })
         }
         .ToggleNewRecipe => {
             m.recipe_show_new = !m.recipe_show_new
             if m.recipe_show_new {
+                m.recipe_edit_id = 0
+                m.recipe_new_name = ""
+                m.recipe_new_servings = "1"
+                m.recipe_new_total_g = ""
+                m.recipe_draft_items = []
                 m.food_selected_recipe = .None
+            } else {
+                m.recipe_edit_id = 0
             }
         }
         .SetNewRecipeName(t) => { m.recipe_new_name = t }
         .SetNewRecipeServings(t) => { m.recipe_new_servings = t }
+        .SetNewRecipeTotalGrams(t) => { m.recipe_new_total_g = t }
         .AddFoodToRecipeDraft(fid) => {
             for f in m.food_results {
                 if f.id == fid {
@@ -1409,6 +1507,22 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 }
             }
         }
+        .StepRecipeDraftQty(idx, delta) => {
+            if idx < m.recipe_draft_items.len() {
+                let it = m.recipe_draft_items[idx].clone()
+                let cur_q = if it.quantity_x10 > 0 { it.quantity_x10 } else { 10 }
+                let min_q: i64 = if it.unit_mode == "g" { 50 } else { 5 }
+                let next_q = if cur_q + delta < min_q { min_q } else { cur_q + delta }
+                if next_q != cur_q {
+                    m.recipe_draft_items[idx].quantity_x10 = next_q
+                    m.recipe_draft_items[idx].grams_x10 = (it.grams_x10 * next_q + cur_q / 2) / cur_q
+                    m.recipe_draft_items[idx].calories = (it.calories * next_q + cur_q / 2) / cur_q
+                    m.recipe_draft_items[idx].protein_x10 = (it.protein_x10 * next_q + cur_q / 2) / cur_q
+                    m.recipe_draft_items[idx].carbs_x10 = (it.carbs_x10 * next_q + cur_q / 2) / cur_q
+                    m.recipe_draft_items[idx].fat_x10 = (it.fat_x10 * next_q + cur_q / 2) / cur_q
+                }
+            }
+        }
         .RemoveRecipeDraftItem(idx) => {
             if idx < m.recipe_draft_items.len() {
                 let _ = try { m.recipe_draft_items.remove(idx)? } catch { std.NotFound => heem.shared.FoodRecipeItemDto { food_name: "" } }
@@ -1422,6 +1536,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             }
             let srv = heem.shared.parse_x10(m.recipe_new_servings)
             let servings_x10 = if srv > 0 { srv } else { 10 }
+            let total_g = heem.shared.parse_x10(m.recipe_new_total_g)
             let inputs: Vec<heem.shared.SaveRecipeItemInput> = [
                 heem.shared.SaveRecipeItemInput {
                     food_id: it.food_id,
@@ -1439,14 +1554,22 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 mutation_id: next_mut_id(mut m),
                 name: nm,
                 servings_x10,
+                total_grams_x10: total_g,
                 items: inputs,
             }
+            let edit_id = m.recipe_edit_id
             m.recipe_show_new = false
+            m.recipe_edit_id = 0
             m.recipe_new_name = ""
             m.recipe_new_servings = "1"
+            m.recipe_new_total_g = ""
             m.recipe_draft_items = []
             m.status_note = ""
-            enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/nutrition/recipes", body: std.json.encode(req), reload_after: true })
+            if edit_id > 0 {
+                enqueue_mutation(mut m, MutationSpec { method: "PUT", path: "/api/nutrition/recipes/$edit_id", body: std.json.encode(req), reload_after: true })
+            } else {
+                enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/nutrition/recipes", body: std.json.encode(req), reload_after: true })
+            }
         }
         .ToggleHistory1rm => { m.history_show_1rm = !m.history_show_1rm }
         .ToggleBackupRestore => {
@@ -1456,6 +1579,18 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             }
         }
         .SetBackupRestoreText(t) => { m.cfg_restore_text = t }
+        .PickBackupFile => {
+            let rid = next_id(mut m)
+            m.pending_backup_restore_id = rid
+            m.cfg_restore_status = "Choose backup JSON file..."
+            m.pending_cmds.push(PlatformCmd {
+                kind: "upload_backup",
+                req_id: rid,
+                method: "POST",
+                target: "/api/import/backup",
+                body: "",
+            })
+        }
         .SubmitBackupRestore => {
             let raw = m.cfg_restore_text.trim()
             if raw.len() == 0u64 {

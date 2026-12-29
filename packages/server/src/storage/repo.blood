@@ -1,5 +1,62 @@
 namespace heem.storage
 
+@derive(sql.Row, Eq, Show)
+priv struct ExportWorkoutMetaRow {
+    pub id: i64,
+    pub run_id: i64,
+    pub rel_day: i64,
+    pub cycle_number: i64,
+    pub started_at: i64,
+    pub completed_at: i64,
+    pub notes: str,
+    pub tags_json: str,
+    pub program_slug: str,
+    pub day_part: str,
+}
+
+@derive(sql.Row, Eq, Show)
+priv struct ExportAltRow {
+    pub slug: str,
+    pub name: str,
+    pub primary_muscle: str,
+}
+
+@derive(sql.Row, Eq, Show)
+priv struct ExportRxRow {
+    pub id: i64,
+    pub ordinal: i64,
+    pub exercise_slug: str,
+    pub exercise_name: str,
+    pub primary_muscle: str,
+    pub equipment_note: str,
+    pub sets_min: i64,
+    pub sets_max: i64,
+    pub reps_display: str,
+    pub rpe_min: i64,
+    pub rpe_max: i64,
+    pub rest_min: i64,
+    pub rest_max: i64,
+    pub goal: str,
+    pub short_cue: str,
+    pub coaching_notes: str,
+    pub swap_notes: str,
+}
+
+@derive(sql.Row, Eq, Show)
+priv struct ExistingExMetaRow {
+    pub id: i64,
+    pub custom_notes: str,
+    pub custom_video_url: str,
+}
+
+@derive(Copy, sql.Row, Eq, Show)
+priv struct ExistingFoodMetaRow {
+    pub id: i64,
+    pub is_pinned: i64,
+    pub use_count: i64,
+    pub last_used_at: i64,
+}
+
 @derive(Eq, Show, std.Json)
 pub struct ExportWorkout {
     pub id: i64,
@@ -11,19 +68,26 @@ pub struct ExportWorkout {
     pub notes: str,
     pub tags: Vec<str>,
     pub sessions: Vec<heem.shared.ExerciseSessionView>,
+    pub program_slug: str = "",
+    pub day_part: str = "full",
 }
 
 @derive(Eq, Show, std.Json)
 pub struct ExportPayload {
     pub version: i64,
     pub exported_at: i64,
+    pub programs: Vec<heem.shared.SeedProgram> = [],
+    pub exercises: Vec<ExerciseRow> = [],
     pub runs: Vec<RunRow>,
     pub workouts: Vec<ExportWorkout>,
+    pub cardio_protocols: Vec<CardioProtocolRow> = [],
     pub cardio_logs: Vec<CardioLogRow> = [],
     pub bodyweight_logs: Vec<BodyweightRow> = [],
     pub nutrition_goal: Option<NutritionGoalRow> = .None,
+    pub food_items: Vec<FoodItemRow> = [],
     pub food_logs: Vec<FoodLogRow> = [],
     pub food_recipes: Vec<heem.shared.FoodRecipeDto> = [],
+    pub nutrition_settings: Option<heem.shared.NutritionSettingsDto> = .None,
 }
 // --- Helpers ---
 
@@ -110,9 +174,124 @@ pub fn init_db(seeds_dir: str, extra_seeds_dir: str = "") needs { sql.Db, std.sy
         let _ = start_run("generic-bulking-routine", empty_order.view_of())?
     }
 }
+priv fn export_programs_as_seeds() -> Vec<heem.shared.SeedProgram> needs { sql.Db } fails { sql.Error } {
+    let progs = list_programs()?
+    let out: Vec<heem.shared.SeedProgram> = []
+    for p in progs {
+        let ref_rows = sql"SELECT id, kind, label, url FROM media_links WHERE program_id = ${p.id} ORDER BY ordinal, id".query_as<MediaLinkRow>()?
+        let ref_links: Vec<heem.shared.SeedLink> = [
+            heem.shared.SeedLink { kind: l.kind.clone(), label: l.label.clone(), url: l.url.clone() }
+            for l in ref_rows
+        ]
+        let block_rows = sql"SELECT id, program_id, ordinal, name, week_start, week_end, description, notes FROM training_blocks WHERE program_id = ${p.id} ORDER BY ordinal, id".query_as<BlockRow>()?
+        let block_ord_by_id: Map<i64, i64> = Map.new()
+        let blocks: Vec<heem.shared.SeedBlock> = []
+        for b in block_rows {
+            block_ord_by_id.insert(b.id, b.ordinal)
+            blocks.push(heem.shared.SeedBlock {
+                ordinal: b.ordinal,
+                name: b.name.clone(),
+                week_start: b.week_start,
+                week_end: b.week_end,
+                description: b.description.clone(),
+                notes: b.notes.clone(),
+            })
+        }
+        let day_rows = sql"SELECT id, program_id, block_id, rel_day, week_num, day_in_week, day_part, kind, title, diet_note, flavor_note FROM day_slots WHERE program_id = ${p.id} ORDER BY rel_day, day_part".query_as<DaySlotRow>()?
+        let days: Vec<heem.shared.SeedDay> = []
+        for d in day_rows {
+            let group_rows = sql"SELECT id, day_slot_id, ordinal, kind, label, rounds_min, rounds_max, pass_index FROM exercise_groups WHERE day_slot_id = ${d.id} ORDER BY ordinal, id".query_as<GroupRow>()?
+            let groups: Vec<heem.shared.SeedGroup> = []
+            for g in group_rows {
+                let rx_rows = sql"SELECT rx.id, rx.ordinal, e.slug AS exercise_slug, e.name AS exercise_name, e.primary_muscle, e.equipment_note, rx.sets_min, rx.sets_max, rx.reps_display, rx.rpe_min, rx.rpe_max, rx.rest_min, rx.rest_max, rx.goal, rx.short_cue, rx.coaching_notes, rx.swap_notes FROM prescriptions rx JOIN exercises e ON e.id = rx.primary_exercise_id WHERE rx.group_id = ${g.id} ORDER BY rx.ordinal, rx.id".query_as<ExportRxRow>()?
+                let prescriptions: Vec<heem.shared.SeedPrescription> = []
+                for rx in rx_rows {
+                    let alt_rows = sql"SELECT e.slug, e.name, e.primary_muscle FROM prescription_alternatives pa JOIN exercises e ON e.id = pa.exercise_id WHERE pa.prescription_id = ${rx.id} ORDER BY pa.ordinal, e.id".query_as<ExportAltRow>()?
+                    let alternatives: Vec<heem.shared.SeedAltExercise> = [
+                        heem.shared.SeedAltExercise { slug: a.slug.clone(), name: a.name.clone(), primary_muscle: a.primary_muscle.clone() }
+                        for a in alt_rows
+                    ]
+                    let link_rows = sql"SELECT id, kind, label, url FROM media_links WHERE prescription_id = ${rx.id} ORDER BY ordinal, id".query_as<MediaLinkRow>()?
+                    let links: Vec<heem.shared.SeedLink> = [
+                        heem.shared.SeedLink { kind: l.kind.clone(), label: l.label.clone(), url: l.url.clone() }
+                        for l in link_rows
+                    ]
+                    prescriptions.push(heem.shared.SeedPrescription {
+                        ordinal: rx.ordinal,
+                        exercise_slug: rx.exercise_slug.clone(),
+                        exercise_name: rx.exercise_name.clone(),
+                        primary_muscle: rx.primary_muscle.clone(),
+                        equipment_note: rx.equipment_note.clone(),
+                        alternatives,
+                        sets_min: rx.sets_min,
+                        sets_max: rx.sets_max,
+                        reps_display: rx.reps_display.clone(),
+                        rpe_min: rx.rpe_min,
+                        rpe_max: rx.rpe_max,
+                        rest_min: rx.rest_min,
+                        rest_max: rx.rest_max,
+                        goal: rx.goal.clone(),
+                        short_cue: rx.short_cue.clone(),
+                        coaching_notes: rx.coaching_notes.clone(),
+                        swap_notes: rx.swap_notes.clone(),
+                        links,
+                    })
+                }
+                groups.push(heem.shared.SeedGroup {
+                    ordinal: g.ordinal,
+                    kind: g.kind.clone(),
+                    label: g.label.clone(),
+                    rounds_min: g.rounds_min,
+                    rounds_max: g.rounds_max,
+                    pass_index: g.pass_index,
+                    prescriptions,
+                })
+            }
+            days.push(heem.shared.SeedDay {
+                rel_day: d.rel_day,
+                week_num: d.week_num,
+                day_in_week: d.day_in_week,
+                block_ordinal: block_ord_by_id.get(d.block_id) ?? 1,
+                day_part: d.day_part.clone(),
+                kind: d.kind.clone(),
+                title: d.title.clone(),
+                diet_note: d.diet_note.clone(),
+                flavor_note: d.flavor_note.clone(),
+                groups,
+            })
+        }
+        out.push(heem.shared.SeedProgram {
+            slug: p.slug.clone(),
+            name: p.name.clone(),
+            author: p.author.clone(),
+            cycle_days: p.cycle_days,
+            repeatable: p.repeatable,
+            allow_block_reorder: p.allow_block_reorder,
+            overview: p.overview.clone(),
+            default_rest_min: p.default_rest_min,
+            default_rest_max: p.default_rest_max,
+            reference_links: ref_links,
+            blocks,
+            days,
+        })
+    }
+    out
+}
+
+priv fn restore_setting_if_empty(key: str, val: str, ts: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    let trimmed = val.trim()
+    if trimmed.len() == 0u64 { return false }
+    let existing = sql"SELECT value FROM app_settings WHERE key = $key".scalar_opt<str>()? ?? ""
+    if existing.trim().len() > 0u64 { return false }
+    let _ = sql"INSERT INTO app_settings(key, value, updated_at) VALUES($key, $trimmed, $ts) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at".exec()?
+    true
+}
+
 pub fn export_all_json() -> ExportPayload needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let programs = export_programs_as_seeds()?
+    let exercises = sql"SELECT id, slug, name, primary_muscle, equipment_note, default_load_mode, custom_notes, custom_video_url FROM exercises ORDER BY id".query_as<ExerciseRow>()?
     let runs = sql"SELECT r.id, r.program_id, p.slug AS program_slug, p.name AS program_name, p.cycle_days, p.allow_block_reorder, r.cycle_number, r.current_rel_day, r.block_order_json, r.started_at, r.active, r.day_entered_at FROM program_runs r JOIN programs p ON p.id = r.program_id ORDER BY r.id".query_as<RunRow>()?
-    let wlogs = sql"SELECT id, run_id, day_slot_id, rel_day, cycle_number, started_at, completed_at, notes, tags_json, last_activity_at, needs_review FROM workout_logs ORDER BY id".query_as<WorkoutLogRow>()?
+    let wlogs = sql"SELECT w.id, w.run_id, w.rel_day, w.cycle_number, w.started_at, w.completed_at, w.notes, w.tags_json, p.slug AS program_slug, d.day_part FROM workout_logs w JOIN program_runs r ON r.id = w.run_id JOIN programs p ON p.id = r.program_id JOIN day_slots d ON d.id = w.day_slot_id ORDER BY w.id".query_as<ExportWorkoutMetaRow>()?
     let workouts: Vec<ExportWorkout> = []
     for w in wlogs {
         let srows = sql"SELECT s.id, s.workout_log_id, s.prescription_id, s.exercise_id, e.name AS exercise_name, s.round_index, s.status, s.completed_at, s.notes, wl.rel_day, wl.cycle_number, wl.tags_json FROM exercise_sessions s JOIN workout_logs wl ON wl.id = s.workout_log_id JOIN exercises e ON e.id = s.exercise_id WHERE s.workout_log_id = ${w.id} ORDER BY s.id".query_as<SessionMetaRow>()?
@@ -144,33 +323,171 @@ pub fn export_all_json() -> ExportPayload needs { sql.Db, std.sys.Clock } fails 
             notes: w.notes.clone(),
             tags: parse_tags(w.tags_json),
             sessions,
+            program_slug: w.program_slug.clone(),
+            day_part: w.day_part.clone(),
         })
     }
+    let cardio_protocols = sql"SELECT id, slug, name, kind, description, phases_json, is_builtin FROM cardio_protocols ORDER BY id".query_as<CardioProtocolRow>()?
     let cardio_logs = sql"SELECT id, run_id, rel_day, cycle_number, protocol_id, protocol_name, kind, modality, duration_sec, phases_json, completed_at, notes FROM cardio_logs ORDER BY completed_at DESC, id DESC".query_as<CardioLogRow>()?
     let bodyweight_logs = list_bodyweight_entries(3650)?
     let nutrition_goal = sql"SELECT calories, protein_x10, carbs_x10, fat_x10, updated_at FROM nutrition_goals WHERE id = 1".query_opt<NutritionGoalRow>()?
+    let food_items = sql"SELECT id, name, brand, barcode, source, serving_label, serving_grams_x10, kcal_per_100g, protein_x10_per_100g, carbs_x10_per_100g, fat_x10_per_100g, use_count, last_used_at, is_pinned FROM food_items WHERE source != 'usda' OR is_pinned != 0 OR use_count > 0 ORDER BY id".query_as<FoodItemRow>()?
     let food_logs = sql"SELECT id, log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at FROM food_log_entries ORDER BY log_date DESC, logged_time DESC, id DESC".query_as<FoodLogRow>()?
     let food_recipes = list_food_recipes()?
+    let nutrition_settings = get_nutrition_settings()?
     ExportPayload {
-        version: 1,
+        version: 2,
         exported_at: now_epoch_sec(),
+        programs,
+        exercises,
         runs,
         workouts,
+        cardio_protocols,
         cardio_logs,
         bodyweight_logs,
         nutrition_goal,
+        food_items,
         food_logs,
         food_recipes,
+        nutrition_settings: .Some(nutrition_settings),
     }
 }
 
-/// Non-destructively restores bodyweight entries, nutrition goals, food logs, and saved recipes from an ExportPayload JSON backup.
+/// Non-destructively restores programs, exercises, runs, workouts, cardio, bodyweight, foods, goals, logs, recipes, and settings from an ExportPayload JSON backup (v1 or v2).
 pub fn restore_export_backup(
     payload: ExportPayload,
 ) -> heem.shared.RestoreBackupResDto needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    // Seed missing programs outside the main write transaction (seed_program opens its own tx_write).
+    let programs_added: i64 = 0
+    for prog in payload.programs {
+        let existing_p = sql"SELECT id FROM programs WHERE slug = ${prog.slug} LIMIT 1".scalar_opt<i64>()?
+        if existing_p.is_none() {
+            let _ = seed_program(prog)?
+            programs_added += 1
+        }
+    }
+
     let ts = now_epoch_sec()
     sql.tx_write<heem.shared.RestoreBackupResDto>({ mut tx: sql.Tx =>
         provide { sql.InTx(tx.id()) } {
+            // 1. Exercises (add missing, non-destructively fill empty custom notes/video URLs)
+            let exercises_added: i64 = 0
+            for ex in payload.exercises {
+                let slug = if ex.slug.trim().len() > 0u64 { ex.slug.trim() } else { slugify_name(ex.name) }
+                let found = sql"SELECT id, custom_notes, custom_video_url FROM exercises WHERE slug = $slug LIMIT 1".query_opt<ExistingExMetaRow>()?
+                if found is .Some(cur) {
+                    if cur.custom_notes.trim().len() == 0u64 && ex.custom_notes.trim().len() > 0u64 {
+                        let _ = sql"UPDATE exercises SET custom_notes = ${ex.custom_notes} WHERE id = ${cur.id}".exec()?
+                    }
+                    if cur.custom_video_url.trim().len() == 0u64 && ex.custom_video_url.trim().len() > 0u64 {
+                        let _ = sql"UPDATE exercises SET custom_video_url = ${ex.custom_video_url} WHERE id = ${cur.id}".exec()?
+                    }
+                } else {
+                    let _ = sql"INSERT INTO exercises(slug, name, primary_muscle, equipment_note, default_load_mode, custom_notes, custom_video_url) VALUES($slug, ${ex.name}, ${ex.primary_muscle}, ${ex.equipment_note}, ${ex.default_load_mode}, ${ex.custom_notes}, ${ex.custom_video_url})".exec()?
+                    exercises_added += 1
+                }
+            }
+
+            // 2. Cardio protocols
+            let cardio_added: i64 = 0
+            for cp in payload.cardio_protocols {
+                let seen_cp = sql"SELECT id FROM cardio_protocols WHERE slug = ${cp.slug} LIMIT 1".scalar_opt<i64>()?
+                if seen_cp.is_none() {
+                    let _ = sql"INSERT INTO cardio_protocols(slug, name, kind, description, phases_json, is_builtin) VALUES(${cp.slug}, ${cp.name}, ${cp.kind}, ${cp.description}, ${cp.phases_json}, ${cp.is_builtin})".exec()?
+                    cardio_added += 1
+                }
+            }
+
+            // 3. Program runs (remap old run ids -> new/existing run ids)
+            let had_workouts = sql"SELECT count(*) FROM workout_logs".scalar<i64>()? > 0
+            let run_id_map: Map<i64, i64> = Map.new()
+            let run_prog_map: Map<i64, i64> = Map.new()
+            for r in payload.runs {
+                let prog_opt = sql"SELECT id FROM programs WHERE slug = ${r.program_slug} LIMIT 1".scalar_opt<i64>()?
+                let .Some(prog_id) = prog_opt else { continue }
+                let existing_r = sql"SELECT id FROM program_runs WHERE program_id = $prog_id AND cycle_number = ${r.cycle_number} AND started_at = ${r.started_at} LIMIT 1".scalar_opt<i64>()?
+                if existing_r is .Some(rid) {
+                    run_id_map.insert(r.id, rid)
+                    run_prog_map.insert(r.id, prog_id)
+                } else {
+                    let make_active: i64 = if !had_workouts && r.active { 1 } else { 0 }
+                    if make_active == 1 {
+                        let _ = sql"UPDATE program_runs SET active = 0".exec()?
+                    }
+                    let inserted = sql"INSERT INTO program_runs(program_id, cycle_number, current_rel_day, block_order_json, started_at, active, day_entered_at) VALUES($prog_id, ${r.cycle_number}, ${r.current_rel_day}, ${r.block_order_json}, ${r.started_at}, $make_active, ${r.day_entered_at}) RETURNING id".returning_one<IdRow>()?
+                    run_id_map.insert(r.id, inserted.id)
+                    run_prog_map.insert(r.id, prog_id)
+                }
+            }
+
+            // 4. Workouts, grouped sessions, and set entries
+            let workouts_added: i64 = 0
+            for w in payload.workouts {
+                let mapped_run_id = run_id_map.get(w.run_id) ?? 0
+                let prog_id = run_prog_map.get(w.run_id) ?? 0
+                if mapped_run_id == 0 && w.program_slug.len() > 0u64 {
+                    if sql"SELECT id FROM programs WHERE slug = ${w.program_slug} LIMIT 1".scalar_opt<i64>()? is .Some(pid) {
+                        prog_id = pid
+                        mapped_run_id = sql"SELECT id FROM program_runs WHERE program_id = $pid ORDER BY active DESC, id ASC LIMIT 1".scalar_opt<i64>()? ?? 0
+                    }
+                }
+                if mapped_run_id == 0 {
+                    mapped_run_id = sql"SELECT id FROM program_runs WHERE active = 1 LIMIT 1".scalar_opt<i64>()? ?? 0
+                }
+                if mapped_run_id == 0 { continue }
+                if prog_id == 0 {
+                    prog_id = sql"SELECT program_id FROM program_runs WHERE id = $mapped_run_id LIMIT 1".scalar_opt<i64>()? ?? 0
+                }
+                if prog_id == 0 { continue }
+                let part = if w.day_part.trim().len() > 0u64 { w.day_part.trim() } else { "full" }
+                let slot_opt = sql"SELECT id FROM day_slots WHERE program_id = $prog_id AND rel_day = ${w.rel_day} AND day_part = $part LIMIT 1".scalar_opt<i64>()?
+                let slot_id = match slot_opt {
+                    .Some(sid) => sid,
+                    .None => {
+                        let fb1 = sql"SELECT id FROM day_slots WHERE program_id = $prog_id AND rel_day = ${w.rel_day} LIMIT 1".scalar_opt<i64>()?
+                        match fb1 {
+                            .Some(sid) => sid,
+                            .None => sql"SELECT id FROM day_slots WHERE program_id = $prog_id ORDER BY rel_day ASC LIMIT 1".scalar_opt<i64>()? ?? 0,
+                        }
+                    }
+                }
+                if slot_id == 0 { continue }
+                let dup_w = sql"SELECT id FROM workout_logs WHERE run_id = $mapped_run_id AND rel_day = ${w.rel_day} AND cycle_number = ${w.cycle_number} AND completed_at = ${w.completed_at} LIMIT 1".scalar_opt<i64>()?
+                if dup_w.is_some() { continue }
+                let tags_s = encode_tags(w.tags.view_of())
+                let w_row = sql"INSERT INTO workout_logs(run_id, day_slot_id, rel_day, cycle_number, started_at, completed_at, notes, tags_json, last_activity_at, needs_review) VALUES($mapped_run_id, $slot_id, ${w.rel_day}, ${w.cycle_number}, ${w.started_at}, ${w.completed_at}, ${w.notes}, $tags_s, ${w.completed_at}, 0) RETURNING id".returning_one<IdRow>()?
+                workouts_added += 1
+                for sess in w.sessions {
+                    let s_slug = slugify_name(sess.exercise_name)
+                    let ex_opt = sql"SELECT id FROM exercises WHERE LOWER(name) = LOWER(${sess.exercise_name}) OR slug = $s_slug LIMIT 1".scalar_opt<i64>()?
+                    let ex_id = match ex_opt {
+                        .Some(eid) => eid,
+                        .None => {
+                            let created = sql"INSERT INTO exercises(slug, name, primary_muscle, equipment_note) VALUES($s_slug, ${sess.exercise_name}, '', '') RETURNING id".returning_one<IdRow>()?
+                            exercises_added += 1
+                            created.id
+                        }
+                    }
+                    let rx_id = sql"SELECT rx.id FROM prescriptions rx JOIN exercise_groups g ON g.id = rx.group_id WHERE g.day_slot_id = $slot_id AND rx.primary_exercise_id = $ex_id LIMIT 1".scalar_opt<i64>()? ?? 0
+                    let s_row = sql"INSERT INTO exercise_sessions(workout_log_id, prescription_id, exercise_id, round_index, status, completed_at, notes) VALUES(${w_row.id}, $rx_id, $ex_id, ${sess.round_index}, ${sess.status}, ${sess.completed_at}, ${sess.notes}) RETURNING id".returning_one<IdRow>()?
+                    for st in sess.sets {
+                        let done_i: i64 = if st.completed { 1 } else { 0 }
+                        let _ = sql"INSERT INTO set_entries(session_id, set_index, reps, weight_x100, load_mode, rpe_tenth, completed) VALUES(${s_row.id}, ${st.set_index}, ${st.reps}, ${st.weight_x100}, ${st.load_mode}, ${st.rpe_tenth}, $done_i)".exec()?
+                    }
+                }
+            }
+
+            // 5. Cardio logs
+            for cl in payload.cardio_logs {
+                let dup_cl = sql"SELECT id FROM cardio_logs WHERE completed_at = ${cl.completed_at} AND protocol_name = ${cl.protocol_name} AND duration_sec = ${cl.duration_sec} AND modality = ${cl.modality} LIMIT 1".scalar_opt<i64>()?
+                if dup_cl.is_none() {
+                    let mapped_rid = run_id_map.get(cl.run_id) ?? 0
+                    let _ = sql"INSERT INTO cardio_logs(run_id, rel_day, cycle_number, protocol_id, protocol_name, kind, modality, duration_sec, phases_json, completed_at, notes) VALUES($mapped_rid, ${cl.rel_day}, ${cl.cycle_number}, 0, ${cl.protocol_name}, ${cl.kind}, ${cl.modality}, ${cl.duration_sec}, ${cl.phases_json}, ${cl.completed_at}, ${cl.notes})".exec()?
+                    cardio_added += 1
+                }
+            }
+
+            // 6. Bodyweight logs
             let bw_added: i64 = 0
             for bw in payload.bodyweight_logs {
                 if heem.shared.parse_ymd_to_epoch_days(bw.measured_date).is_none() || bw.weight_x100 <= 0 { continue }
@@ -181,21 +498,60 @@ pub fn restore_export_backup(
                     bw_added += 1
                 }
             }
+
+            // 7. Nutrition goal
             let goals_restored = false
             if payload.nutrition_goal is .Some(g) && g.calories > 0 {
                 let _ = sql"INSERT INTO nutrition_goals(id, calories, protein_x10, carbs_x10, fat_x10, updated_at) VALUES(1, ${g.calories}, ${g.protein_x10}, ${g.carbs_x10}, ${g.fat_x10}, $ts) ON CONFLICT(id) DO UPDATE SET calories = excluded.calories, protein_x10 = excluded.protein_x10, carbs_x10 = excluded.carbs_x10, fat_x10 = excluded.fat_x10, updated_at = excluded.updated_at".exec()?
                 goals_restored = true
             }
+
+            // 8. Custom / pinned / used food items (plus FTS5 index sync)
+            let foods_added: i64 = 0
+            for fi in payload.food_items {
+                let fname = fi.name.trim()
+                if fname.len() == 0u64 { continue }
+                let brand = fi.brand.trim()
+                let bc = heem.shared.normalize_barcode(fi.barcode)
+                let by_bc: Option<ExistingFoodMetaRow> = if bc.len() > 0u64 {
+                    sql"SELECT id, is_pinned, use_count, last_used_at FROM food_items WHERE barcode = $bc AND barcode != '' LIMIT 1".query_opt<ExistingFoodMetaRow>()?
+                } else {
+                    .None
+                }
+                let matched: Option<ExistingFoodMetaRow> = match by_bc {
+                    .Some(m) => .Some(m),
+                    .None => sql"SELECT id, is_pinned, use_count, last_used_at FROM food_items WHERE name = $fname AND brand = $brand LIMIT 1".query_opt<ExistingFoodMetaRow>()?,
+                }
+                if matched is .Some(cur) {
+                    let pin_v = if fi.is_pinned > cur.is_pinned { fi.is_pinned } else { cur.is_pinned }
+                    let use_v = if fi.use_count > cur.use_count { fi.use_count } else { cur.use_count }
+                    let last_v = if fi.last_used_at > cur.last_used_at { fi.last_used_at } else { cur.last_used_at }
+                    let _ = sql"UPDATE food_items SET is_pinned = $pin_v, use_count = $use_v, last_used_at = $last_v WHERE id = ${cur.id}".exec()?
+                } else {
+                    let row = sql"INSERT INTO food_items(name, brand, barcode, source, serving_label, serving_grams_x10, kcal_per_100g, protein_x10_per_100g, carbs_x10_per_100g, fat_x10_per_100g, use_count, last_used_at, is_pinned) VALUES($fname, $brand, $bc, ${fi.source}, ${fi.serving_label}, ${fi.serving_grams_x10}, ${fi.kcal_per_100g}, ${fi.protein_x10_per_100g}, ${fi.carbs_x10_per_100g}, ${fi.fat_x10_per_100g}, ${fi.use_count}, ${fi.last_used_at}, ${fi.is_pinned}) RETURNING id".returning_one<IdRow>()?
+                    let _ = sql"INSERT INTO food_items_fts(rowid, name, brand) VALUES(${row.id}, $fname, $brand)".exec()?
+                    foods_added += 1
+                }
+            }
+
+            // 9. Food logs (re-linking food_id when matching food exists)
             let food_added: i64 = 0
             for fl in payload.food_logs {
                 if heem.shared.parse_ymd_to_epoch_days(fl.log_date).is_none() { continue }
                 let seen = sql"SELECT id FROM food_log_entries WHERE log_date = ${fl.log_date} AND logged_time = ${fl.logged_time} AND food_name = ${fl.food_name} AND calories = ${fl.calories} LIMIT 1".scalar_opt<i64>()?
                 if seen.is_none() {
                     let lat = if fl.logged_at > 0 { fl.logged_at } else { ts }
-                    let _ = sql"INSERT INTO food_log_entries(log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at) VALUES(${fl.log_date}, ${fl.logged_time}, 0, ${fl.food_name}, ${fl.brand}, ${fl.quantity_x10}, ${fl.unit_mode}, ${fl.grams_x10}, ${fl.calories}, ${fl.protein_x10}, ${fl.carbs_x10}, ${fl.fat_x10}, ${fl.notes}, $lat)".exec()?
+                    let resolved_fid = if fl.brand == "Recipe" {
+                        0
+                    } else {
+                        sql"SELECT id FROM food_items WHERE name = ${fl.food_name} AND brand = ${fl.brand} LIMIT 1".scalar_opt<i64>()? ?? 0
+                    }
+                    let _ = sql"INSERT INTO food_log_entries(log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at) VALUES(${fl.log_date}, ${fl.logged_time}, $resolved_fid, ${fl.food_name}, ${fl.brand}, ${fl.quantity_x10}, ${fl.unit_mode}, ${fl.grams_x10}, ${fl.calories}, ${fl.protein_x10}, ${fl.carbs_x10}, ${fl.fat_x10}, ${fl.notes}, $lat)".exec()?
                     food_added += 1
                 }
             }
+
+            // 10. Saved recipes (re-linking ingredient food_id when matching food exists)
             let recipes_added: i64 = 0
             for rec in payload.food_recipes {
                 let rname = rec.name.trim()
@@ -205,16 +561,33 @@ pub fn restore_export_backup(
                     let srv = if rec.servings_x10 > 0 { rec.servings_x10 } else { 10 }
                     let r_row = sql"INSERT INTO food_recipes(name, servings_x10, total_grams_x10, calories, protein_x10, carbs_x10, fat_x10, use_count, last_used_at) VALUES($rname, $srv, ${rec.total_grams_x10}, ${rec.calories}, ${rec.protein_x10}, ${rec.carbs_x10}, ${rec.fat_x10}, ${rec.use_count}, $ts) RETURNING id, name, servings_x10, total_grams_x10, calories, protein_x10, carbs_x10, fat_x10, use_count, last_used_at".returning_one<FoodRecipeRow>()?
                     for it in rec.items {
-                        let _ = sql"INSERT INTO food_recipe_items(recipe_id, food_id, food_name, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10) VALUES(${r_row.id}, 0, ${it.food_name}, ${it.quantity_x10}, ${it.unit_mode}, ${it.grams_x10}, ${it.calories}, ${it.protein_x10}, ${it.carbs_x10}, ${it.fat_x10})".exec()?
+                        let resolved_ifid = sql"SELECT id FROM food_items WHERE name = ${it.food_name} LIMIT 1".scalar_opt<i64>()? ?? 0
+                        let _ = sql"INSERT INTO food_recipe_items(recipe_id, food_id, food_name, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10) VALUES(${r_row.id}, $resolved_ifid, ${it.food_name}, ${it.quantity_x10}, ${it.unit_mode}, ${it.grams_x10}, ${it.calories}, ${it.protein_x10}, ${it.carbs_x10}, ${it.fat_x10})".exec()?
                     }
                     recipes_added += 1
                 }
             }
+
+            // 11. Nutrition settings (non-destructively fill empty keys)
+            let settings_restored = false
+            if payload.nutrition_settings is .Some(ns) {
+                if restore_setting_if_empty("nutrition_vision_url", ns.vision_url, ts)? { settings_restored = true }
+                if restore_setting_if_empty("nutrition_vision_model", ns.vision_model, ts)? { settings_restored = true }
+                if restore_setting_if_empty("nutrition_vision_api_key", ns.vision_api_key, ts)? { settings_restored = true }
+                if restore_setting_if_empty("nutrition_usda_api_key", ns.usda_api_key, ts)? { settings_restored = true }
+            }
+
             heem.shared.RestoreBackupResDto {
+                programs_imported: programs_added,
+                exercises_imported: exercises_added,
+                workouts_imported: workouts_added,
+                cardio_imported: cardio_added,
                 bodyweight_imported: bw_added,
+                foods_imported: foods_added,
                 food_logs_imported: food_added,
                 recipes_imported: recipes_added,
                 goals_restored,
+                settings_restored,
             }
         }
     })?

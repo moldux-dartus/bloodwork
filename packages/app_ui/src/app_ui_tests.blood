@@ -809,3 +809,92 @@ test "Audit regressions: error handling, live clock, scan tab reset, stale cache
     apply_http_response(mut m, 999, true, 200, r#"{"bodyweight_imported":1,"food_logs_imported":2,"recipes_imported":3,"goals_restored":true}"#)
     assert m.cfg_restore_status.contains("3 recipes")
 }
+
+test "Recipe editing, weigh-by-mass, Today jump, BW edit clarity, and file upload restore" {
+    let m = AppModel.new("")
+    m.apply_init_state(InitStateDto {
+        seed: "rec2",
+        server_url: "http://heem.local:8083",
+        show_info: "0",
+        theme_pack: "crimson",
+        today_date: "2026-12-29",
+        now_time: "18:00",
+    })
+    m.food_results = [
+        heem.shared.FoodItemDto {
+            id: 10, name: "Ground Turkey", brand: "USDA", serving_label: "100 g", serving_grams_x10: 1000,
+            kcal_per_100g: 150, protein_x10_per_100g: 200, carbs_x10_per_100g: 0, fat_x10_per_100g: 80,
+        },
+    ]
+    m.food_recipes = [
+        heem.shared.FoodRecipeDto {
+            id: 7, name: "Turkey Chili", servings_x10: 40, total_grams_x10: 14000,
+            calories: 1680, protein_x10: 1400, carbs_x10: 1600, fat_x10: 480,
+            items: [
+                heem.shared.FoodRecipeItemDto {
+                    id: 1, food_id: 10, food_name: "Ground Turkey", quantity_x10: 10, unit_mode: "serving",
+                    grams_x10: 1000, calories: 150, protein_x10: 200, carbs_x10: 0, fat_x10: 80,
+                },
+            ],
+        },
+    ]
+
+    // 1. Edit recipe, step ingredient qty, set cooked weight, submit PUT
+    m.tab = .Food
+    m.food_picker_open = true
+    m.food_picker_tab = .Recipes
+    m.outbox = []
+    m.inflight_mut_req_id = 0
+    let _ = app_on(mut m, .EditRecipe(7), ui.Cmds.new<Msg>())
+    assert m.recipe_show_new && m.recipe_edit_id == 7 && m.recipe_new_total_g == "1400"
+    let _ = app_on(mut m, .StepRecipeDraftQty(0, 5), ui.Cmds.new<Msg>())
+    assert m.recipe_draft_items[0].quantity_x10 == 15
+    assert m.recipe_draft_items[0].calories == 225
+    let _ = app_on(mut m, .SetNewRecipeTotalGrams("1200"), ui.Cmds.new<Msg>())
+
+    let win = ui.Scene.open<Msg>(512, 390.0, 844.0)
+    let sh = ui.FakeShell {}
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    let _ = app_on(mut m, .SubmitNewRecipe, ui.Cmds.new<Msg>())
+    assert m.recipe_edit_id == 0 && !m.recipe_show_new
+    assert m.outbox.len() == 1 && m.outbox[0].method == "PUT" && m.outbox[0].path == "/api/nutrition/recipes/7"
+
+    // 2. Select recipe, switch to grams (250g), log optimistically with negative temp id
+    let _ = app_on(mut m, .SelectRecipe(7), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SetRecipeLogUnit("g"), ui.Cmds.new<Msg>())
+    assert m.recipe_log_unit == "g" && m.recipe_log_servings == "200"
+    let _ = app_on(mut m, .SetRecipeLogServings("250"), ui.Cmds.new<Msg>())
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+    let _ = app_on(mut m, .SubmitLogRecipe, ui.Cmds.new<Msg>())
+    assert m.food_entries.len() == 1
+    assert m.food_entries[0].id < 0
+    assert m.food_entries[0].unit_mode == "g" && m.food_entries[0].grams_x10 == 2500
+    assert m.food_entries[0].calories == 300
+
+    // 3. Food date stepper + Today quick-jump button + search clear
+    let _ = app_on(mut m, .FoodPrevDay, ui.Cmds.new<Msg>())
+    assert m.food_date == "2026-12-28"
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+    let _ = app_on(mut m, .FoodGoToday, ui.Cmds.new<Msg>())
+    assert m.food_date == "2026-12-29"
+
+    // 4. Bodyweight Edit Weigh-In + ResetBwDate
+    m.tab = .Weight
+    m.bw_entries = [heem.shared.BodyweightEntryDto { id: 5, measured_date: "2026-12-20", weight_x100: 18500 }]
+    let _ = app_on(mut m, .EditBodyweightEntry(5), ui.Cmds.new<Msg>())
+    assert m.bw_date_text == "2026-12-20"
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+    let _ = app_on(mut m, .ResetBwDate, ui.Cmds.new<Msg>())
+    assert m.bw_date_text == "2026-12-29"
+
+    // 5. PickBackupFile emits upload_backup command & handles cancel (204) cleanly
+    m.show_settings = true
+    m.cfg_show_restore = true
+    m.pending_cmds = []
+    let _ = app_on(mut m, .PickBackupFile, ui.Cmds.new<Msg>())
+    assert m.pending_cmds.len() == 1 && m.pending_cmds[0].kind == "upload_backup"
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+    apply_http_response(mut m, m.pending_backup_restore_id, true, 204, "")
+    assert m.cfg_restore_status == "Restore cancelled"
+}

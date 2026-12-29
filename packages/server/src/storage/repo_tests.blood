@@ -1033,3 +1033,149 @@ test "Phase 3 nutrition: pin foods, edit log entry, selective copy, recipes, and
         assert list_food_recipes()?[0].items.len() == 2
     }
 }
+
+test "recipe editing updates macros and cooked weight; weigh-by-mass logs g and oz accurately" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+        init_db("seeds")?
+        let rec = create_food_recipe(heem.shared.SaveRecipeReqDto {
+            mutation_id: "rm-1",
+            name: "Turkey Chili Draft",
+            servings_x10: 40,
+            total_grams_x10: 15000,
+            items: [
+                heem.shared.SaveRecipeItemInput { food_name: "Ground Turkey", quantity_x10: 5000, unit_mode: "g", calories: 750, protein_x10: 1000, carbs_x10: 0, fat_x10: 400 },
+            ],
+        })?
+        assert rec.calories == 750 && rec.total_grams_x10 == 15000
+
+        // Edit recipe: rename, change cooked batch weight to 1400g, add beans + adjust servings
+        let upd_opt = update_food_recipe(rec.id, heem.shared.SaveRecipeReqDto {
+            mutation_id: "rm-upd",
+            name: "Turkey Chili",
+            servings_x10: 40,
+            total_grams_x10: 14000,
+            items: [
+                heem.shared.SaveRecipeItemInput { food_name: "Ground Turkey", quantity_x10: 8000, unit_mode: "g", calories: 1200, protein_x10: 1200, carbs_x10: 0, fat_x10: 400 },
+                heem.shared.SaveRecipeItemInput { food_name: "Black Beans", quantity_x10: 6000, unit_mode: "g", calories: 480, protein_x10: 200, carbs_x10: 1600, fat_x10: 80 },
+            ],
+        })?
+        let .Some(upd) = upd_opt else { assert false; return }
+        assert upd.name == "Turkey Chili" && upd.calories == 1680 && upd.total_grams_x10 == 14000 && upd.items.len() == 2
+
+        // Log by grams: 250g out of 1400g batch -> 300 kcal, 25.0g protein
+        let log_g_opt = log_food_recipe(rec.id, heem.shared.LogRecipeReqDto {
+            mutation_id: "rm-log-g",
+            log_date: "2026-12-29",
+            logged_time: "18:30",
+            unit_mode: "g",
+            quantity_x10: 2500,
+        })?
+        let .Some(lg) = log_g_opt else { assert false; return }
+        assert lg.unit_mode == "g" && lg.grams_x10 == 2500 && lg.calories == 300 && lg.protein_x10 == 250
+
+        // Log by oz: 10 oz (~283.5g) -> 340 kcal
+        let log_oz_opt = log_food_recipe(rec.id, heem.shared.LogRecipeReqDto {
+            mutation_id: "rm-log-oz",
+            log_date: "2026-12-29",
+            logged_time: "20:00",
+            unit_mode: "oz",
+            quantity_x10: 100,
+        })?
+        let .Some(lo) = log_oz_opt else { assert false; return }
+        assert lo.unit_mode == "oz" && lo.grams_x10 == 2835 && lo.calories == 340
+
+        // Missing recipe returns None
+        assert update_food_recipe(99999, heem.shared.SaveRecipeReqDto { name: "Ghost" })?.is_none()
+    }
+}
+
+test "full v2 JSON backup export and fresh-DB restore covers all entities idempotently" {
+    let exported_json = ""
+    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+        init_db("seeds")?
+        // Custom program
+        let prog_json = r#"{"slug":"backup-demo-prog","name":"Backup Demo","author":"QA","cycle_days":1,"repeatable":true,"allow_block_reorder":false,"overview":"Round-trip check","default_rest_min":60,"default_rest_max":120,"reference_links":[],"blocks":[{"ordinal":1,"name":"Block 1","week_start":1,"week_end":1,"description":"","notes":""}],"days":[{"rel_day":1,"week_num":1,"day_in_week":1,"block_ordinal":1,"day_part":"full","kind":"training","title":"Demo Day","diet_note":"","flavor_note":"","groups":[{"ordinal":1,"kind":"straight","label":"","rounds_min":1,"rounds_max":1,"pass_index":1,"prescriptions":[{"ordinal":1,"exercise_slug":"demo-press-bk","exercise_name":"Demo Press","primary_muscle":"Chest","equipment_note":"","alternatives":[],"sets_min":3,"sets_max":3,"reps_display":"8-10","rpe_min":0,"rpe_max":0,"rest_min":90,"rest_max":90,"goal":"","short_cue":"","coaching_notes":"","swap_notes":"","links":[]}]}]}]}"#
+        let _ = import_program_seed(std.json.decode<heem.shared.SeedProgram>(prog_json)?)?
+        let run = start_run("backup-demo-prog", [])?
+        let day_opt = get_day_workout(run.id, 1)?
+        let .Some(day) = day_opt else { assert false; return }
+        let slot_id = day.parts[0].day_slot.id
+        let rx0 = day.parts[0].groups[0].prescriptions[0]
+
+        // Custom exercise + note
+        let cex = create_custom_exercise("Backup Fly", "Chest", "Cable", 0)?
+        let _ = update_exercise(cex.id, UpdateExerciseRequest { has_custom_notes: true, custom_notes: "Pin 7", has_custom_video_url: true, custom_video_url: "https://example.com/fly" })?
+
+        // Workout + completed sets
+        let saved = save_session_round(SaveSessionRequest {
+            mutation_id: "bk-w1", run_id: run.id, day_slot_id: slot_id, rel_day: 1, cycle_number: 1,
+            prescription_id: rx0.id, exercise_id: rx0.primary_exercise_id, round_index: 1, status: "completed", notes: "felt crisp",
+            sets: [heem.shared.SetEntry { set_index: 1, reps: 10, weight_x100: 18500, load_mode: 0, completed: true }],
+        })?
+        let _ = complete_workout(saved.workout_log_id, "bk-wdone")?
+
+        // Custom cardio protocol + log
+        let cp = create_cardio_protocol(CreateCardioProtocolRequest { name: "Hill Sprints", kind: "hiit", description: "6x30s", phases_json: r#"[{"kind":"intervals","label":"Hills","rounds":6,"work_sec":30,"rest_sec":60}]"# })?
+        let _ = save_cardio_log(SaveCardioLogRequest { mutation_id: "bk-cl1", run_id: run.id, rel_day: 1, cycle_number: 1, protocol_id: cp.id, protocol_name: "Hill Sprints", kind: "hiit", modality: "Run", duration_sec: 540, notes: "steep" })?
+
+        // Bodyweight + goals + custom food + pinned USDA food + food log + recipe + settings
+        let _ = upsert_bodyweight_entry(heem.shared.SaveBodyweightReqDto { measured_date: "2026-12-28", weight_x100: 18120, notes: "dry" })?
+        let _ = save_nutrition_goal(heem.shared.SaveNutritionGoalReqDto { calories: 2550, protein_x10: 1950, carbs_x10: 2700, fat_x10: 700 })?
+        let cfood = create_food_item(heem.shared.CreateFoodItemReqDto { name: "Ninja Creami Pint", brand: "Home", barcode: "009998887776", serving_label: "1 pint", serving_grams_x10: 4500, calories: 380, protein_x10: 420, carbs_x10: 360, fat_x10: 60, per_serving: true })?
+        let _ = toggle_food_pin(cfood.id)?
+        let _ = add_food_log(heem.shared.AddFoodLogReqDto { log_date: "2026-12-28", logged_time: "21:00", food_id: cfood.id, quantity_x10: 10, unit_mode: "serving" })?
+        let _ = create_food_recipe(heem.shared.SaveRecipeReqDto { name: "Pre-Bed Bowl", servings_x10: 20, total_grams_x10: 6000, items: [heem.shared.SaveRecipeItemInput { food_id: cfood.id, quantity_x10: 10, unit_mode: "serving" }] })?
+        let _ = save_nutrition_settings(heem.shared.NutritionSettingsDto { vision_url: "http://192.168.8.179:8080/v1", vision_model: "inkling-2-mini", vision_api_key: "", usda_api_key: "abc" })?
+
+        let snap = export_all_json()?
+        assert snap.version == 2
+        assert snap.programs.len() == 3
+        assert snap.workouts.len() == 1
+        assert snap.cardio_logs.len() == 1
+        assert snap.food_items.len() >= 1
+        assert snap.food_recipes.len() == 1
+        exported_json = std.json.encode(snap)
+    }
+
+    // Restore into a completely fresh SQLite Memory DB
+    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+        init_db("seeds")?
+        let payload = std.json.decode<ExportPayload>(exported_json)?
+        let res1 = restore_export_backup(payload)?
+        assert res1.programs_imported == 1
+        assert res1.exercises_imported >= 1
+        assert res1.workouts_imported == 1
+        assert res1.cardio_imported >= 2 // 1 custom protocol + 1 cardio log
+        assert res1.bodyweight_imported == 1
+        assert res1.foods_imported >= 1
+        assert res1.food_logs_imported == 1
+        assert res1.recipes_imported == 1
+        assert res1.goals_restored
+        assert res1.settings_restored
+
+        // Verify restored records & links
+        assert get_nutrition_goal()?.calories == 2550
+        assert get_nutrition_settings()?.vision_url == "http://192.168.8.179:8080/v1"
+        assert list_cardio_logs(10)?.len() == 1
+        assert list_bodyweight_entries(10)?.len() == 1
+        assert list_food_recipes()?.len() == 1
+        assert search_foods("Ninja Creami", 5)?.len() == 1
+        assert search_foods("Ninja Creami", 5)?[0].is_pinned
+        let demo_ex_id = sql"SELECT id FROM exercises WHERE slug = 'demo-press-bk' LIMIT 1".scalar<i64>()?
+        assert get_exercise_history(demo_ex_id, 10)?.len() == 1
+        let fly_notes = sql"SELECT custom_notes FROM exercises WHERE slug = 'backup-fly' LIMIT 1".scalar<str>()?
+        assert fly_notes == "Pin 7"
+
+        // Second restore of identical payload is 100% idempotent
+        let payload2 = std.json.decode<ExportPayload>(exported_json)?
+        let res2 = restore_export_backup(payload2)?
+        assert res2.programs_imported == 0
+        assert res2.exercises_imported == 0
+        assert res2.workouts_imported == 0
+        assert res2.cardio_imported == 0
+        assert res2.bodyweight_imported == 0
+        assert res2.foods_imported == 0
+        assert res2.food_logs_imported == 0
+        assert res2.recipes_imported == 0
+    }
+}

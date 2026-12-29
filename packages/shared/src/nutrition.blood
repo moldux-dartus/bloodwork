@@ -706,6 +706,41 @@ pub struct LogRecipeReqDto {
     pub logged_time: str = "",
     pub recipe_id: i64 = 0,
     pub servings_x10: i64 = 10,
+    pub unit_mode: str = "serving",
+    pub quantity_x10: i64 = 0,
+}
+
+/// Scales a recipe batch by `"serving"`, `"g"`, or `"oz"`, returning `(grams_x10, calories, protein_x10, carbs_x10, fat_x10)`.
+pub fn scale_recipe_portion(rec: FoodRecipeDto, quantity_x10: i64, unit_mode: str) -> (i64, i64, i64, i64, i64) {
+    if quantity_x10 <= 0 { return (0, 0, 0, 0, 0) }
+    let total_g = if rec.total_grams_x10 > 0 { rec.total_grams_x10 } else { 1000 }
+    let denom_srv = if rec.servings_x10 > 0 { rec.servings_x10 } else { 10 }
+    match unit_mode {
+        "g" => {
+            let grams = quantity_x10
+            let kcal = (rec.calories * grams + total_g / 2) / total_g
+            let prot = (rec.protein_x10 * grams + total_g / 2) / total_g
+            let carb = (rec.carbs_x10 * grams + total_g / 2) / total_g
+            let fat = (rec.fat_x10 * grams + total_g / 2) / total_g
+            (grams, kcal, prot, carb, fat)
+        }
+        "oz" => {
+            let grams = (quantity_x10 * 2835 + 50) / 100
+            let kcal = (rec.calories * grams + total_g / 2) / total_g
+            let prot = (rec.protein_x10 * grams + total_g / 2) / total_g
+            let carb = (rec.carbs_x10 * grams + total_g / 2) / total_g
+            let fat = (rec.fat_x10 * grams + total_g / 2) / total_g
+            (grams, kcal, prot, carb, fat)
+        }
+        _ => {
+            let grams = (rec.total_grams_x10 * quantity_x10 + denom_srv / 2) / denom_srv
+            let kcal = (rec.calories * quantity_x10 + denom_srv / 2) / denom_srv
+            let prot = (rec.protein_x10 * quantity_x10 + denom_srv / 2) / denom_srv
+            let carb = (rec.carbs_x10 * quantity_x10 + denom_srv / 2) / denom_srv
+            let fat = (rec.fat_x10 * quantity_x10 + denom_srv / 2) / denom_srv
+            (grams, kcal, prot, carb, fat)
+        }
+    }
 }
 
 @derive(Copy, Eq, Show, std.Json)
@@ -720,12 +755,18 @@ pub struct TdeeEstimate {
     pub confidence_code: i64 = 0, // 0=none, 1=low, 2=med, 3=high
 }
 
-@derive(Copy, Eq, Show, std.Json)
+@derive(Eq, Show, std.Json)
 pub struct RestoreBackupResDto {
+    pub programs_imported: i64 = 0,
+    pub exercises_imported: i64 = 0,
+    pub workouts_imported: i64 = 0,
+    pub cardio_imported: i64 = 0,
     pub bodyweight_imported: i64 = 0,
+    pub foods_imported: i64 = 0,
     pub food_logs_imported: i64 = 0,
     pub recipes_imported: i64 = 0,
     pub goals_restored: bool = false,
+    pub settings_restored: bool = false,
 }
 
 priv fn round_signed_i64(x: f64) -> i64 {

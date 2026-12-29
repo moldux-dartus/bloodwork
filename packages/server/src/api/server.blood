@@ -229,6 +229,7 @@ priv fn register_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } 
     b.add(.Delete, "/api/nutrition/recipes/{id}", 61)?
     b.add(.Post, "/api/nutrition/recipes/{id}/log", 62)?
     b.add(.Post, "/api/import/backup", 63)?
+    b.add(.Put, "/api/nutrition/recipes/{id}", 64)?
 
     // Static pure-Blood WASM app & PWA metadata routes
     b.add(.Get, "/", 100)?
@@ -690,6 +691,12 @@ priv fn handle_route(
         63 => {
             let body = req_json<heem.storage.ExportPayload>(req)?
             http.Response.json(200, heem.storage.restore_export_backup(body)?)
+        },
+        64 => {
+            let rid = req_param_i64(req, 0, "recipe id")?
+            let body = req_json<heem.shared.SaveRecipeReqDto>(req)?
+            let updated = unwrap_found(heem.storage.update_food_recipe(rid, body)?, "recipe not found")?
+            http.Response.json(200, updated)
         },
 
         // Static pure-Blood WASM frontend & PWA metadata

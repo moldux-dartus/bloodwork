@@ -181,6 +181,8 @@ function drainCommands(ui, triggerRender) {
         openBarcodeScanner(ui, triggerRender)
       } else if (cmd.kind === 'scan_label') {
         openLabelCapture(ui, triggerRender)
+      } else if (cmd.kind === 'upload_backup') {
+        openBackupUpload(ui, cmd, triggerRender)
       }
     }
   } finally {
@@ -209,6 +211,44 @@ function deliverScan(ui, obj, triggerRender) {
     triggerRender()
     drainCommands(ui, triggerRender)
   }
+}
+
+function openBackupUpload(ui, cmd, triggerRender) {
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.accept = '.json,application/json'
+  let handled = false
+  const finish = (ok, status, text) => {
+    if (handled) return
+    handled = true
+    const bytes = text ? encoder.encode(text) : new Uint8Array(0)
+    deliverHttp(ui, cmd.req_id, ok, status, bytes)
+    if (!ui.dead) {
+      triggerRender()
+      drainCommands(ui, triggerRender)
+    }
+  }
+  input.addEventListener('cancel', () => finish(true, 204, ''))
+  input.onchange = async () => {
+    const file = input.files?.[0]
+    if (!file) {
+      finish(true, 204, '')
+      return
+    }
+    try {
+      const raw = await file.text()
+      const res = await fetch(resolveTarget(cmd.target), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: raw,
+      })
+      const body = await res.text()
+      finish(true, res.status, body)
+    } catch {
+      finish(false, 0, '')
+    }
+  }
+  input.click()
 }
 
 function openLabelCapture(ui, triggerRender) {

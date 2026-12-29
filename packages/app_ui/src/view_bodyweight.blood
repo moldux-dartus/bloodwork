@@ -98,10 +98,19 @@ pub fn draw_bodyweight(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     })
     let step_txt = v.style(ui.Style { font: font_mono(12.0), color: .Some(p.muted) })
 
-    serum.components.card(mut v, "bw_entry_card", "Log Weigh-In", "", p) { mut v =>
-        v.row("bw_wt_lbl_r", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+    let is_editing_past_bw = m.bw_date_text.trim().len() > 0u64 && m.bw_today_date.len() > 0u64 && m.bw_date_text.trim() != m.bw_today_date
+    let entry_title = if is_editing_past_bw {
+        "Edit Weigh-In (${heem.shared.format_short_date(m.bw_date_text)})"
+    } else {
+        "Log Weigh-In"
+    }
+    serum.components.card(mut v, "bw_entry_card", entry_title, "", p) { mut v =>
+        v.row("bw_wt_lbl_r", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 6.0 }) { mut v =>
             v.text("bw_wt_lbl", "WEIGHT (LB)", lbl_st)
             v.space()
+            if is_editing_past_bw {
+                serum.components.button(mut v, "bw_today_btn", "Today", serum.components.ButtonSpec { kind: .Ghost, size: .Sm }, p, .ResetBwDate)
+            }
             if all_pts.len() > 0u64 {
                 let last_w = heem.shared.format_bw_x100(all_pts[all_pts.len() - 1u64].weight_x100)
                 v.text("bw_last_hint", "Last: $last_w", accent_st)
@@ -145,7 +154,7 @@ pub fn draw_bodyweight(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         serum.components.button(
             mut v,
             "bw_save_btn",
-            "Log Weight",
+            if is_editing_past_bw { "Update Weight" } else { "Log Weight" },
             serum.components.ButtonSpec { kind: .Primary, size: .Lg, fill: true },
             p,
             .SaveBodyweight,
@@ -673,7 +682,7 @@ priv fn draw_nutrition_14d_card(m: AppModel, bw_pts: [heem.shared.BodyweightPoin
                 }
             }
         } else {
-            v.text("bw_tdee_na", "Log 5+ food days & 7d+ trend weight to estimate TDEE (${est.logged_food_days} food days).", lbl_st)
+            v.text("bw_tdee_na", "TDEE needs 5+ food days & 7d+ weight (${est.logged_food_days}/5).", lbl_st)
         }
     }
 }

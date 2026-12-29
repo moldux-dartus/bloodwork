@@ -101,10 +101,14 @@ pub fn draw_food(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
 
     let date_lbl = if m.food_date.len() > 0u64 { heem.shared.format_short_date(m.food_date) } else { "Today" }
 
-    // --- Header: FOOD + Date Stepper + Goals ---
-    v.row("fd_hdr", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+    // --- Header: FOOD + Date Stepper + Today Jump + Goals ---
+    let is_past_or_future = m.bw_today_date.len() > 0u64 && m.food_date.len() > 0u64 && m.food_date != m.bw_today_date
+    v.row("fd_hdr", ui.Box { w: .Fill, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
         v.text("fd_title", "FOOD", title_st)
         v.space()
+        if is_past_or_future {
+            serum.components.button(mut v, "fd_today", "Today", serum.components.ButtonSpec { kind: .Ghost, size: .Sm }, p, .FoodGoToday)
+        }
         serum.components.button(mut v, "fd_prev", "‹", serum.components.ButtonSpec { kind: .Ghost, size: .Sm }, p, .FoodPrevDay)
         v.text("fd_dt", date_lbl, val_st)
         serum.components.button(mut v, "fd_next", "›", serum.components.ButtonSpec { kind: .Ghost, size: .Sm }, p, .FoodNextDay)
@@ -294,7 +298,7 @@ pub fn draw_food(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
 
     if m.food_entries.len() == 0u64 {
         serum.components.card(mut v, "fd_empty", "", "", p) { mut v =>
-            v.text("fd_et", "Nothing logged yet for $date_lbl. Tap + Add Food, Quick Add, or Copy.", muted_st)
+            v.text("fd_et", "Nothing logged yet for $date_lbl.", muted_st)
         }
         return
     }
@@ -532,6 +536,9 @@ priv fn draw_food_picker(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     v.row("fp_srow", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
         let sspec = ui.FieldSpec { w: .Fill, h: .Fixed(36.0), font: .Some(font_body(13.0)), style: f_st }
         v.field("fp_sinp", "Search foods or barcode...", m.food_search, sspec) { move t => Msg.SetFoodSearch(move t) }
+        if m.food_search.len() > 0u64 {
+            serum.components.button(mut v, "fp_sclr", "×", serum.components.ButtonSpec { kind: .Ghost, size: .Sm }, p, .SetFoodSearch(""))
+        }
         serum.components.button(mut v, "fp_sgo", "Go", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .SearchFoodsNow)
     }
 
@@ -598,6 +605,32 @@ priv fn draw_food_picker(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn draw_recipe_unit_chip(key: str, mode_idx: i64, active: bool, p: serum.Palette, mut v: ui.View<Msg>) {
+    let (label, mode) = match mode_idx {
+        1 => ("Grams", "g"),
+        2 => ("oz", "oz"),
+        _ => ("Serving", "serving"),
+    }
+    let bg = if active { p.accent_soft } else { p.raised }
+    let fg = if active { p.accent } else { p.muted }
+    let (hv, pr) = serum.hover_pair(bg, fg)
+    let st = v.style(ui.Style {
+        bg: .Some(bg),
+        hover_bg: hv,
+        pressed_bg: pr,
+        corners: .Capsule,
+        border_w: p.border_w,
+        border: .Some(if active { p.accent.with_alpha(0.45) } else { p.border.with_alpha(0.45) }),
+        pad: ui.Insets.xy(11.0, 4.0),
+        animate: true,
+    })
+    let t_st = v.style(ui.Style { font: font_mono(10.5), color: .Some(fg) })
+    v.row(key, ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
+        v.on_click(.SetRecipeLogUnit(mode))
+        v.text("${key}_t", label, t_st)
+    }
+}
+
 priv fn draw_food_recipes_tab(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
     let muted_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.muted) })
@@ -611,40 +644,66 @@ priv fn draw_food_recipes_tab(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>
     }
 
     if m.recipe_show_new {
-        serum.components.card(mut v, "fr_new_card", "New Recipe / Meal", "Bundle ingredients and log by servings.", p) { mut v =>
+        let is_edit = m.recipe_edit_id > 0
+        let ed_title = if is_edit { "Edit Recipe" } else { "New Recipe / Meal" }
+        serum.components.card(mut v, "fr_new_card", ed_title, "Bundle ingredients and weigh by servings, g, or oz.", p) { mut v =>
             let nspec = ui.FieldSpec { w: .Fill, h: .Fixed(36.0), font: .Some(font_body(13.0)), style: f_st }
             let mspec = ui.FieldSpec { w: .Fill, h: .Fixed(36.0), font: .Some(font_mono(13.0)), style: f_st }
+            v.field("frn_ni", "e.g. Turkey Chili", m.recipe_new_name, nspec) { move t => Msg.SetNewRecipeName(move t) }
             v.row("frn_r", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-                v.col("frn_nc", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
-                    v.text("frn_nl", "RECIPE NAME", lbl_st)
-                    v.field("frn_ni", "e.g. Post-Workout Shake", m.recipe_new_name, nspec) { move t => Msg.SetNewRecipeName(move t) }
-                }
-                v.col("frn_sc", ui.Box { w: .Fixed(90.0), h: .Hug, gap: 3.0 }) { mut v =>
+                v.col("frn_sc", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
                     v.text("frn_sl", "SERVINGS", lbl_st)
                     v.field("frn_si", "qty", m.recipe_new_servings, mspec) { move t => Msg.SetNewRecipeServings(move t) }
+                }
+                v.col("frn_gc", ui.Box { w: .Fixed(110.0), h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("frn_gl", "COOKED WT (G)", lbl_st)
+                    v.field("frn_gi", "auto (g)", m.recipe_new_total_g, mspec) { move t => Msg.SetNewRecipeTotalGrams(move t) }
                 }
             }
             let sum_k: i64 = 0
             let sum_p: i64 = 0
+            let sum_g: i64 = 0
             for di in 0u64..m.recipe_draft_items.len() {
                 let it = m.recipe_draft_items[di]
                 sum_k += it.calories
                 sum_p += it.protein_x10
-                v.row("frd_$di", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-                    v.text("frdn_$di", it.food_name, muted_st)
-                    v.space()
-                    v.text("frdk_$di", "${it.calories} kcal", lbl_st)
+                sum_g += it.grams_x10
+                let step_delta: i64 = if it.unit_mode == "g" { 250 } else if it.unit_mode == "oz" { 10 } else { 5 }
+                let u_lbl = if it.unit_mode == "serving" { "srv" } else { it.unit_mode }
+                let qty_lbl = "${heem.shared.format_x10(it.quantity_x10)} $u_lbl"
+                v.row("frd_$di", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                    v.col("frdc_$di", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+                        v.text("frdn_$di", it.food_name, muted_st)
+                        v.text("frdk_$di", "$qty_lbl · ${it.calories} kcal · ${heem.shared.format_x10(it.grams_x10)}g", lbl_st)
+                    }
+                    serum.components.button(mut v, "frdm_$di", "-", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .StepRecipeDraftQty(di, -step_delta))
+                    serum.components.button(mut v, "frdp_$di", "+", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .StepRecipeDraftQty(di, step_delta))
                     serum.components.button(mut v, "frdx_$di", "×", serum.components.ButtonSpec { kind: .Ghost, size: .Sm }, p, .RemoveRecipeDraftItem(di))
                 }
             }
             let srv_raw = heem.shared.parse_x10(m.recipe_new_servings)
             let srv_x10 = if srv_raw > 0 { srv_raw } else { 10 }
+            let override_g = heem.shared.parse_x10(m.recipe_new_total_g)
+            let eff_g = if override_g > 0 { override_g } else { sum_g }
             let per_srv_k = (sum_k * 10 + srv_x10 / 2) / srv_x10
-            v.text("frd_tot", "Total: $sum_k kcal ($per_srv_k / srv) · P ${heem.shared.format_x10(sum_p)}g (${m.recipe_draft_items.len()} items)", accent_st)
-            serum.components.button(mut v, "frd_save", "Save Recipe", serum.components.ButtonSpec { kind: .Primary, size: .Md, fill: true }, p, .SubmitNewRecipe)
+            let per_100g = if eff_g > 0 { (sum_k * 1000 + eff_g / 2) / eff_g } else { 0 }
+            v.text("frd_tot", "Total: $sum_k kcal ($per_srv_k/srv · $per_100g/100g · ${heem.shared.format_x10(eff_g)}g)", accent_st)
+            serum.components.button(
+                mut v,
+                "frd_save",
+                if is_edit { "Save Changes" } else { "Save Recipe" },
+                serum.components.ButtonSpec { kind: .Primary, size: .Md, fill: true },
+                p,
+                .SubmitNewRecipe,
+            )
 
             v.text("frp_lbl", "TAP TO ADD INGREDIENT", lbl_st)
-            v.field("frp_sinp", "Search ingredients...", m.food_search, nspec) { move t => Msg.SetFoodSearch(move t) }
+            v.row("frp_srow", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                v.field("frp_sinp", "Search ingredients...", m.food_search, nspec) { move t => Msg.SetFoodSearch(move t) }
+                if m.food_search.len() > 0u64 {
+                    serum.components.button(mut v, "frp_sclr", "×", serum.components.ButtonSpec { kind: .Ghost, size: .Sm }, p, .SetFoodSearch(""))
+                }
+            }
             let max_pick = if m.food_results.len() < 8u64 { m.food_results.len() } else { 8u64 }
             for fi in 0u64..max_pick {
                 let f = m.food_results[fi]
@@ -661,19 +720,29 @@ priv fn draw_food_recipes_tab(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>
     }
 
     if m.food_selected_recipe is .Some(rec) {
-        let srv = heem.shared.parse_x10(m.recipe_log_servings)
-        let denom = if rec.servings_x10 > 0 { rec.servings_x10 } else { 10 }
-        let sk = (rec.calories * srv + denom / 2) / denom
-        let sp = (rec.protein_x10 * srv + denom / 2) / denom
-        let sc = (rec.carbs_x10 * srv + denom / 2) / denom
-        let sf = (rec.fat_x10 * srv + denom / 2) / denom
-        serum.components.card(mut v, "fr_sel", rec.name, "${heem.shared.format_x10(rec.servings_x10)} srv batch", p) { mut v =>
-            let sspec = ui.FieldSpec { w: .Fill, h: .Fixed(38.0), font: .Some(font_mono(15.0)), style: f_st }
-            v.row("fr_srow", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                v.field("fr_sq", "qty", m.recipe_log_servings, sspec) { move t => Msg.SetRecipeLogServings(move t) }
+        let qty = heem.shared.parse_x10(m.recipe_log_servings)
+        let (grams, sk, sp, sc, sf) = heem.shared.scale_recipe_portion(rec, qty, m.recipe_log_unit)
+        let batch_sub = if rec.total_grams_x10 > 0 {
+            "${heem.shared.format_x10(rec.servings_x10)} srv · ${heem.shared.format_x10(rec.total_grams_x10)}g batch"
+        } else {
+            "${heem.shared.format_x10(rec.servings_x10)} srv batch"
+        }
+        let rid_sel = rec.id
+        serum.components.card(mut v, "fr_sel", rec.name, batch_sub, p) { mut v =>
+            v.row("fr_units", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                draw_recipe_unit_chip("fru_srv", 0, m.recipe_log_unit == "serving", p, mut v)
+                if rec.total_grams_x10 > 0 {
+                    draw_recipe_unit_chip("fru_g", 1, m.recipe_log_unit == "g", p, mut v)
+                    draw_recipe_unit_chip("fru_oz", 2, m.recipe_log_unit == "oz", p, mut v)
+                }
+                v.space()
+                serum.components.button(mut v, "fr_sedit", "Edit", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .EditRecipe(rid_sel))
                 serum.components.button(mut v, "fr_sclr", "×", serum.components.ButtonSpec { kind: .Ghost, size: .Sm }, p, .ClearRecipeSelection)
             }
-            v.text("fr_prev", "$sk kcal · P ${heem.shared.format_x10(sp)}g · C ${heem.shared.format_x10(sc)}g · F ${heem.shared.format_x10(sf)}g", accent_st)
+            let sspec = ui.FieldSpec { w: .Fill, h: .Fixed(38.0), font: .Some(font_mono(15.0)), style: f_st }
+            v.field("fr_sq", "qty", m.recipe_log_servings, sspec) { move t => Msg.SetRecipeLogServings(move t) }
+            let g_suffix = if grams > 0 { "  (${heem.shared.format_x10(grams)}g)" } else { "" }
+            v.text("fr_prev", "$sk kcal · P ${heem.shared.format_x10(sp)}g · C ${heem.shared.format_x10(sc)}g · F ${heem.shared.format_x10(sf)}g$g_suffix", accent_st)
             serum.components.button(mut v, "fr_log", "Log Recipe", serum.components.ButtonSpec { kind: .Primary, size: .Lg, fill: true }, p, .SubmitLogRecipe)
         }
     }
@@ -693,13 +762,17 @@ priv fn draw_food_recipes_tab(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>
         let pp = (r.protein_x10 * 10 + denom / 2) / denom
         let pc = (r.carbs_x10 * 10 + denom / 2) / denom
         let pf = (r.fat_x10 * 10 + denom / 2) / denom
+        let wt_sfx = if r.total_grams_x10 > 0 { " · ${heem.shared.format_x10(r.total_grams_x10)}g" } else { "" }
+        let batch_lbl = "${heem.shared.format_x10(r.servings_x10)} srv batch$wt_sfx"
         let row_st = v.style(serum.interactive_surface_style(p, p.raised, p.text, 9.0, 10.0))
-        v.row("frr_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
+        v.row("frr_$i", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center, style: row_st }) { mut v =>
             v.on_click(.SelectRecipe(rid))
             v.col("frrc_$i", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
                 v.text("frrn_$i", r.name, val_st)
                 v.text("frrs_$i", "$pk kcal · P ${heem.shared.format_x10(pp)} · C ${heem.shared.format_x10(pc)} · F ${heem.shared.format_x10(pf)} / srv", lbl_st)
+                v.text("frrb_$i", batch_lbl, lbl_st)
             }
+            serum.components.button(mut v, "frre_$i", "Edit", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .EditRecipe(rid))
             serum.components.button(mut v, "frrd_$i", "×", serum.components.ButtonSpec { kind: .Ghost, size: .Sm }, p, .DeleteRecipe(rid))
         }
     }

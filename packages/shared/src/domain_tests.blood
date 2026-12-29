@@ -418,3 +418,28 @@ test "compute_exercise_progression reverses chronologically and calculates Epley
     assert pts[0].cycle_number == 1 && pts[0].top_weight_x100 == 20000 && pts[0].est_1rm_x100 == 24000
     assert pts[1].cycle_number == 3 && pts[1].top_weight_x100 == 26500 && pts[1].est_1rm_x100 == 26500
 }
+
+test "scale_recipe_portion scales by serving, grams, oz, and cooked batch weight" {
+    let chili = FoodRecipeDto {
+        id: 1,
+        name: "Turkey Chili",
+        servings_x10: 40, // 4 servings
+        total_grams_x10: 14000, // 1400 g cooked weight
+        calories: 1680,
+        protein_x10: 1400,
+        carbs_x10: 1600,
+        fat_x10: 480,
+    }
+    // 1 serving -> 350g, 420 kcal
+    let (g1, k1, p1, c1, f1) = scale_recipe_portion(chili, 10, "serving")
+    assert g1 == 3500 && k1 == 420 && p1 == 350 && c1 == 400 && f1 == 120
+    // 250g -> 300 kcal, 25.0g P
+    let (g2, k2, p2, c2, f2) = scale_recipe_portion(chili, 2500, "g")
+    assert g2 == 2500 && k2 == 300 && p2 == 250 && c2 == 286 && f2 == 86
+    // 10 oz (~283.5g)
+    let (g3, k3, _, _, _) = scale_recipe_portion(chili, 100, "oz")
+    assert g3 == 2835 && k3 == 340
+    // Zero quantity -> all zero
+    let (g0, k0, p0, c0, f0) = scale_recipe_portion(chili, 0, "g")
+    assert g0 == 0 && k0 == 0 && p0 == 0 && c0 == 0 && f0 == 0
+}

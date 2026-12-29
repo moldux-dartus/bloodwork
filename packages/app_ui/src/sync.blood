@@ -595,18 +595,24 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
     }
     if m.pending_backup_restore_id != 0 && req_id == m.pending_backup_restore_id {
         m.pending_backup_restore_id = 0
+        if ok && status == 204 {
+            m.cfg_restore_status = "Restore cancelled"
+            return
+        }
         if !ok || status < 200 || status >= 300 {
             m.cfg_restore_status = if ok { "Restore failed (HTTP $status)" } else { "Restore failed (offline)" }
             return
         }
         try {
             let res = std.json.decode<heem.shared.RestoreBackupResDto>(body)?
-            m.cfg_restore_status = "Restored ${res.bodyweight_imported} weight · ${res.food_logs_imported} food · ${res.recipes_imported} recipes"
+            let summary = "Restored ${res.workouts_imported} workouts · ${res.bodyweight_imported} weight · ${res.food_logs_imported} food · ${res.recipes_imported} recipes"
+            if res.programs_imported > 0 { summary.push(" · ${res.programs_imported} prog") }
+            if res.cardio_imported > 0 { summary.push(" · ${res.cardio_imported} cardio") }
+            if res.foods_imported > 0 { summary.push(" · ${res.foods_imported} foods") }
+            m.cfg_restore_status = summary
             m.cfg_restore_text = ""
-            enqueue_bw_refresh(mut m)
-            enqueue_food_day_refresh(mut m)
-            enqueue_food_14d_refresh(mut m)
-            enqueue_food_recipes_refresh(mut m)
+            enqueue_initial_sync(mut m)
+            enqueue_history_refresh(mut m)
         } catch {
             std.json.Bad { .. } => { m.cfg_restore_status = "Could not parse restore response" },
         }

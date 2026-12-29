@@ -229,6 +229,7 @@ pub enum Msg {
     SetBwDateText(str),
     SetBwNotesText(str),
     SaveBodyweight,
+    ResetBwDate,
     EditBodyweightEntry(i64),
     DeleteBodyweight(i64),
     SetBwRange(i64),
@@ -239,6 +240,7 @@ pub enum Msg {
     SetProgramsSubTab(ProgramsSubTab),
     FoodPrevDay,
     FoodNextDay,
+    FoodGoToday,
     ToggleFoodGoals,
     SetFoodGoalKcal(str),
     SetFoodGoalProt(str),
@@ -303,19 +305,24 @@ pub enum Msg {
     SubmitCopyAllFromDrawer,
     SetFoodPickerTab(FoodPickerTab),
     SelectRecipe(i64),
+    EditRecipe(i64),
     ClearRecipeSelection,
     SetRecipeLogServings(str),
+    SetRecipeLogUnit(str),
     SubmitLogRecipe,
     DeleteRecipe(i64),
     ToggleNewRecipe,
     SetNewRecipeName(str),
     SetNewRecipeServings(str),
+    SetNewRecipeTotalGrams(str),
     AddFoodToRecipeDraft(i64),
+    StepRecipeDraftQty(u64, i64),
     RemoveRecipeDraftItem(u64),
     SubmitNewRecipe,
     ToggleHistory1rm,
     ToggleBackupRestore,
     SetBackupRestoreText(str),
+    PickBackupFile,
     SubmitBackupRestore,
 }
 
@@ -501,9 +508,12 @@ pub struct AppModel {
     pub food_picker_tab: FoodPickerTab = .Foods,
     pub food_selected_recipe: Option<heem.shared.FoodRecipeDto> = .None,
     pub recipe_log_servings: str = "1",
+    pub recipe_log_unit: str = "serving",
     pub recipe_show_new: bool = false,
+    pub recipe_edit_id: i64 = 0,
     pub recipe_new_name: str = "",
     pub recipe_new_servings: str = "1",
+    pub recipe_new_total_g: str = "",
     pub recipe_draft_items: Vec<heem.shared.FoodRecipeItemDto> = [],
     pub food_edit_id: i64 = 0,
     pub food_edit_food_id: i64 = 0,
@@ -815,6 +825,7 @@ pub fn AppModel.handle_back(mut m: AppModel) -> bool {
     }
     if m.recipe_show_new {
         m.recipe_show_new = false
+        m.recipe_edit_id = 0
         return true
     }
     if m.food_selected.is_some() {

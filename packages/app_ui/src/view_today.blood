@@ -285,7 +285,17 @@ priv fn draw_exercise_card(m: AppModel, ci: u64, card: CardDraft, p: serum.Palet
                 v.col("ex_bmb_$ci", ui.Box { w: .Fill, h: .Hug, gap: 2.0, style: bm_slate_st }) { mut v =>
                     v.text("ex_bm_$ci", line, bm_slate_txt)
                     if card.benchmark_sub_note.len() > 0 {
-                        v.text("ex_bms_$ci", card.benchmark_sub_note, bm_txt_st)
+                        let raw_sub = if card.benchmark_sub_note.starts_with("Last cycle subbed: ") {
+                            "Subbed: ${card.benchmark_sub_note[19u64..card.benchmark_sub_note.len()]}"
+                        } else {
+                            card.benchmark_sub_note.clone()
+                        }
+                        let disp_sub = if raw_sub.len() > 44u64 {
+                            "${raw_sub[0u64..raw_sub.floor_char_boundary(42u64)]}…"
+                        } else {
+                            raw_sub
+                        }
+                        v.text("ex_bms_$ci", disp_sub, bm_txt_st)
                     }
                     if card.benchmark_compromised && card.benchmark_clean_summary.len() > 0 {
                         v.text("ex_bmc_$ci", "Last clean: ${card.benchmark_clean_summary}", bm_txt_st)

@@ -13,6 +13,54 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SEEDS_DIR = ROOT / "seeds"
 
+# Verified YouTube demo links (35 John Meadows / mountaindog1, 9 standard form tutorials)
+VIDEO_LINKS: dict[str, str] = {
+    "barbell-back-squat": "https://youtu.be/rN81cettC3Y?t=220",
+    "barbell-curl": "https://www.youtube.com/watch?v=Z9KBAV3Ng2Q",
+    "barbell-row": "https://www.youtube.com/watch?v=RQU8wZPbioA",
+    "cable-lateral-raise": "https://www.youtube.com/watch?v=GFxVeOZEP_U",
+    "cable-triceps-kickback": "https://www.youtube.com/watch?v=WQRJacR4tuc",
+    "cable-triceps-pushdown": "https://www.youtube.com/watch?v=QMVRFB83CSk",
+    "chin-up": "https://www.youtube.com/watch?v=oBtTRdbFX7k",
+    "close-grip-lat-pulldown": "https://www.youtube.com/watch?v=-pj-1n9X3P0&t=13s",
+    "conventional-deadlift": "https://www.youtube.com/watch?v=djJXkEnysDI",
+    "dumbbell-concentration-curl": "https://www.youtube.com/watch?v=3Y7wWx8xGAw",
+    "dumbbell-curl": "https://youtu.be/y0HRltrdcLw?t=95",
+    "dumbbell-lateral-raise": "https://www.youtube.com/watch?v=oe5h5auBSIo",
+    "dumbbell-row": "https://www.youtube.com/watch?v=D-k0Z2piOk4&t=2s",
+    "ez-bar-curl": "https://www.youtube.com/watch?v=feSrwxsmfV4",
+    "ez-bar-preacher-curl": "https://www.youtube.com/watch?v=ZSB9JdskZXc",
+    "flat-barbell-bench-press": "https://youtu.be/Q7oYVC4uidE?t=220",
+    "flat-dumbbell-bench-press": "https://www.youtube.com/watch?v=BZWIfncVw_c",
+    "glute-ham-raise": "https://www.youtube.com/watch?v=Wfu_cqHZBGs",
+    "hack-squat": "https://www.youtube.com/watch?v=iV1Wr9L5YMA",
+    "incline-cable-flye": "https://www.youtube.com/watch?v=78m5bRCO69I",
+    "incline-dumbbell-flye": "https://www.youtube.com/watch?v=bscXcMgQLWo",
+    "incline-dumbbell-press": "https://www.youtube.com/watch?v=aewj4iEvEJI",
+    "lat-pulldown": "https://www.youtube.com/watch?v=cvhllTSWimE",
+    "leg-extension": "https://www.youtube.com/watch?v=yiEDToHWs2E&t=2s",
+    "leg-press": "https://www.youtube.com/watch?v=shfjAySnCo4",
+    "lying-leg-curl": "https://www.youtube.com/watch?v=VZlt4Bp37-U",
+    "lying-triceps-extension": "https://www.youtube.com/watch?v=2azK5QfuWFk&t=95s",
+    "machine-chest-press": "https://www.youtube.com/watch?v=rp3uCQjrGRI&t=38s",
+    "machine-row": "https://www.youtube.com/watch?v=E3fu_osT39A",
+    "overhead-press": "https://www.youtube.com/watch?v=wol7Hko8RhY",
+    "pendlay-row": "https://www.youtube.com/watch?v=h4nkoayPFWw",
+    "rack-chin": "https://www.youtube.com/watch?v=Iq3-trU7GLQ",
+    "romanian-deadlift": "https://www.youtube.com/watch?v=90lWhg1YOxQ",
+    "seated-cable-row": "https://www.youtube.com/watch?v=J7woEcgtArY&t=52s",
+    "seated-calf-raise": "https://youtu.be/a-H71S8rXVA?t=149",
+    "seated-dumbbell-shoulder-press": "https://youtu.be/zuhMWtTUEoE?t=286",
+    "seated-leg-curl": "https://youtu.be/9lNE0vPaJS8?t=53",
+    "seated-overhead-dumbbell-extension": "https://www.youtube.com/watch?v=YbX7Wd8jQ-Q",
+    "spider-curl": "https://www.youtube.com/watch?v=PWhIhFut6Tc",
+    "standing-calf-raise": "https://www.youtube.com/watch?v=5xpI4HtUCzs&t=75s",
+    "stiff-legged-deadlift": "https://www.youtube.com/watch?v=Xy1O99wrKYE",
+    "upright-row": "https://www.youtube.com/watch?v=K0dYqPCaO14",
+    "weighted-dip": "https://www.youtube.com/watch?v=ybjGSN9IwaA",
+    "weighted-pull-up": "https://www.youtube.com/watch?v=zoI1az_pWcE",
+}
+
 
 def slugify(name: str) -> str:
     s = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
@@ -38,9 +86,12 @@ def rx(
     alts: list[dict] | None = None,
     equipment: str = "",
 ) -> dict:
+    slug = slugify(name)
+    url = VIDEO_LINKS.get(slug, "")
+    links = [{"kind": "primary_video", "label": f"{name} Demo", "url": url}] if url else []
     return {
         "ordinal": ordinal,
-        "exercise_slug": slugify(name),
+        "exercise_slug": slug,
         "exercise_name": name,
         "primary_muscle": muscle,
         "equipment_note": equipment,
@@ -56,7 +107,7 @@ def rx(
         "short_cue": cue,
         "coaching_notes": notes,
         "swap_notes": "",
-        "links": [],
+        "links": links,
     }
 
 

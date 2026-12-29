@@ -63,7 +63,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Pendlay Row Demo",
+                  "url": "https://www.youtube.com/watch?v=h4nkoayPFWw"
+                }
+              ]
             }
           ]
         },
@@ -99,7 +105,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Weighted Pull-Up Demo",
+                  "url": "https://www.youtube.com/watch?v=zoI1az_pWcE"
+                }
+              ]
             }
           ]
         },
@@ -135,7 +147,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Rack Chin Demo",
+                  "url": "https://www.youtube.com/watch?v=Iq3-trU7GLQ"
+                }
+              ]
             }
           ]
         },
@@ -171,7 +189,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Flat Dumbbell Bench Press Demo",
+                  "url": "https://www.youtube.com/watch?v=BZWIfncVw_c"
+                }
+              ]
             }
           ]
         },
@@ -201,7 +225,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Weighted Dip Demo",
+                  "url": "https://www.youtube.com/watch?v=ybjGSN9IwaA"
+                }
+              ]
             }
           ]
         },
@@ -231,7 +261,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Seated Dumbbell Shoulder Press Demo",
+                  "url": "https://youtu.be/zuhMWtTUEoE?t=286"
+                }
+              ]
             }
           ]
         },
@@ -261,7 +297,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "EZ-Bar Curl Demo",
+                  "url": "https://www.youtube.com/watch?v=feSrwxsmfV4"
+                }
+              ]
             }
           ]
         },
@@ -291,7 +333,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Lying Triceps Extension Demo",
+                  "url": "https://www.youtube.com/watch?v=2azK5QfuWFk&t=95s"
+                }
+              ]
             }
           ]
         }
@@ -334,7 +382,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Barbell Back Squat Demo",
+                  "url": "https://youtu.be/rN81cettC3Y?t=220"
+                }
+              ]
             }
           ]
         },
@@ -364,7 +418,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Hack Squat Demo",
+                  "url": "https://www.youtube.com/watch?v=iV1Wr9L5YMA"
+                }
+              ]
             }
           ]
         },
@@ -394,7 +454,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Leg Extension Demo",
+                  "url": "https://www.youtube.com/watch?v=yiEDToHWs2E&t=2s"
+                }
+              ]
             }
           ]
         },
@@ -424,7 +490,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Stiff-Legged Deadlift Demo",
+                  "url": "https://www.youtube.com/watch?v=Xy1O99wrKYE"
+                }
+              ]
             }
           ]
         },
@@ -460,7 +532,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Lying Leg Curl Demo",
+                  "url": "https://www.youtube.com/watch?v=VZlt4Bp37-U"
+                }
+              ]
             }
           ]
         },
@@ -490,7 +568,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Standing Calf Raise Demo",
+                  "url": "https://www.youtube.com/watch?v=5xpI4HtUCzs&t=75s"
+                }
+              ]
             }
           ]
         },
@@ -520,7 +604,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Seated Calf Raise Demo",
+                  "url": "https://youtu.be/a-H71S8rXVA?t=149"
+                }
+              ]
             }
           ]
         }
@@ -575,7 +665,13 @@
               "short_cue": "Speed work 65-70%",
               "coaching_notes": "Explosive concentric with 65-70% of power day load.",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Pendlay Row Demo",
+                  "url": "https://www.youtube.com/watch?v=h4nkoayPFWw"
+                }
+              ]
             }
           ]
         },
@@ -605,7 +701,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Rack Chin Demo",
+                  "url": "https://www.youtube.com/watch?v=Iq3-trU7GLQ"
+                }
+              ]
             }
           ]
         },
@@ -635,7 +737,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Seated Cable Row Demo",
+                  "url": "https://www.youtube.com/watch?v=J7woEcgtArY&t=52s"
+                }
+              ]
             }
           ]
         },
@@ -671,7 +779,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Dumbbell Row Demo",
+                  "url": "https://www.youtube.com/watch?v=D-k0Z2piOk4&t=2s"
+                }
+              ]
             }
           ]
         },
@@ -701,7 +815,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Close-Grip Lat Pulldown Demo",
+                  "url": "https://www.youtube.com/watch?v=-pj-1n9X3P0&t=13s"
+                }
+              ]
             }
           ]
         },
@@ -731,7 +851,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Seated Dumbbell Shoulder Press Demo",
+                  "url": "https://youtu.be/zuhMWtTUEoE?t=286"
+                }
+              ]
             }
           ]
         },
@@ -761,7 +887,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Upright Row Demo",
+                  "url": "https://www.youtube.com/watch?v=K0dYqPCaO14"
+                }
+              ]
             }
           ]
         },
@@ -797,7 +929,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Dumbbell Lateral Raise Demo",
+                  "url": "https://www.youtube.com/watch?v=oe5h5auBSIo"
+                }
+              ]
             }
           ]
         }
@@ -840,7 +978,13 @@
               "short_cue": "Speed work 65-70%",
               "coaching_notes": "Explosive concentric with 65-70% of power day load.",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Barbell Back Squat Demo",
+                  "url": "https://youtu.be/rN81cettC3Y?t=220"
+                }
+              ]
             }
           ]
         },
@@ -870,7 +1014,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Hack Squat Demo",
+                  "url": "https://www.youtube.com/watch?v=iV1Wr9L5YMA"
+                }
+              ]
             }
           ]
         },
@@ -900,7 +1050,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Leg Press Demo",
+                  "url": "https://www.youtube.com/watch?v=shfjAySnCo4"
+                }
+              ]
             }
           ]
         },
@@ -930,7 +1086,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Leg Extension Demo",
+                  "url": "https://www.youtube.com/watch?v=yiEDToHWs2E&t=2s"
+                }
+              ]
             }
           ]
         },
@@ -960,7 +1122,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Romanian Deadlift Demo",
+                  "url": "https://www.youtube.com/watch?v=90lWhg1YOxQ"
+                }
+              ]
             }
           ]
         },
@@ -990,7 +1158,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Lying Leg Curl Demo",
+                  "url": "https://www.youtube.com/watch?v=VZlt4Bp37-U"
+                }
+              ]
             }
           ]
         },
@@ -1020,7 +1194,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Seated Leg Curl Demo",
+                  "url": "https://youtu.be/9lNE0vPaJS8?t=53"
+                }
+              ]
             }
           ]
         },
@@ -1050,7 +1230,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Standing Calf Raise Demo",
+                  "url": "https://www.youtube.com/watch?v=5xpI4HtUCzs&t=75s"
+                }
+              ]
             }
           ]
         },
@@ -1080,7 +1266,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Seated Calf Raise Demo",
+                  "url": "https://youtu.be/a-H71S8rXVA?t=149"
+                }
+              ]
             }
           ]
         }
@@ -1123,7 +1315,13 @@
               "short_cue": "Speed work 65-70%",
               "coaching_notes": "Explosive concentric with 65-70% of power day load.",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Flat Dumbbell Bench Press Demo",
+                  "url": "https://www.youtube.com/watch?v=BZWIfncVw_c"
+                }
+              ]
             }
           ]
         },
@@ -1153,7 +1351,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Incline Dumbbell Press Demo",
+                  "url": "https://www.youtube.com/watch?v=aewj4iEvEJI"
+                }
+              ]
             }
           ]
         },
@@ -1183,7 +1387,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Machine Chest Press Demo",
+                  "url": "https://www.youtube.com/watch?v=rp3uCQjrGRI&t=38s"
+                }
+              ]
             }
           ]
         },
@@ -1219,7 +1429,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Incline Cable Flye Demo",
+                  "url": "https://www.youtube.com/watch?v=78m5bRCO69I"
+                }
+              ]
             }
           ]
         },
@@ -1249,7 +1465,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "EZ-Bar Preacher Curl Demo",
+                  "url": "https://www.youtube.com/watch?v=ZSB9JdskZXc"
+                }
+              ]
             }
           ]
         },
@@ -1279,7 +1501,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Dumbbell Concentration Curl Demo",
+                  "url": "https://www.youtube.com/watch?v=3Y7wWx8xGAw"
+                }
+              ]
             }
           ]
         },
@@ -1309,7 +1537,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Spider Curl Demo",
+                  "url": "https://www.youtube.com/watch?v=PWhIhFut6Tc"
+                }
+              ]
             }
           ]
         },
@@ -1339,7 +1573,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Seated Overhead Dumbbell Extension Demo",
+                  "url": "https://www.youtube.com/watch?v=YbX7Wd8jQ-Q"
+                }
+              ]
             }
           ]
         },
@@ -1369,7 +1609,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Cable Triceps Pushdown Demo",
+                  "url": "https://www.youtube.com/watch?v=QMVRFB83CSk"
+                }
+              ]
             }
           ]
         },
@@ -1399,7 +1645,13 @@
               "short_cue": "",
               "coaching_notes": "",
               "swap_notes": "",
-              "links": []
+              "links": [
+                {
+                  "kind": "primary_video",
+                  "label": "Cable Triceps Kickback Demo",
+                  "url": "https://www.youtube.com/watch?v=WQRJacR4tuc"
+                }
+              ]
             }
           ]
         }

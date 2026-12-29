@@ -455,7 +455,7 @@ priv fn draw_act2(r: StageRig, t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.
         bloodshot.draw_text(mut v, mut stage, "a2_s2", "SQLITE WAL  +  EMBEDDED OFFLINE PWA", bloodshot.TextSpec {
             x: 62.0, y: 378.0, size_pt: 10.5, face: ui.FACE_MONO, ink: c_rose(0.95 * sp_a), loose: 0.9,
         })
-        bloodshot.draw_text(mut v, mut stage, "a2_s3", "5,038 LOC  ·  ZERO NODE / JVM / PYTHON", bloodshot.TextSpec {
+        bloodshot.draw_text(mut v, mut stage, "a2_s3", "5,072 LOC  ·  ZERO NODE / JVM / PYTHON", bloodshot.TextSpec {
             x: 62.0, y: 402.0, size_pt: 10.5, face: ui.FACE_MONO, ink: c_hot(0.90 * sp_a), loose: 0.9,
         })
     }
@@ -464,7 +464,7 @@ priv fn draw_act2(r: StageRig, t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.
     let tel_a = bloodshot.ramp(t_ns, g.beat_ns(13), bloodshot.ms(380)) * a
     if tel_a > 0.01 {
         bloodshot.draw_text(mut v, mut stage, "a2_tel",
-            "5 PROGRAMS    ·    269 EXERCISES    ·    920 PRESCRIPTIONS    ·    534 DEMO LINKS",
+            "PUBLIC SEEDS + JSON IMPORT   ·   44 EXERCISES   ·   66 DEMO LINKS   ·   ZERO BLOAT",
             bloodshot.TextSpec {
                 x: 62.0, y: 468.0, size_pt: 10.0, face: ui.FACE_TABULAR_MONO, ink: c_white(0.90 * tel_a), loose: 1.0,
             })
@@ -604,7 +604,7 @@ priv fn draw_act3(t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodsho
         })
 }
 
-// ── Act 4: 5 Programs & Live Block Reordering (Beats 30..40) ────────────────────
+// ── Act 4: Public Seeds, JSON Import & Block Reordering (Beats 30..40) ──────────
 priv fn draw_act4(t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
     let g = clock()
     let pulse = beat_pulse(t_ns)
@@ -616,38 +616,37 @@ priv fn draw_act4(t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodsho
     bloodshot.draw_text(mut v, mut stage, "a4_eye", "02 / RELATIVE DAY CYCLES  ·  NO CALENDAR LOCK-IN", bloodshot.TextSpec {
         x: 62.0, y: 60.0, size_pt: 9.5, face: ui.FACE_MONO, ink: c_hot(0.92 * a), loose: 1.4,
     })
-    bloodshot.draw_text(mut v, mut stage, "a4_h1", "5 PROGRAMS. REORDER ANY BLOCK.", bloodshot.TextSpec {
-        x: 62.0, y: 78.0, size_pt: 23.0, face: ui.FACE_BOLD, ink: c_white(a), loose: 0.4,
+    bloodshot.draw_text(mut v, mut stage, "a4_h1", "BUILT-IN SEEDS. IMPORT ANY ROUTINE.", bloodshot.TextSpec {
+        x: 62.0, y: 78.0, size_pt: 22.0, face: ui.FACE_BOLD, ink: c_white(a), loose: 0.4,
     })
 
-    // Left: 5 seeded programs
+    // Left: 4 clean capability/program cards
     let p_names = [
-        "Break-in Upper / Lower",
-        "UD2.0 Standard",
-        "UD2.0 Mass",
-        "The Taskmaster",
-        "Warlock Upper / Lower",
+        "Generic Bulking Routine",
+        "PHAT Powerbuilding",
+        "Import Program JSON",
+        "Live Schedule Editor",
     ]
-    let p_meta = ["7d cycle", "7d cycle", "14d cycle", "112d · 4 blocks", "56d cycle"]
-    for i in 0..5 {
-        let enter = ease_out_cubic(bloodshot.ramp(t_ns, g.beat_ns(30) + i * bloodshot.ms(140), bloodshot.ms(320)))
+    let p_meta = ["7d · Upper/Lower", "7d · 5-day split", "API / Browser / Dir", "Swap · Reorder"]
+    for i in 0..4 {
+        let enter = ease_out_cubic(bloodshot.ramp(t_ns, g.beat_ns(30) + i * bloodshot.ms(160), bloodshot.ms(320)))
         let px = 62.0 - (1.0 - enter) * 28.0
-        let py = 136.0 + i.to_f32() * 64.0
-        let is_tm = i == 3
-        let _ = bloodshot.draw_panel(mut v, "a4_p$i", ui.Rect.new(px, py, 376.0, 52.0), bloodshot.PanelSpec {
+        let py = 148.0 + i.to_f32() * 78.0
+        let is_hi = i == 2
+        let _ = bloodshot.draw_panel(mut v, "a4_p$i", ui.Rect.new(px, py, 376.0, 62.0), bloodshot.PanelSpec {
             radius: 7.0
-            fill: if is_tm { c_card_hi(a * enter) } else { c_card(a * enter) }
-            border: if is_tm { c_crimson(a * enter) } else { c_wire(0.85 * a * enter) }
-            border_w: if is_tm { 1.6 } else { 1.0 },
+            fill: if is_hi { c_card_hi(a * enter) } else { c_card(a * enter) }
+            border: if is_hi { c_crimson(a * enter) } else { c_wire(0.85 * a * enter) }
+            border_w: if is_hi { 1.6 } else { 1.0 },
         })
-        if is_tm {
-            let _ = bloodshot.draw_panel(mut v, "a4_tm_bar", ui.Rect.new(px, py + 10.0, 3.5, 32.0), bloodshot.PanelSpec {
+        if is_hi {
+            let _ = bloodshot.draw_panel(mut v, "a4_tm_bar", ui.Rect.new(px, py + 12.0, 3.5, 38.0), bloodshot.PanelSpec {
                 radius: 2.0, fill: c_hot(a * enter),
             })
         }
     }
 
-    // Right: Taskmaster 4-block reorder schematic (LEGS arcs from Slot 4 -> Slot 1 on beats 34..36.5)
+    // Right: Custom program 4-block reorder schematic (LEGS arcs from Slot 4 -> Slot 1 on beats 34..36.5)
     let panel_r = ui.Rect.new(486.0, 128.0, 412.0, 344.0)
     let _ = bloodshot.draw_panel(mut v, "a4_rbox", panel_r, bloodshot.PanelSpec {
         radius: 9.0, fill: c_card(0.75 * a), border: c_wire(0.9 * a), border_w: 1.2,
@@ -694,23 +693,23 @@ priv fn draw_act4(t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodsho
     flush_sketch(mut v, mut stage, sk)
 
     // Left program text labels
-    for i in 0..5 {
-        let enter = ease_out_cubic(bloodshot.ramp(t_ns, g.beat_ns(30) + i * bloodshot.ms(140), bloodshot.ms(320)))
+    for i in 0..4 {
+        let enter = ease_out_cubic(bloodshot.ramp(t_ns, g.beat_ns(30) + i * bloodshot.ms(160), bloodshot.ms(320)))
         let px = 62.0 - (1.0 - enter) * 28.0
-        let py = 136.0 + i.to_f32() * 64.0
-        let is_tm = i == 3
+        let py = 148.0 + i.to_f32() * 78.0
+        let is_hi = i == 2
         bloodshot.draw_text(mut v, mut stage, "a4_pn$i", p_names[i], bloodshot.TextSpec {
-            x: px + 18.0, y: py + 17.0, size_pt: 13.0, face: ui.FACE_BOLD
-            ink: if is_tm { c_white(a * enter) } else { c_rose(0.95 * a * enter) },
+            x: px + 18.0, y: py + 22.0, size_pt: 12.8, face: ui.FACE_BOLD
+            ink: if is_hi { c_white(a * enter) } else { c_rose(0.95 * a * enter) },
         })
         bloodshot.draw_text(mut v, mut stage, "a4_pm$i", p_meta[i], bloodshot.TextSpec {
-            x: px + 266.0, y: py + 19.0, size_pt: 10.0, face: ui.FACE_TABULAR_MONO
-            ink: if is_tm { c_hot(a * enter) } else { c_dim_text(a * enter) },
+            x: px + 236.0, y: py + 24.0, size_pt: 9.2, face: ui.FACE_TABULAR_MONO
+            ink: if is_hi { c_hot(a * enter) } else { c_dim_text(a * enter) },
         })
     }
 
     // Right schematic labels (non-moving slots 0..2 first)
-    bloodshot.draw_text(mut v, mut stage, "a4_rh", "THE TASKMASTER  ·  BLOCK ORDER", bloodshot.TextSpec {
+    bloodshot.draw_text(mut v, mut stage, "a4_rh", "CUSTOM PROGRAM  ·  BLOCK ORDER", bloodshot.TextSpec {
         x: 524.0, y: 146.0, size_pt: 10.0, face: ui.FACE_MONO, ink: c_hot(0.95 * a), loose: 1.2,
     })
     for i in 0..3 {
@@ -760,12 +759,12 @@ priv fn draw_act5(t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodsho
     let a = act_env(t_ns, 40, 50)
     let sk = bloodshot.Sketch.new()
     draw_2d_bg(mut v, mut sk, a)
-    draw_stage_chrome(mut v, mut stage, mut sk, "05 / 08", "CARDIO TIMER  ·  STUBBORN FAT 2.0", pulse, a)
+    draw_stage_chrome(mut v, mut stage, mut sk, "05 / 08", "CARDIO TIMER  ·  SPRINT & STEADY", pulse, a)
 
     bloodshot.draw_text(mut v, mut stage, "a5_eye", "03 / LIVE GUIDED CARDIO", bloodshot.TextSpec {
         x: 62.0, y: 66.0, size_pt: 9.5, face: ui.FACE_MONO, ink: c_hot(0.92 * a), loose: 1.4,
     })
-    bloodshot.draw_text(mut v, mut stage, "a5_h1", "STUBBORN FAT 2.0", bloodshot.TextSpec {
+    bloodshot.draw_text(mut v, mut stage, "a5_h1", "SPRINT & STEADY", bloodshot.TextSpec {
         x: 62.0, y: 88.0, size_pt: 28.0, face: ui.FACE_BOLD, ink: c_white(a), loose: 0.8,
     })
 
@@ -774,10 +773,10 @@ priv fn draw_act5(t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodsho
     let is_rest = t_ns >= flip_ns
     let stages = [
         "1. Warm-Up  ·  5:00",
-        "2. Short Intervals  ·  5x (15s / 45s)",
-        "3. Recovery Rest  ·  5:00",
-        "4. Steady State  ·  30:00",
-        "5. Long Intervals  ·  5x (30s / 30s)",
+        "2. Short Sprints  ·  6x (20s / 40s)",
+        "3. Recovery Rest  ·  3:00",
+        "4. Steady State  ·  15:00",
+        "5. Finisher  ·  4x (30s / 30s)",
     ]
     for i in 0..5 {
         let sy = 152.0 + i.to_f32() * 52.0
@@ -867,9 +866,9 @@ priv fn draw_act5(t_ns: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodsho
     let timer_txt = if !is_rest {
         if sprint_u < 0.34 { "0:03" } else if sprint_u < 0.67 { "0:02" } else { "0:01" }
     } else {
-        if rest_u < 0.42 { "0:45" } else if rest_u < 0.84 { "0:44" } else { "0:43" }
+        if rest_u < 0.42 { "0:40" } else if rest_u < 0.84 { "0:39" } else { "0:38" }
     }
-    let elapsed_txt = if !is_rest { "06:12 / 48:00" } else { "06:15 / 48:00" }
+    let elapsed_txt = if !is_rest { "06:18 / 36:00" } else { "06:20 / 36:00" }
     bloodshot.draw_text(mut v, mut stage, "a5_ph", phase_lbl, bloodshot.TextSpec {
         x: if !is_rest { cx - 38.0 } else { cx - 26.0 }, y: cy - 52.0, size_pt: 13.0, face: ui.FACE_BOLD
         ink: if !is_rest { c_white(a) } else { c_hot(a) }, loose: 3.2,

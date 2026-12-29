@@ -393,11 +393,11 @@ priv fn render_scene3(t_ns: u64) -> str {
     hdr.push(text_svg(960.0, 258.0, 74.0, "700", "#f8fafc", "middle", "Liberation Sans", "No calendar lock-in. Real routines, built in.", 1.0, -1.2))
     out.push(g_translate_scale(0.0, (1.0 - h_p) * 24.0, 1.0, 960.0, 220.0, clamp01(h_p * 1.5), hdr))
 
-    // 5 program cards (row of 5 across 1920px: 5*312 + 4*28 = 1672 -> start_x = 124)
-    let names: Vec<str> = ["Break-in U/L", "UD2.0 Standard", "UD2.0 Mass", "The Taskmaster", "Warlock 8w"]
-    let subs: Vec<str> = ["Lyle McDonald", "Lyle McDonald", "Lyle McDonald", "John Meadows", "John Meadows"]
-    let metas: Vec<str> = ["7-Day Cycle", "7-Day Cycle", "8-Day Cycle", "112d · 4 Blocks", "56d · 248 Videos"]
-    let badges: Vec<str> = ["4 Training Days", "Depletion + Power", "Mass Variant", "Reorderable", "Upper / Lower"]
+    // 5 program/feature cards (row of 5 across 1920px: 5*312 + 4*28 = 1672 -> start_x = 124)
+    let names: Vec<str> = ["Generic Bulking", "PHAT 5-Day", "Import JSON", "Schedule Editor", "66 Demo Links"]
+    let subs: Vec<str> = ["Lyle McDonald", "Layne Norton", "API / Browser / Dir", "Swap & Reorder", "YouTube Verified"]
+    let metas: Vec<str> = ["7-Day Cycle", "7-Day Cycle", "SeedProgram", "Live Edits", "44 Exercises"]
+    let badges: Vec<str> = ["Upper / Lower", "Power + Hyp", "Drop-in Ready", "Block Order", "1-Tap Video"]
     let colors: Vec<str> = ["#64748b", "#38bdf8", "#a78bfa", "#ef4444", "#10b981"]
     let st = timeline.Stagger.new(beat_ns(11.6), beat_ns(0.22), 5u32)
     let card_w: f32 = 312.0
@@ -503,10 +503,10 @@ priv fn render_scene4(t_ns: u64) -> str {
     left.push(text_svg(120.0, 408.0, 74.0, "700", "#f8fafc", "start", "Liberation Sans", "LISS &amp; HIIT.", 1.0, -1.2))
     left.push(text_svg(120.0, 496.0, 74.0, "700", "#94a3b8", "start", "Liberation Sans", "Live dual-ring dial.", 1.0, -1.2))
     left.push(text_svg(120.0, 570.0, 25.0, "400", "#64748b", "start", "Liberation Sans", "Web Audio chimes, haptics, Wake Lock,", 1.0, 0.2))
-    left.push(text_svg(120.0, 608.0, 25.0, "400", "#64748b", "start", "Liberation Sans", "and built-in Stubborn Fat Protocol 2.0.", 1.0, 0.2))
+    left.push(text_svg(120.0, 608.0, 25.0, "400", "#64748b", "start", "Liberation Sans", "and built-in Sprint &amp; Steady Hybrid.", 1.0, 0.2))
 
     // 3 protocol chips
-    let p_names: Vec<str> = ["LISS Steady State · 30m", "Simple HIIT · 8 × 30s/60s", "Stubborn Fat 2.0 · Active"]
+    let p_names: Vec<str> = ["LISS Steady State · 30m", "Simple HIIT · 8 × 30s/60s", "Sprint &amp; Steady · Active"]
     for i in 0..3 {
         let py = 668.0 + i.to_f32() * 64.0
         let active = i == 2

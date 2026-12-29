@@ -205,7 +205,7 @@ impl bloodshot.Painter for StageRig {
             // Subtle stats line (beat 10)
             let st_a = bloodshot.ramp(t_ns, g.beat_ns(10), bloodshot.ms(420)) * out_fade
             if st_a > 0.01 {
-                bloodshot.draw_text(mut v, mut stage, "stats", "5 PROGRAMS   ·   269 EXERCISES   ·   SQLITE   ·   OFFLINE PWA", bloodshot.TextSpec {
+                bloodshot.draw_text(mut v, mut stage, "stats", "PUBLIC SEEDS + JSON IMPORT   ·   SQLITE   ·   OFFLINE PWA", bloodshot.TextSpec {
                     x: 46.0, y: 472.0, size_pt: 10.5, face: ui.FACE_MEDIUM
                     ink: ui.Color.srgb(203u8, 213u8, 225u8, st_a * 0.96), loose: 1.2,
                 })
@@ -240,7 +240,7 @@ priv fn build_scene(wav_path: str) -> bloodshot.Scene<StageRig> needs { bloodsho
         card: g.add(bloodshot.Mesh3D.panel())
         brand_w: bloodshot.exact_advance("BLOODWORK", 66.0, ui.FACE_BOLD)
         sub_w: bloodshot.exact_advance("STRUCTURED TRAINING  ·  SINGLE NATIVE BINARY", 12.5, ui.FACE_MEDIUM)
-        stats_w: bloodshot.exact_advance("5 PROGRAMS   ·   269 EXERCISES   ·   SQLITE   ·   OFFLINE PWA", 10.0, ui.FACE_REGULAR)
+        stats_w: bloodshot.exact_advance("PUBLIC SEEDS + JSON IMPORT   ·   SQLITE   ·   OFFLINE PWA", 10.0, ui.FACE_REGULAR)
     }
     let gr = clock()
     let seq = bloodshot.Seq.new()

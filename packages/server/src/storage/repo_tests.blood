@@ -695,6 +695,15 @@ test "normalize_exercise_catalog scrubs urls, merges aliases preserving custom n
         assert ez_muscle == "Biceps"
         let leg_muscle = sql"SELECT primary_muscle FROM exercises WHERE slug = 'one-legged-extension'".scalar<str>()?
         assert leg_muscle == "Quads"
+
+        let listed = list_exercises()?
+        let found_routine_notes = false
+        for item in listed {
+            if item.routine_note_count > 0 {
+                found_routine_notes = true
+            }
+        }
+        assert found_routine_notes
     }
 }
 

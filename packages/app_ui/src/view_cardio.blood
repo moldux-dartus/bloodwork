@@ -172,13 +172,13 @@ pub fn draw_cardio(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
             let active = pr.id == m.cardio_protocol_id
             let bg = if active { p.accent_soft } else { p.raised }
             let fg = if active { p.accent } else { p.muted }
-            let st = v.style(serum.surface_style(p, bg, 9.0, 10.0))
+            let st = v.style(serum.interactive_surface_style(p, bg, if active { p.accent } else { p.text }, 9.0, 10.0))
             let txt_st = v.style(ui.Style { font: font_mono(10.5), color: .Some(fg) })
             v.row("cp_$i", ui.Box { w: .Fill, h: .Hug, align: .Center, style: st }) { mut v =>
+                v.on_click(.SelectCardioProtocol(pr.id))
                 v.text("cpt_$i", pr.name, txt_st)
                 v.space()
                 serum.components.badge(mut v, "cpb_$i", pr.kind.upper(), if active { .Accent } else { .Neutral }, p)
-                v.on_click(.SelectCardioProtocol(pr.id))
             }
         }
         v.text("cd_mlbl", "MODALITY", lbl_st)
@@ -250,8 +250,8 @@ priv fn draw_mod_chip(m: AppModel, p: serum.Palette, name: str, mut v: ui.View<M
     let st = v.style(serum.pill_style(p, bg, fg))
     let txt_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(fg) })
     v.row("cmod_$name", ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
-        v.text("cmodt_$name", name, txt_st)
         v.on_click(.SelectCardioModality(name.clone()))
+        v.text("cmodt_$name", name, txt_st)
     }
 }
 
@@ -271,15 +271,15 @@ priv fn draw_cardio_stepper(
         v.text("${key}_l", label, lbl_st)
         v.space()
         v.row("${key}_m", ui.Box { w: .Fixed(32.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: btn_st }) { mut v =>
-            v.text("${key}_mt", "-", btn_txt)
             v.on_click(dec_msg.clone())
+            v.text("${key}_mt", "-", btn_txt)
         }
         v.row("${key}_vw", ui.Box { w: .Fixed(64.0), h: .Hug, align: .Center, justify: .Center }) { mut v =>
             v.text("${key}_vt", val_label, val_st)
         }
         v.row("${key}_p", ui.Box { w: .Fixed(32.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: btn_st }) { mut v =>
-            v.text("${key}_pt", "+", btn_txt)
             v.on_click(inc_msg.clone())
+            v.text("${key}_pt", "+", btn_txt)
         }
     }
 }

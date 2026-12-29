@@ -425,17 +425,17 @@ priv fn draw_set_row(ci: u64, si: u64, load_mode: i64, s: SetDraft, p: serum.Pal
         }
         v.space()
         v.row("sm_${ci}_${si}", ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: step_st }) { mut v =>
-            v.text("smt_${ci}_${si}", "-", step_txt)
             v.on_click(.StepReps(ci, si, -1))
+            v.text("smt_${ci}_${si}", "-", step_txt)
         }
         v.text("srp_${ci}_${si}", "$srep", val_st)
         v.row("sp_${ci}_${si}", ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: step_st }) { mut v =>
-            v.text("spt_${ci}_${si}", "+", step_txt)
             v.on_click(.StepReps(ci, si, 1))
+            v.text("spt_${ci}_${si}", "+", step_txt)
         }
         v.row("sc_${ci}_${si}", ui.Box { w: .Fixed(32.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: chk_st }) { mut v =>
-            v.text("sct_${ci}_${si}", "✓", chk_txt)
             v.on_click(.ToggleSet(ci, si))
+            v.text("sct_${ci}_${si}", "✓", chk_txt)
         }
     }
 }
@@ -525,8 +525,8 @@ priv fn draw_tag_pill(
     let box_st = v.style(serum.pill_style(p, bg, fg))
     let txt_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(fg) })
     v.row("tag_$key", ui.Box { w: .Hug, h: .Hug, style: box_st }) { mut v =>
-        v.text("tagt_$key", label, txt_st)
         v.on_click(.ToggleTag(key.clone()))
+        v.text("tagt_$key", label, txt_st)
     }
 }
 
@@ -535,7 +535,7 @@ priv fn draw_swap_panel(m: AppModel, ci: u64, p: serum.Palette, mut v: ui.View<M
     let card = m.cards[ci]
     let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
     let f_st = v.style(field_style(p, p.border))
-    let row_st = v.style(serum.surface_style(p, p.raised, 8.0, 10.0))
+    let row_st = v.style(serum.interactive_surface_style(p, p.raised, p.text, 8.0, 10.0))
     let row_txt = v.style(ui.Style { font: font_body(13.0), color: .Some(p.text) })
 
     serum.components.card(mut v, "swap_panel", "Swap: ${card.exercise_name}", "", p) { mut v =>
@@ -568,8 +568,8 @@ priv fn draw_swap_panel(m: AppModel, ci: u64, p: serum.Palette, mut v: ui.View<M
             for i in 0u64..card.alternatives.len() {
                 let ex = card.alternatives[i]
                 v.row("sw_alt_$i", ui.Box { w: .Fill, h: .Hug, style: row_st }) { mut v =>
-                    v.text("sw_altt_$i", ex.name, row_txt)
                     v.on_click(.ApplySwap(ex.id))
+                    v.text("sw_altt_$i", ex.name, row_txt)
                 }
             }
         }
@@ -578,8 +578,8 @@ priv fn draw_swap_panel(m: AppModel, ci: u64, p: serum.Palette, mut v: ui.View<M
             for i in 0u64..card.recent_swaps.len() {
                 let ex = card.recent_swaps[i]
                 v.row("sw_rec_$i", ui.Box { w: .Fill, h: .Hug, style: row_st }) { mut v =>
-                    v.text("sw_rect_$i", ex.name, row_txt)
                     v.on_click(.ApplySwap(ex.id))
+                    v.text("sw_rect_$i", ex.name, row_txt)
                 }
             }
         }
@@ -595,8 +595,8 @@ priv fn draw_swap_panel(m: AppModel, ci: u64, p: serum.Palette, mut v: ui.View<M
                 shown += 1
                 let eid = ex.id
                 v.row("sw_cat_$i", ui.Box { w: .Fill, h: .Hug, style: row_st }) { mut v =>
-                    v.text("sw_catt_$i", ex.name, row_txt)
                     v.on_click(.ApplySwap(eid))
+                    v.text("sw_catt_$i", ex.name, row_txt)
                 }
             }
         }

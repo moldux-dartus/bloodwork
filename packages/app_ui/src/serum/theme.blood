@@ -13,12 +13,12 @@ pub fn hairline<Msg>(mut v: ui.View<Msg>, key: str, p: Palette) {
     v.decorative()
 }
 
-// Hover and pressed fill tints over an opaque bg, or (.None, .None) for a transparent bg.
+// Hover and pressed fill tints over an opaque or transparent bg.
 pub fn hover_pair(bg: ui.Color, fg: ui.Color) -> (Option<ui.Color>, Option<ui.Color>) {
     if bg.a > 0.0 {
-        (.Some(ui.Color.over_srgb(bg, fg, 0.07)), .Some(ui.Color.over_srgb(bg, fg, 0.14)))
+        (.Some(ui.Color.over_srgb(bg, fg, 0.13)), .Some(ui.Color.over_srgb(bg, fg, 0.22)))
     } else {
-        (.None, .None)
+        (.Some(fg.with_alpha(0.10)), .Some(fg.with_alpha(0.18)))
     }
 }
 
@@ -42,6 +42,21 @@ pub fn pill_style(p: Palette, bg: ui.Color, fg: ui.Color) -> ui.Style {
 pub fn surface_style(p: Palette, bg: ui.Color, radius: f32, pad: f32) -> ui.Style {
     ui.Style {
         bg: .Some(bg)
+        border: .Some(p.border.with_alpha(0.45))
+        border_w: p.border_w
+        radius
+        pad: ui.Insets.all(pad)
+        animate: true
+    }
+}
+
+// Rounded clickable surface style with visible hover and press fills.
+pub fn interactive_surface_style(p: Palette, bg: ui.Color, fg: ui.Color, radius: f32, pad: f32) -> ui.Style {
+    let (hover_bg, pressed_bg) = hover_pair(bg, fg)
+    ui.Style {
+        bg: .Some(bg)
+        hover_bg
+        pressed_bg
         border: .Some(p.border.with_alpha(0.45))
         border_w: p.border_w
         radius

@@ -107,7 +107,9 @@ pub fn draw_exercises(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         let ex = m.exercises[i]
         let mus_ok = m.ex_muscle == "All" || ex.primary_muscle == m.ex_muscle
         let q_ok = ex_contains_ci(ex.name, m.ex_search)
-        let note_ok = !m.ex_notes_only || ex.custom_notes.len() > 0
+        let has_personal = ex.custom_notes.trim().len() > 0
+        let has_routine = ex.routine_note_count > 0
+        let note_ok = !m.ex_notes_only || has_personal || has_routine
         if mus_ok && q_ok && note_ok {
             shown += 1
             let eid = ex.id
@@ -116,12 +118,12 @@ pub fn draw_exercises(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
                 v.row("exrowr_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                     v.col("exrowc_$i", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
                         v.text("exrown_$i", ex.name, title_st)
-                        v.row("exrowb_$i", ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
-                            v.text("exrowm_$i", "${ex.primary_muscle} · $mode_s", meta_st)
-                            if ex.custom_notes.len() > 0 {
-                                serum.components.badge(mut v, "exnb_$i", "Note", .Accent, p)
-                            }
-                        }
+                        v.text("exrowm_$i", "${ex.primary_muscle} · $mode_s", meta_st)
+                    }
+                    if has_personal {
+                        serum.components.badge(mut v, "exnb_$i", "Note", .Accent, p)
+                    } else if has_routine {
+                        serum.components.badge(mut v, "exrnb_$i", "Notes", .Neutral, p)
                     }
                     serum.components.button(
                         mut v,
@@ -278,10 +280,10 @@ priv fn draw_m_chip(key: str, val: str, lbl: str, selected: str, is_edit: bool, 
     let fg = if active { p.accent } else { p.muted }
     let st = v.style(serum.pill_style(p, bg, fg))
     let txt_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(fg) })
+    let msg = if is_edit { Msg.SetEditExMuscle(val.clone()) } else { Msg.SetNewExMuscle(val.clone()) }
     v.row(key, ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
-        v.text("${key}_t", lbl, txt_st)
-        let msg = if is_edit { Msg.SetEditExMuscle(val.clone()) } else { Msg.SetNewExMuscle(val.clone()) }
         v.on_click(move msg)
+        v.text("${key}_t", lbl, txt_st)
     }
 }
 
@@ -291,9 +293,9 @@ priv fn draw_load_chip(key: str, mode: i64, lbl: str, selected: i64, is_edit: bo
     let fg = if active { p.accent } else { p.muted }
     let st = v.style(serum.pill_style(p, bg, fg))
     let txt_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(fg) })
+    let msg = if is_edit { Msg.SetEditExLoadMode(mode) } else { Msg.SetNewExLoadMode(mode) }
     v.row(key, ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
-        v.text("${key}_t", lbl, txt_st)
-        let msg = if is_edit { Msg.SetEditExLoadMode(mode) } else { Msg.SetNewExLoadMode(mode) }
         v.on_click(move msg)
+        v.text("${key}_t", lbl, txt_st)
     }
 }

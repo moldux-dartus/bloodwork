@@ -55,6 +55,7 @@ const HOST_STYLE_CSS = `@layer blood-ui-host {
   :is(#access, #access-overlay) button { margin: 0; background: none; border: 0; padding: 0; color: transparent; border-radius: 6px; }
   :is(#access, #access-overlay) button:focus-visible { outline: 1.5px solid #dee2e7; outline-offset: -5px; border-radius: 12px; }
   :is(#access, #access-overlay) input { position: absolute; top: 0; left: 0; margin: 0; pointer-events: auto; user-select: text; touch-action: auto; background: transparent; border: 0; padding: 0 10px; font: 13px system-ui; color: #efeff1; caret-color: #b9d5ff; border-radius: 6px; min-width: 0; box-sizing: border-box; outline: none; }
+  :is(#access, #access-overlay) input::placeholder { color: #73787f; opacity: 1; }
   :is(#access, #access-overlay):not(.blood-focus) input:focus-visible,
   :is(#access, #access-overlay).no-shapes input:focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 2px; }
   @media (forced-colors: none) {
@@ -606,7 +607,11 @@ export function semantics(access, accessOverlay, send, commit, getPointerMode = 
           if (b.readOnly !== readOnly) b.readOnly = readOnly
         }
         if (b.ariaLabel !== c.name) b.ariaLabel = c.name
-        if (input) b.syncEditor(c, frame)
+        if (input) {
+          const ph = c.name || ''
+          if (b.placeholder !== ph) b.placeholder = ph
+          b.syncEditor(c, frame)
+        }
         const isPlainButton = !input && c.role !== ROLE.switch
         if (isPlainButton && (c.flags & A11Y_FLAG.selectable)) b.ariaPressed = String(!!(c.flags & A11Y_FLAG.selected))
         else b.removeAttribute('aria-pressed')
@@ -870,7 +875,7 @@ export async function start(opts = {}) {
   let width = 0, height = fixedHeight || posFinite(surface.clientHeight) || 134
   let scale = 1, serial = 0, sendSeq = 0, raf = 0, timer = 0, pointer = null, pointerCaptured = false
   let detachWindowPointer = null, observer = null, sync = null, tornDown = false
-  let lastInputWasPointer = false, lastFrame = null, lastStepNow = 0
+  let lastInputWasPointer = false, lastFrame = null, lastStepNow = 0, lastPointerClient = null
   let showShapes = el('back-toggle')?.checked !== false, showLabels = el('labels-toggle')?.checked !== false, lastInterleaved = false
   function applyShapesVis() {
     const vis = showShapes ? 'visible' : 'hidden'
@@ -938,11 +943,49 @@ export async function start(opts = {}) {
     } catch {}
   }
 
+  function hitControlCursor(frame, clientX, clientY) {
+    if (!frame || !frame.controls || !frame.controls.length) return ''
+    const box = surface.getBoundingClientRect()
+    const bw = posFinite(box?.width)
+    const bh = posFinite(box?.height)
+    if (!bw || !bh) return ''
+    const lx = (clientX - box.left) * width / bw
+    const ly = (clientY - box.top) * height / bh
+    const list = frame.controls
+    for (let pass = 0; pass < 2; pass++) {
+      const wantOverlay = pass === 0
+      if (!wantOverlay && frame.modal) break
+      for (let i = list.length - 1; i >= 0; i--) {
+        const c = list[i]
+        const isOv = !!(c.flags & CTRL_OVERLAY)
+        if (isOv !== wantOverlay) continue
+        const [x, y, w, h] = c.rect
+        if (w <= 0 || h <= 0) continue
+        if (lx >= x && lx < x + w && ly >= y && ly < y + h) {
+          if (c.flags & A11Y_FLAG.disabled) return 'not-allowed'
+          if (c.role === ROLE.textField) return 'text'
+          return 'pointer'
+        }
+      }
+    }
+    return ''
+  }
+
+  function updateCursor(frame = lastFrame) {
+    if (!surface || !surface.style) return
+    const next = lastPointerClient
+      ? hitControlCursor(frame, lastPointerClient[0], lastPointerClient[1])
+      : ''
+    if (surface.style.cursor !== next) surface.style.cursor = next
+  }
+
   function teardown() {
     if (tornDown) return
     tornDown = true
     lastFrame = null
+    lastPointerClient = null
     lastInterleaved = false
+    if (surface && surface.style) surface.style.cursor = ''
     releasePointer()
     observer?.disconnect()
     clearSchedule()
@@ -983,6 +1026,7 @@ export async function start(opts = {}) {
       frame.pointerFocus = lastInputWasPointer
       paint(frame)
       sync(frame, type === ev.down)
+      updateCursor(frame)
       opts.onFrame?.(ui, () => send())
     } catch (err) {
       failRuntime(err, serial === 0)
@@ -1146,11 +1190,19 @@ export async function start(opts = {}) {
       }
     })
     listen(surface, 'pointermove', e => {
+      if (e.isPrimary) {
+        lastPointerClient = [e.clientX, e.clientY]
+        updateCursor()
+      }
       if (isInputElement(e.target)) return
       if (e.isPrimary && (pointer === null || e.pointerId === pointer)) point(ev.move, e)
     })
     listen(surface, 'pointerup', onPointerUp)
-    listen(surface, 'pointerleave', () => { if (pointer === null) send(ev.move, 0, -16, -16) })
+    listen(surface, 'pointerleave', () => {
+      lastPointerClient = null
+      updateCursor(null)
+      if (pointer === null) send(ev.move, 0, -16, -16)
+    })
     listen(surface, 'lostpointercapture', onPointerCancel)
     listen(surface, 'pointercancel', onPointerCancel)
     listen(surface, 'wheel', e => {

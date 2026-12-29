@@ -1225,8 +1225,10 @@ function paintRun(ink, r, scale) {
     // Keep container `bounds` clipping, without clipping text to the approximate WASM OutlineText box
     // when browser fonts render slightly wider than headless metrics.
     if (clipState === 'none') {
+      const leftPad = align === 1 ? 12 : align === 2 ? 16 : 0
+      const rightPad = align === 1 ? 12 : align === 2 ? 0 : 16
       ink.beginPath()
-      ink.rect(x, y, Math.max(w, 0) + 16, Math.max(h, 0) + 8)
+      ink.rect(x - leftPad, y, Math.max(w, 0) + leftPad + rightPad, Math.max(h, 0) + 8)
       ink.clip()
     }
     ink.font = (FACES[face] ?? FACES[0]).replace('{s}', String(size))

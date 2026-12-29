@@ -214,8 +214,8 @@ priv fn draw_hist_by_exercise(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>
     let sum_st = v.style(ui.Style { font: font_mono(12.0), color: .Some(p.accent) })
     let note_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.muted) })
     let f_st = v.style(field_style(p, p.border))
-    let row_off = v.style(serum.surface_style(p, p.raised, 8.0, 9.0))
-    let row_on = v.style(serum.surface_style(p, p.accent_soft, 8.0, 9.0))
+    let row_off = v.style(serum.interactive_surface_style(p, p.raised, p.text, 8.0, 9.0))
+    let row_on = v.style(serum.interactive_surface_style(p, p.accent_soft, p.accent, 8.0, 9.0))
     let row_on_t = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.accent) })
 
     serum.components.card(mut v, "he_pick", "", "", p) { mut v =>
@@ -243,8 +243,8 @@ priv fn draw_hist_by_exercise(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>
                 let active = ex.id == m.history_exercise_id
                 let eid = ex.id
                 v.row("hex_$i", ui.Box { w: .Fill, h: .Hug, style: if active { row_on } else { row_off } }) { mut v =>
-                    v.text("hext_$i", ex.name, if active { row_on_t } else { note_st })
                     v.on_click(.SelectHistoryExercise(eid))
+                    v.text("hext_$i", ex.name, if active { row_on_t } else { note_st })
                 }
             }
         }

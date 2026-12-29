@@ -96,6 +96,7 @@ priv fn content_type_for(file_name: str) -> str {
     else if file_name.ends_with(".wasm") { "application/wasm" }
     else if file_name.ends_with(".json") { "application/manifest+json; charset=utf-8" }
     else if file_name.ends_with(".svg") { "image/svg+xml" }
+    else if file_name.ends_with(".wgsl") { "text/plain; charset=utf-8" }
     else { "application/octet-stream" }
 }
 
@@ -464,7 +465,7 @@ priv fn handle_route(
         },
         111 => {
             let .Some(file) = req.param(0) else { return http.Response.status(404) }
-            if !file.ends_with(".js") || file.contains("..") || file.contains("/") || file.contains("\\") {
+            if !(file.ends_with(".js") || file.ends_with(".wgsl")) || file.contains("..") || file.contains("/") || file.contains("\\") {
                 return http.Response.status(404)
             }
             serve_static_asset(paths.web_dir, "wasm/ui/$file")

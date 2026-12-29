@@ -288,6 +288,7 @@ pub struct ExerciseCatalogDto {
     pub custom_notes: str,
     pub custom_video_url: str,
     pub logged_count: i64 = 0,
+    pub routine_note_count: i64 = 0,
 }
 
 /// Parses trimmed decimal lb text (e.g. "135" -> 13500, "22.5" -> 2250, "135.25" -> 13525).

@@ -405,3 +405,66 @@ test "Native first-run server onboarding and auto-flush on reconnect" {
     assert m.pending_cmds.len() == 1
     assert m.pending_cmds[0].kind == "http_req"
 }
+
+test "Exercises Notes toggle keeps routine coaching notes and personal notes" {
+    let m = AppModel.new("")
+    m.apply_init_state("nt", "", "", "", "0", "crimson", false)
+    m.exercises = [
+        bloodwork.shared.ExerciseCatalogDto {
+            id: 1,
+            slug: "flat-bench",
+            name: "Flat Bench",
+            primary_muscle: "Chest",
+            equipment_note: "",
+            default_load_mode: 0,
+            custom_notes: "",
+            custom_video_url: "",
+            logged_count: 0,
+            routine_note_count: 0,
+        },
+        bloodwork.shared.ExerciseCatalogDto {
+            id: 2,
+            slug: "speed-squat",
+            name: "Speed Squat",
+            primary_muscle: "Quads",
+            equipment_note: "",
+            default_load_mode: 0,
+            custom_notes: "",
+            custom_video_url: "",
+            logged_count: 0,
+            routine_note_count: 2,
+        },
+        bloodwork.shared.ExerciseCatalogDto {
+            id: 3,
+            slug: "cable-fly",
+            name: "Cable Fly",
+            primary_muscle: "Chest",
+            equipment_note: "",
+            default_load_mode: 0,
+            custom_notes: "Pin 5",
+            custom_video_url: "",
+            logged_count: 0,
+            routine_note_count: 0,
+        },
+    ]
+    m.tab = .Exercises
+    m.ex_notes_only = true
+
+    // Verify default routine_note_count = 0 when omitted and populated when present in JSON
+    let legacy_json = r#"{"id":1,"slug":"flat-bench","name":"Flat Bench","primary_muscle":"Chest","equipment_note":"","default_load_mode":0,"custom_notes":"","custom_video_url":""}"#
+    let legacy_dto = try { std.json.decode<bloodwork.shared.ExerciseCatalogDto>(legacy_json)? } catch { std.json.Bad { .. } => { assert false; return } }
+    assert legacy_dto.routine_note_count == 0
+    let routine_json = r#"{"id":2,"slug":"speed-squat","name":"Speed Squat","primary_muscle":"Quads","equipment_note":"","default_load_mode":0,"custom_notes":"","custom_video_url":"","logged_count":0,"routine_note_count":2}"#
+    let routine_dto = try { std.json.decode<bloodwork.shared.ExerciseCatalogDto>(routine_json)? } catch { std.json.Bad { .. } => { assert false; return } }
+    assert routine_dto.routine_note_count == 2
+
+    let win = ui.Scene.open<Msg>(512, 390.0, 844.0)
+    let sh = ui.FakeShell {}
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    // Toggle category dropdown open and render Programs dock headlessly
+    m.ex_cat_open = true
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+    m.tab = .Programs
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+}

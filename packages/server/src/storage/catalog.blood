@@ -538,7 +538,7 @@ pub fn update_exercise(
     sql"SELECT id, slug, name, primary_muscle, equipment_note, default_load_mode, custom_notes, custom_video_url FROM exercises WHERE id = $exercise_id".query_opt<ExerciseRow>()?
 }
 pub fn list_exercises() -> Vec<ExerciseCatalogRow> needs { sql.Db } fails { sql.Error } {
-    sql"SELECT e.id, e.slug, e.name, e.primary_muscle, e.equipment_note, e.default_load_mode, e.custom_notes, e.custom_video_url, count(DISTINCT CASE WHEN s.status = 'completed' THEN s.id ELSE NULL END) AS logged_count FROM exercises e LEFT JOIN exercise_sessions s ON s.exercise_id = e.id GROUP BY e.id ORDER BY e.primary_muscle, e.name".query_as<ExerciseCatalogRow>()?
+    sql"SELECT e.id, e.slug, e.name, e.primary_muscle, e.equipment_note, e.default_load_mode, e.custom_notes, e.custom_video_url, count(DISTINCT CASE WHEN s.status = 'completed' THEN s.id ELSE NULL END) AS logged_count, (SELECT count(*) FROM prescriptions p WHERE p.primary_exercise_id = e.id AND (p.coaching_notes != '' OR p.swap_notes != '')) AS routine_note_count FROM exercises e LEFT JOIN exercise_sessions s ON s.exercise_id = e.id GROUP BY e.id ORDER BY e.primary_muscle, e.name".query_as<ExerciseCatalogRow>()?
 }
 
 @derive(sql.Row, Eq, Show, std.Json)

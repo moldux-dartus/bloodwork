@@ -17,15 +17,26 @@ pub fn floating_dock<Msg>(mut v: ui.View<Msg>, key: str, labels: [str], active: 
     v.row(key, ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center, style: dock_st }) { mut v =>
         for i in 0..labels.len() {
             let is_sel = i == sel
+            let hover_bg = if is_sel {
+                ui.Color.over_srgb(p.accent_soft, p.accent, 0.14)
+            } else {
+                ui.Color.over_srgb(p.raised, p.text, 0.12)
+            }
+            let pressed_bg = if is_sel {
+                ui.Color.over_srgb(p.accent_soft, p.accent, 0.22)
+            } else {
+                ui.Color.over_srgb(p.raised, p.text, 0.20)
+            }
             let item_st = v.style(ui.Style {
-                font: ui.Font.aligned(12.5, if is_sel { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, .Center)
+                font: ui.Font.aligned(12.0, if is_sel { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, .Center)
                 bg: .Some(if is_sel { p.accent_soft } else { ui.Color.clear() })
-                hover_bg: .Some(if is_sel { p.accent_soft } else { p.selected })
+                hover_bg: .Some(hover_bg)
+                pressed_bg: .Some(pressed_bg)
                 color: .Some(if is_sel { p.accent } else { p.muted })
                 border_w: p.border_w
                 border: .Some(if is_sel { p.accent.with_alpha(0.35) } else { ui.Color.clear() })
                 corners: .Capsule
-                pad: ui.Insets.xy(13.0, 6.0)
+                pad: ui.Insets.xy(16.0, 6.0)
                 animate: true
             })
             v.button_box(labels[i], labels[i], .Hug, .Fixed { pt: 32.0 }, item_st, pick(i))

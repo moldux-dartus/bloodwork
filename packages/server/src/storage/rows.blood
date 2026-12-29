@@ -81,6 +81,7 @@ pub struct ExerciseCatalogRow {
     pub custom_notes: str,
     pub custom_video_url: str,
     pub logged_count: i64,
+    pub routine_note_count: i64,
 }
 
 @derive(sql.Row, Eq, Show)

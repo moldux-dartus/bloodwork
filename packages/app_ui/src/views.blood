@@ -95,24 +95,27 @@ pub fn draw_category_trigger(
     move toggle_msg: Msg,
     mut v: ui.View<Msg>,
 ) {
+    let (hv_bg, pr_bg) = serum.hover_pair(p.raised, p.text)
     let tr_st = v.style(ui.Style {
         bg: .Some(p.raised),
-        hover_bg: .Some(p.selected),
+        hover_bg: hv_bg,
+        pressed_bg: pr_bg,
         radius: 8.0,
         corners: .Squircle,
         border_w: p.border_w,
         border: .Some(if open { p.accent.with_alpha(0.55) } else { p.border }),
         pad: ui.Insets.xy(10.0, 5.0),
+        animate: true,
     })
     let prefix_st = v.style(ui.Style { font: font_mono(10.5), color: .Some(p.faint) })
     let val_st = v.style(ui.Style { font: font_semi(12.0), color: .Some(p.text) })
     let chev_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.muted) })
-    v.row(key, ui.Box { w: .Fill, h: .Fixed(32.0), gap: 6.0, align: .Center, style: tr_st }) { mut v =>
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(32.0), gap: 10.0, align: .Center, style: tr_st }) { mut v =>
+        v.on_click(move toggle_msg)
         v.text("${key}_p", "Category:", prefix_st)
         v.text("${key}_v", muscle_display_label(selected), val_st)
         v.space()
         v.text("${key}_c", if open { "▴" } else { "▾" }, chev_st)
-        v.on_click(move toggle_msg)
     }
 }
 
@@ -126,11 +129,18 @@ priv fn draw_category_opt(
     mut v: ui.View<Msg>,
 ) {
     let active = selected == val
+    let hv_bg = if active {
+        ui.Color.over_srgb(p.accent_soft, p.accent, 0.14)
+    } else {
+        ui.Color.over_srgb(p.sunken, p.text, 0.12)
+    }
     let opt_st = v.style(ui.Style {
         bg: .Some(if active { p.accent_soft } else { ui.Color.clear() }),
-        hover_bg: .Some(p.selected),
+        hover_bg: .Some(hv_bg),
+        pressed_bg: .Some(ui.Color.over_srgb(p.sunken, p.text, 0.20)),
         radius: 6.0,
         pad: ui.Insets.xy(8.0, 6.0),
+        animate: true,
     })
     let dot_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(if active { p.accent } else { p.faint }) })
     let txt_st = v.style(ui.Style {
@@ -138,9 +148,9 @@ priv fn draw_category_opt(
         color: .Some(if active { p.text } else { p.muted }),
     })
     v.row(key, ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center, style: opt_st }) { mut v =>
+        v.on_click(pick(val.clone()))
         v.text("${key}_d", if active { "●" } else { "○" }, dot_st)
         v.text("${key}_t", label, txt_st)
-        v.on_click(pick(val.clone()))
     }
 }
 
@@ -215,19 +225,21 @@ priv fn draw_header(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
                 v.text("hdr_prog", hdr_name, title_st)
                 v.text("hdr_cyc", m.cycle_label, sub_st)
             }
+            let (sync_hv, sync_pr) = serum.hover_pair(p.raised, p.text)
             let sync_st = v.style(ui.Style {
                 radius: 9.0,
                 corners: .Capsule,
                 bg: .Some(p.raised),
-                hover_bg: .Some(p.selected),
+                hover_bg: sync_hv,
+                pressed_bg: sync_pr,
                 border_w: p.border_w,
                 border: .Some(p.subtle.with_alpha(0.25)),
                 pad: ui.Insets.xy(9.0, 4.0),
                 animate: true,
             })
             v.row("sync_pill", ui.Box { w: .Hug, h: .Hug, align: .Center, style: sync_st }) { mut v =>
-                serum.components.status_dot(mut v, "sync_dot", dot_lbl, dot_tone, p)
                 v.on_click(.Refresh)
+                serum.components.status_dot(mut v, "sync_dot", dot_lbl, dot_tone, p)
             }
         }
         serum.hairline(mut v, "hdr_line", p)
@@ -321,8 +333,8 @@ priv fn draw_theme_chip(m: AppModel, p: serum.Palette, key: str, label: str, mut
     let st = v.style(serum.pill_style(p, bg, fg))
     let txt_st = v.style(ui.Style { font: font_mono(10.5), color: .Some(fg) })
     v.row("th_$key", ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
-        v.text("tht_$key", label, txt_st)
         v.on_click(.SetThemePack(key.clone()))
+        v.text("tht_$key", label, txt_st)
     }
 }
 

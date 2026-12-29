@@ -1,0 +1,394 @@
+namespace bloodwork.ui
+
+priv fn sched_contains_ci(haystack: str, needle: str) -> bool {
+    let q = needle.trim()
+    if q.len() == 0 { return true }
+    let hn = haystack.len()
+    let qn = q.len()
+    if qn > hn { return false }
+    for start in 0u64..(hn - qn + 1) {
+        let matched = true
+        for j in 0u64..qn {
+            let hb = haystack.byte(start + j)
+            let qb = q.byte(j)
+            let hl = if hb >= 65u8 && hb <= 90u8 { hb + 32u8 } else { hb }
+            let ql = if qb >= 65u8 && qb <= 90u8 { qb + 32u8 } else { qb }
+            if hl != ql {
+                matched = false
+                break
+            }
+        }
+        if matched { return true }
+    }
+    false
+}
+
+pub fn draw_programs(m: AppModel, mut v: ui.View<Msg>) {
+    if m.sched_picker != .None {
+        draw_sched_picker(m, mut v)
+        return
+    }
+    if m.schedule is .Some(sched) {
+        draw_schedule_view(m, sched, mut v)
+        return
+    }
+
+    let card_st = v.style(ui.Style {
+        bg: .Some(c_card()),
+        radius: 12.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.all(14.0),
+    })
+    let title_st = v.style(ui.Style { font: font_semi(16.0), color: .Some(c_text()) })
+    let meta_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(c_crimson_soft()) })
+    let body_st = v.style(ui.Style { font: font_body(12.0), color: .Some(c_text_soft()) })
+    let active_st = v.style(ui.Style {
+        bg: .Some(c_ok_bg()),
+        radius: 8.0,
+        corners: .Capsule,
+        border_w: 1.0,
+        border: .Some(c_ok_border()),
+        pad: ui.Insets.xy(10.0, 4.0),
+    })
+    let active_txt = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_ok_text()) })
+    let start_st = v.style(ui.Style {
+        bg: .Some(c_crimson()),
+        radius: 8.0,
+        corners: .Squircle,
+        pad: ui.Insets.xy(12.0, 8.0),
+    })
+    let start_txt = v.style(ui.Style { font: font_semi(12.0), color: .Some(c_text()) })
+    let sec_st = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 8.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(14.0, 8.0),
+    })
+    let sec_txt = v.style(ui.Style { font: font_mono(11.0), color: .Some(c_text_soft()) })
+
+    if m.programs.len() == 0 {
+        draw_placeholder("Programs", "Tap SYNC in the top right to fetch your routines from the server.", mut v)
+        return
+    }
+    for i in 0..m.programs.len() {
+        let p = m.programs[i]
+        let cdays = p.cycle_days
+        let is_active = m.active_program_slug == p.slug
+        v.col("prog_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }) { mut v =>
+            v.row("ph_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                v.text("pn_$i", p.name, title_st)
+                v.space()
+                if is_active {
+                    v.row("pa_$i", ui.Box { w: .Hug, h: .Hug, style: active_st }) { mut v =>
+                        v.text("pat_$i", "ACTIVE", active_txt)
+                    }
+                }
+            }
+            v.text("pm_$i", "${p.author} · ${cdays}-day cycle", meta_st)
+            if p.overview.len() > 0 {
+                let ov = if p.overview.len() > 90 {
+                    "${p.overview[0..p.overview.floor_char_boundary(88)]}…"
+                } else {
+                    p.overview.clone()
+                }
+                v.text("po_$i", ov, body_st)
+            }
+            v.row("pacts_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                v.row("psch_$i", ui.Box { w: .Hug, h: .Hug, style: sec_st }) { mut v =>
+                    v.text("pscht_$i", "View / Edit Schedule", sec_txt)
+                    v.on_click(.OpenSchedule(p.slug.clone()))
+                }
+                v.row("pbtn_$i", ui.Box { w: .Hug, h: .Hug, style: start_st }) { mut v =>
+                    v.text("pbtnt_$i", if is_active { "Restart" } else { "Start" }, start_txt)
+                    v.on_click(.StartProgram(p.slug.clone()))
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_schedule_view(
+    m: AppModel,
+    sched: bloodwork.shared.ProgramScheduleDto,
+    mut v: ui.View<Msg>,
+) {
+    let card_st = v.style(ui.Style {
+        bg: .Some(c_card()),
+        radius: 12.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.all(14.0),
+    })
+    let row_st = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 8.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(10.0, 8.0),
+    })
+    let title_st = v.style(ui.Style { font: font_semi(15.0), color: .Some(c_text()) })
+    let day_title_st = v.style(ui.Style { font: font_semi(14.0), color: .Some(c_text()) })
+    let rx_name_st = v.style(ui.Style { font: font_body(13.0), color: .Some(c_text()) })
+    let meta_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_dim()) })
+    let targ_st = v.style(ui.Style {
+        bg: .Some(c_card()),
+        radius: 8.0,
+        corners: .Capsule,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(9.0, 3.0),
+    })
+    let targ_t = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_soft()) })
+    let btn_st = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 6.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(8.0, 5.0),
+    })
+    let btn_on = v.style(ui.Style {
+        bg: .Some(c_crimson_bg()),
+        radius: 6.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_crimson_border()),
+        pad: ui.Insets.xy(8.0, 5.0),
+    })
+    let btn_t = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_soft()) })
+    let btn_on_t = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_crimson_soft()) })
+
+    let p_title = if sched.program.name.len() > 22 {
+        "${sched.program.name[0..sched.program.name.floor_char_boundary(20)]}…"
+    } else {
+        sched.program.name.clone()
+    }
+    v.row("sch_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+        v.row("sch_back", ui.Box { w: .Hug, h: .Hug, style: btn_st }) { mut v =>
+            v.text("sch_backt", "← Programs", btn_t)
+            v.on_click(.CloseSchedule)
+        }
+        v.text("sch_title", p_title, title_st)
+        v.space()
+        v.row("sch_ed", ui.Box { w: .Hug, h: .Hug, style: if m.schedule_edit_mode { btn_on } else { btn_st } }) { mut v =>
+            v.text("sch_edt", if m.schedule_edit_mode { "Done" } else { "Edit" }, if m.schedule_edit_mode { btn_on_t } else { btn_t })
+            v.on_click(.ToggleScheduleEdit)
+        }
+    }
+
+    if sched.blocks.len() > 1 {
+        v.row("sch_blocks", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            for bi in 0u64..sched.blocks.len() {
+                let b = sched.blocks[bi]
+                let active = b.id == m.schedule_block_id
+                let bid = b.id
+                v.row("sb_$bi", ui.Box { w: .Hug, h: .Hug, style: if active { btn_on } else { btn_st } }) { mut v =>
+                    v.text("sbt_$bi", b.name, if active { btn_on_t } else { btn_t })
+                    v.on_click(.SelectScheduleBlock(bid))
+                }
+            }
+        }
+    }
+
+    for di in 0u64..sched.days.len() {
+        let day = sched.days[di]
+        if m.schedule_block_id > 0 && day.block_id != m.schedule_block_id {
+            continue
+        }
+        let slot_id = day.id
+        v.col("sd_$di", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }) { mut v =>
+            let hdr_txt = if day.kind == "rest" { "Day ${day.rel_day} — Rest Day" } else { "Day ${day.rel_day} — ${day.title}" }
+            v.text("sdh_$di", hdr_txt, day_title_st)
+            if day.kind == "rest" {
+                v.text("sdr_$di", "Recovery / optional LISS or HIIT cardio.", meta_st)
+            } else {
+                for ri in 0u64..sched.prescriptions.len() {
+                    let rx = sched.prescriptions[ri]
+                    if rx.day_slot_id != slot_id {
+                        continue
+                    }
+                    let rx_id = rx.id
+                    let from_ex = rx.primary_exercise_id
+                    let srange = bloodwork.shared.format_sets_range(rx.sets_min, rx.sets_max)
+                    let t_lbl = "$srange × ${rx.reps_display}"
+                    v.col("srx_$ri", ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: row_st }) { mut v =>
+                        v.row("srxh_$ri", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                            v.text("srxn_$ri", rx.primary_exercise_name, rx_name_st)
+                            v.space()
+                            v.row("srxt_$ri", ui.Box { w: .Hug, h: .Hug, style: targ_st }) { mut v =>
+                                v.text("srxtt_$ri", t_lbl, targ_t)
+                            }
+                        }
+                        if m.schedule_edit_mode {
+                            v.row("srxe_$ri", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+                                v.row("smu_$ri", ui.Box { w: .Hug, h: .Hug, style: btn_st }) { mut v =>
+                                    v.text("smut_$ri", "↑", btn_t)
+                                    v.on_click(.MovePrescription(rx_id, "up"))
+                                }
+                                v.row("smd_$ri", ui.Box { w: .Hug, h: .Hug, style: btn_st }) { mut v =>
+                                    v.text("smdt_$ri", "↓", btn_t)
+                                    v.on_click(.MovePrescription(rx_id, "down"))
+                                }
+                                v.row("sss_$ri", ui.Box { w: .Hug, h: .Hug, style: btn_st }) { mut v =>
+                                    v.text("ssst_$ri", "-Set", btn_t)
+                                    v.on_click(.AdjustPrescriptionSets(rx_id, -1))
+                                }
+                                v.row("ssa_$ri", ui.Box { w: .Hug, h: .Hug, style: btn_st }) { mut v =>
+                                    v.text("ssat_$ri", "+Set", btn_t)
+                                    v.on_click(.AdjustPrescriptionSets(rx_id, 1))
+                                }
+                                v.row("sw1_$ri", ui.Box { w: .Hug, h: .Hug, style: btn_st }) { mut v =>
+                                    v.text("sw1t_$ri", "Swap 1", btn_t)
+                                    v.on_click(.OpenSchedPicker(.ReplaceOne(rx_id)))
+                                }
+                                v.row("swa_$ri", ui.Box { w: .Hug, h: .Hug, style: btn_on }) { mut v =>
+                                    v.text("swat_$ri", "Swap All", btn_on_t)
+                                    v.on_click(.OpenSchedPicker(.ReplaceAll(from_ex)))
+                                }
+                                v.row("sdel_$ri", ui.Box { w: .Hug, h: .Hug, style: btn_on }) { mut v =>
+                                    v.text("sdelt_$ri", "×", btn_on_t)
+                                    v.on_click(.DeletePrescription(rx_id))
+                                }
+                            }
+                        }
+                    }
+                }
+                if m.schedule_edit_mode {
+                    v.row("sadd_$di", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, style: btn_st }) { mut v =>
+                        v.text("saddt_$di", "+ Add Exercise", btn_t)
+                        v.on_click(.OpenSchedPicker(.AddToDay(slot_id)))
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_sched_picker(m: AppModel, mut v: ui.View<Msg>) {
+    let card_st = v.style(ui.Style {
+        bg: .Some(c_card()),
+        radius: 12.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.all(14.0),
+    })
+    let row_st = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 8.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(12.0, 10.0),
+    })
+    let title_st = v.style(ui.Style { font: font_semi(15.0), color: .Some(c_text()) })
+    let row_txt = v.style(ui.Style { font: font_body(13.0), color: .Some(c_text()) })
+    let btn_st = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 7.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(10.0, 6.0),
+    })
+    let btn_t = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_soft()) })
+    let field_st = v.style(ui.Style {
+        bg: .Some(c_void()),
+        radius: 8.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        color: .Some(c_text()),
+        pad: ui.Insets.xy(10.0, 6.0),
+    })
+    let chip_off = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 8.0,
+        corners: .Capsule,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(9.0, 4.0),
+    })
+    let chip_on = v.style(ui.Style {
+        bg: .Some(c_crimson_bg()),
+        radius: 8.0,
+        corners: .Capsule,
+        border_w: 1.0,
+        border: .Some(c_crimson_border()),
+        pad: ui.Insets.xy(9.0, 4.0),
+    })
+    let chip_off_t = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_soft()) })
+    let chip_on_t = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_crimson_soft()) })
+
+    let hdr_lbl = match m.sched_picker {
+        .ReplaceOne(_) => "Replace Slot",
+        .ReplaceAll(_) => "Replace All Occurrences",
+        .AddToDay(_) => "Add Exercise to Day",
+        .None => "Pick Exercise",
+    }
+
+    v.col("sp_panel", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: card_st }) { mut v =>
+        v.row("sp_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+            v.text("sp_title", hdr_lbl, title_st)
+            v.space()
+            v.row("sp_cancel", ui.Box { w: .Hug, h: .Hug, style: btn_st }) { mut v =>
+                v.text("sp_cancelt", "Cancel", btn_t)
+                v.on_click(.CloseSchedPicker)
+            }
+        }
+        let sspec = ui.FieldSpec { w: .Fill, h: .Fixed(36.0), font: .Some(font_body(13.0)), style: field_st }
+        v.field("sp_search", "Search exercises...", m.sched_picker_search, sspec) { move txt =>
+            Msg.SetSchedPickerSearch(move txt)
+        }
+        v.row("sp_m1", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+            draw_sp_chip(m, "All", "All", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_sp_chip(m, "Chest", "Chest", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_sp_chip(m, "Back", "Back", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_sp_chip(m, "Shoulders", "Shoulders", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+        }
+        v.row("sp_m2", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+            draw_sp_chip(m, "Quads", "Quads", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_sp_chip(m, "Hamstrings & Glutes", "Hams", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_sp_chip(m, "Biceps", "Biceps", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_sp_chip(m, "Triceps", "Triceps", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+        }
+        let shown: u64 = 0
+        for i in 0u64..m.exercises.len() {
+            if shown >= 25 { break }
+            let ex = m.exercises[i]
+            let mus_ok = m.sched_picker_muscle == "All" || ex.primary_muscle == m.sched_picker_muscle
+            let q_ok = sched_contains_ci(ex.name, m.sched_picker_search)
+            if mus_ok && q_ok {
+                shown += 1
+                let eid = ex.id
+                v.row("sp_row_$i", ui.Box { w: .Fill, h: .Hug, style: row_st }) { mut v =>
+                    v.text("sp_rowt_$i", ex.name, row_txt)
+                    v.on_click(.PickSchedExercise(eid))
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_sp_chip(
+    m: AppModel,
+    value: str,
+    label: str,
+    off_st: ui.StyleId,
+    on_st: ui.StyleId,
+    off_t: ui.StyleId,
+    on_t: ui.StyleId,
+    mut v: ui.View<Msg>,
+) {
+    let active = m.sched_picker_muscle == value
+    v.row("spmus_$label", ui.Box { w: .Hug, h: .Hug, style: if active { on_st } else { off_st } }) { mut v =>
+        v.text("spmust_$label", label, if active { on_t } else { off_t })
+        v.on_click(.SetSchedPickerMuscle(value.clone()))
+    }
+}

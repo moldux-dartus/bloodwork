@@ -2,7 +2,7 @@
 
 https://github.com/user-attachments/assets/dc60a55d-f2ee-455a-942e-a7cb7c51b6e6
 
-A self-hosted workout tracker designed for mobile browsers and backed by a single SQLite database. It works offline when gym reception drops, shows your previous session right on each exercise card, and lets you edit or import any training program.
+A self-hosted workout tracker written end-to-end in **Blood** — one shared pure-Blood UI codebase (`packages/app_ui`) compiled to both **zero-import WebAssembly** (served at `/`) and a **native Vulkan 1.1 Android APK** (built automatically in GitHub Actions), backed by a single SQLite database. It works offline when gym reception drops, shows your previous session right on each exercise card, and lets you edit or import any training program.
 
 ## Features
 - **Last session on every card:** Weights and reps pre-fill from your last clean workout so you do not have to dig through a history screen between sets.

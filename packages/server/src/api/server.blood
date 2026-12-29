@@ -150,14 +150,11 @@ priv fn register_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } 
     b.add(.Post, "/api/exercises/{id}/remove-link", 36)?
     b.add(.Post, "/api/programs/import", 37)?
 
-    // Static PWA routes (route ids 100..=111)
+    // Static pure-Blood WASM app & PWA metadata routes
     b.add(.Get, "/", 100)?
     b.add(.Get, "/index.html", 101)?
-    b.add(.Get, "/style.css", 102)?
     b.add(.Get, "/manifest.json", 104)?
-    b.add(.Get, "/sw.js", 105)?
     b.add(.Get, "/icon.svg", 106)?
-    b.add(.Get, "/js/{file}", 107)?
     b.add(.Get, "/wasm", 108)?
     b.add(.Get, "/wasm/", 109)?
     b.add(.Get, "/wasm/{file}", 110)?
@@ -453,20 +450,10 @@ priv fn handle_route(
             http.Response.json(201, summary)
         },
 
-        // Static PWA files
-        100 | 101 => serve_static_asset(paths.web_dir, "index.html"),
-        102 => serve_static_asset(paths.web_dir, "style.css"),
+        // Static pure-Blood WASM frontend & PWA metadata
+        100 | 101 | 108 | 109 => serve_static_asset(paths.web_dir, "wasm/index.html"),
         104 => serve_static_asset(paths.web_dir, "manifest.json"),
-        105 => serve_static_asset(paths.web_dir, "sw.js"),
         106 => serve_static_asset(paths.web_dir, "icon.svg"),
-        107 => {
-            let .Some(file) = req.param(0) else { return http.Response.status(404) }
-            if !file.ends_with(".js") || file.contains("..") || file.contains("/") || file.contains("\\") {
-                return http.Response.status(404)
-            }
-            serve_static_asset(paths.web_dir, "js/$file")
-        },
-        108 | 109 => serve_static_asset(paths.web_dir, "wasm/index.html"),
         110 => {
             let .Some(file) = req.param(0) else { return http.Response.status(404) }
             let ok_ext = file.ends_with(".html") || file.ends_with(".js") || file.ends_with(".wasm") || file.ends_with(".css")

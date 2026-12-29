@@ -204,11 +204,6 @@ test "API health, programs, workout save, idempotency, history, and export" {
             let mv_res = std.json.decode<MoveResult>(resp_text(mv_resp)?)?
             assert mv_res.moved
 
-            let js_ok = http.call(.Get, "/js/main.js")
-            assert js_ok.status == 200 || js_ok.status == 404
-            let js_bad = http.call(.Get, "/js/bad.txt")
-            assert js_bad.status == 404
-
             let del_resp = http.call(.Delete, "/api/prescriptions/${added_rx.id}")
             assert del_resp.status == 200
 
@@ -284,6 +279,10 @@ test "API health, programs, workout save, idempotency, history, and export" {
 
             let root = http.call(.Get, "/")
             assert root.status == 200 || root.status == 404
+            if root.status == 200 {
+                let root_html = resp_text(root)?
+                assert root_html.contains("bridge.js")
+            }
 
             let wasm_idx = http.call(.Get, "/wasm")
             assert wasm_idx.status == 200 || wasm_idx.status == 404

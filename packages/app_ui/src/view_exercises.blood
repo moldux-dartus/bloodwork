@@ -1,0 +1,444 @@
+namespace bloodwork.ui
+
+priv fn ex_contains_ci(haystack: str, needle: str) -> bool {
+    let q = needle.trim()
+    if q.len() == 0 { return true }
+    let hn = haystack.len()
+    let qn = q.len()
+    if qn > hn { return false }
+    for start in 0u64..(hn - qn + 1) {
+        let matched = true
+        for j in 0u64..qn {
+            let hb = haystack.byte(start + j)
+            let qb = q.byte(j)
+            let hl = if hb >= 65u8 && hb <= 90u8 { hb + 32u8 } else { hb }
+            let ql = if qb >= 65u8 && qb <= 90u8 { qb + 32u8 } else { qb }
+            if hl != ql {
+                matched = false
+                break
+            }
+        }
+        if matched { return true }
+    }
+    false
+}
+
+priv fn load_mode_label(mode: i64) -> str {
+    match mode {
+        1 => "Bodyweight",
+        2 => "Assisted",
+        _ => "Weighted",
+    }
+}
+
+pub fn draw_exercises(m: AppModel, mut v: ui.View<Msg>) {
+    if m.editing_exercise is .Some(det) {
+        draw_exercise_editor(m, det, mut v)
+        return
+    }
+
+    let card_st = v.style(ui.Style {
+        bg: .Some(c_card()),
+        radius: 12.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.all(14.0),
+    })
+    let title_st = v.style(ui.Style { font: font_semi(15.0), color: .Some(c_text()) })
+    let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_dim()) })
+    let meta_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_dim()) })
+    let note_st = v.style(ui.Style { font: font_body(12.0), color: .Some(c_text_soft()) })
+    let field_st = v.style(ui.Style {
+        bg: .Some(c_void()),
+        radius: 8.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        color: .Some(c_text()),
+        pad: ui.Insets.xy(10.0, 6.0),
+    })
+    let prim_btn = v.style(ui.Style {
+        bg: .Some(c_crimson()),
+        radius: 8.0,
+        corners: .Squircle,
+        pad: ui.Insets.xy(12.0, 7.0),
+    })
+    let prim_txt = v.style(ui.Style { font: font_semi(12.0), color: .Some(c_text()) })
+    let sec_btn = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 7.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(11.0, 6.0),
+    })
+    let sec_txt = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_soft()) })
+    let chip_off = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 8.0,
+        corners: .Capsule,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(10.0, 4.0),
+    })
+    let chip_on = v.style(ui.Style {
+        bg: .Some(c_crimson_bg()),
+        radius: 8.0,
+        corners: .Capsule,
+        border_w: 1.0,
+        border: .Some(c_crimson_border()),
+        pad: ui.Insets.xy(10.0, 4.0),
+    })
+    let chip_off_t = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_soft()) })
+    let chip_on_t = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_crimson_soft()) })
+
+    // Top bar
+    v.row("exlib_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+        v.text("exlib_title", "EXERCISES", title_st)
+        v.space()
+        v.row("exlib_new", ui.Box { w: .Hug, h: .Hug, style: if m.show_new_ex { sec_btn } else { prim_btn } }) { mut v =>
+            v.text("exlib_newt", if m.show_new_ex { "Cancel" } else { "+ New" }, if m.show_new_ex { sec_txt } else { prim_txt })
+            v.on_click(.ToggleNewExForm)
+        }
+    }
+
+    // Inline create form
+    if m.show_new_ex {
+        v.col("ex_new_card", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }) { mut v =>
+            v.text("exn_lbl", "NEW EXERCISE", lbl_st)
+            let nspec = ui.FieldSpec { w: .Fill, h: .Fixed(36.0), font: .Some(font_body(13.0)), style: field_st }
+            v.field("exn_name", "Exercise name...", m.new_ex_name, nspec) { move txt =>
+                Msg.SetNewExName(move txt)
+            }
+            v.text("exn_mlbl", "MUSCLE GROUP", lbl_st)
+            draw_ex_muscle_grid("enm", m.new_ex_muscle, false, chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            v.text("exn_llbl", "LOAD MODE", lbl_st)
+            v.row("exn_lrow", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                draw_load_chip("enl_0", 0, "Weighted", m.new_ex_load_mode, false, chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+                draw_load_chip("enl_1", 1, "Bodyweight", m.new_ex_load_mode, false, chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+                draw_load_chip("enl_2", 2, "Assisted", m.new_ex_load_mode, false, chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            }
+            v.row("exn_save", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, style: prim_btn }) { mut v =>
+                v.text("exn_savet", "Create Exercise", prim_txt)
+                v.on_click(.CreateExercise)
+            }
+        }
+    }
+
+    // Filter card
+    v.col("ex_flt_card", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }) { mut v =>
+        let sspec = ui.FieldSpec { w: .Fill, h: .Fixed(34.0), font: .Some(font_body(12.0)), style: field_st }
+        v.field("ex_search", "Search exercises...", m.ex_search, sspec) { move txt =>
+            Msg.SetExSearch(move txt)
+        }
+        v.row("ex_fm1", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+            draw_ex_flt_chip(m, "All", "All", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_ex_flt_chip(m, "Chest", "Chest", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_ex_flt_chip(m, "Back", "Back", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_ex_flt_chip(m, "Shoulders", "Shoulders", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+        }
+        v.row("ex_fm2", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+            draw_ex_flt_chip(m, "Quads", "Quads", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_ex_flt_chip(m, "Hamstrings & Glutes", "Hams", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_ex_flt_chip(m, "Biceps", "Biceps", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_ex_flt_chip(m, "Triceps", "Triceps", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+        }
+        v.row("ex_fm3", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+            draw_ex_flt_chip(m, "Calves", "Calves", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_ex_flt_chip(m, "Abs", "Abs", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            v.space()
+            v.row("ex_notes_only", ui.Box { w: .Hug, h: .Hug, style: if m.ex_notes_only { chip_on } else { chip_off } }) { mut v =>
+                v.text("ex_notes_onlyt", "With Notes", if m.ex_notes_only { chip_on_t } else { chip_off_t })
+                v.on_click(.ToggleExNotesOnly)
+            }
+        }
+    }
+
+    let shown: u64 = 0
+    for i in 0u64..m.exercises.len() {
+        if shown >= 40 { break }
+        let ex = m.exercises[i]
+        let mus_ok = m.ex_muscle == "All" || ex.primary_muscle == m.ex_muscle
+        let q_ok = ex_contains_ci(ex.name, m.ex_search)
+        let note_ok = !m.ex_notes_only || ex.custom_notes.len() > 0
+        if mus_ok && q_ok && note_ok {
+            shown += 1
+            let eid = ex.id
+            let mode_s = load_mode_label(ex.default_load_mode)
+            v.row("exrow_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: card_st }) { mut v =>
+                v.col("exrowc_$i", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("exrown_$i", ex.name, title_st)
+                    let note_mark = if ex.custom_notes.len() > 0 { " · Note" } else { "" }
+                    v.text("exrowm_$i", "${ex.primary_muscle} · $mode_s$note_mark", meta_st)
+                }
+                v.row("exrowe_$i", ui.Box { w: .Hug, h: .Hug, style: sec_btn }) { mut v =>
+                    v.text("exrowet_$i", "Edit", sec_txt)
+                    v.on_click(.OpenExerciseDetail(eid))
+                }
+            }
+        }
+    }
+    if shown == 0 {
+        v.col("ex_empty", ui.Box { w: .Fill, h: .Hug, style: card_st }) { mut v =>
+            v.text("ex_et", "No exercises match your filters.", note_st)
+        }
+    }
+}
+
+priv fn draw_exercise_editor(
+    m: AppModel,
+    det: bloodwork.shared.ExerciseDetailDto,
+    mut v: ui.View<Msg>,
+) {
+    let card_st = v.style(ui.Style {
+        bg: .Some(c_card()),
+        radius: 12.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.all(14.0),
+    })
+    let raised_st = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 9.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.all(10.0),
+    })
+    let title_st = v.style(ui.Style { font: font_semi(15.0), color: .Some(c_text()) })
+    let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_dim()) })
+    let note_st = v.style(ui.Style { font: font_body(12.0), color: .Some(c_text_soft()) })
+    let url_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_dim()) })
+    let field_st = v.style(ui.Style {
+        bg: .Some(c_void()),
+        radius: 8.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        color: .Some(c_text()),
+        pad: ui.Insets.xy(10.0, 6.0),
+    })
+    let prim_btn = v.style(ui.Style {
+        bg: .Some(c_crimson()),
+        radius: 9.0,
+        corners: .Squircle,
+        pad: ui.Insets.xy(14.0, 11.0),
+    })
+    let prim_txt = v.style(ui.Style { font: font_semi(13.0), color: .Some(c_text()) })
+    let sec_btn = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 7.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(11.0, 6.0),
+    })
+    let sec_txt = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_soft()) })
+    let warn_btn = v.style(ui.Style {
+        bg: .Some(c_crimson_bg()),
+        radius: 7.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_crimson_border()),
+        pad: ui.Insets.xy(10.0, 5.0),
+    })
+    let warn_txt = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_crimson_soft()) })
+    let chip_off = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 8.0,
+        corners: .Capsule,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(10.0, 4.0),
+    })
+    let chip_on = v.style(ui.Style {
+        bg: .Some(c_crimson_bg()),
+        radius: 8.0,
+        corners: .Capsule,
+        border_w: 1.0,
+        border: .Some(c_crimson_border()),
+        pad: ui.Insets.xy(10.0, 4.0),
+    })
+    let chip_off_t = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_soft()) })
+    let chip_on_t = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_crimson_soft()) })
+
+    v.row("exe_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0 }) { mut v =>
+        v.row("exe_back", ui.Box { w: .Hug, h: .Hug, style: sec_btn }) { mut v =>
+            v.text("exe_backt", "← Exercises", sec_txt)
+            v.on_click(.CloseExerciseDetail)
+        }
+        v.text("exe_title", "EDIT EXERCISE", title_st)
+    }
+
+    v.col("exe_form", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }) { mut v =>
+        v.text("exe_nlbl", "NAME", lbl_st)
+        let nspec = ui.FieldSpec { w: .Fill, h: .Fixed(36.0), font: .Some(font_body(13.0)), style: field_st }
+        v.field("exe_name", "Exercise name", m.edit_ex_name, nspec) { move txt =>
+            Msg.SetEditExName(move txt)
+        }
+        v.text("exe_mlbl", "MUSCLE GROUP", lbl_st)
+        draw_ex_muscle_grid("eem", m.edit_ex_muscle, true, chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+        v.text("exe_llbl", "LOAD MODE", lbl_st)
+        v.row("exe_lrow", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            draw_load_chip("eel_0", 0, "Weighted", m.edit_ex_load_mode, true, chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_load_chip("eel_1", 1, "Bodyweight", m.edit_ex_load_mode, true, chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_load_chip("eel_2", 2, "Assisted", m.edit_ex_load_mode, true, chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+        }
+        v.text("exe_notelbl", "PERSONAL NOTES", lbl_st)
+        v.field("exe_notes", "Cues, setup, seat height...", m.edit_ex_notes, nspec) { move txt =>
+            Msg.SetEditExNotes(move txt)
+        }
+        v.text("exe_vidlbl", "PERSONAL VIDEO URL", lbl_st)
+        let uspec = ui.FieldSpec { w: .Fill, h: .Fixed(36.0), font: .Some(font_mono(11.0)), style: field_st }
+        v.field("exe_vid", "https://...", m.edit_ex_video_url, uspec) { move txt =>
+            Msg.SetEditExVideoUrl(move txt)
+        }
+        v.row("exe_save", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, style: prim_btn }) { mut v =>
+            v.text("exe_savet", "Save Changes", prim_txt)
+            v.on_click(.SaveExerciseDetail)
+        }
+    }
+
+    // Demo links
+    v.col("exe_links", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }) { mut v =>
+        v.text("exe_lk_lbl", "DEMO LINKS", lbl_st)
+        if det.links.len() == 0 {
+            v.text("exe_lk_none", "No routine video links attached yet.", note_st)
+        }
+        for i in 0u64..det.links.len() {
+            let lnk = det.links[i]
+            let url = lnk.url.clone()
+            let short_url = if lnk.url.len() > 38 {
+                "${lnk.url[0..lnk.url.floor_char_boundary(36)]}…"
+            } else {
+                lnk.url.clone()
+            }
+            v.col("elk_$i", ui.Box { w: .Fill, h: .Hug, gap: 5.0, style: raised_st }) { mut v =>
+                v.text("elkl_$i", lnk.label, title_st)
+                if lnk.context_label.len() > 0 {
+                    let short_ctx = if lnk.context_label.len() > 44 {
+                        "${lnk.context_label[0..lnk.context_label.floor_char_boundary(42)]}…"
+                    } else {
+                        lnk.context_label.clone()
+                    }
+                    v.text("elkc_$i", short_ctx, url_st)
+                }
+                v.text("elku_$i", short_url, url_st)
+                v.row("elkb_$i", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                    v.row("elko_$i", ui.Box { w: .Hug, h: .Hug, style: sec_btn }) { mut v =>
+                        v.text("elkot_$i", "Open", sec_txt)
+                        v.on_click(.OpenDirectUrl(url.clone()))
+                    }
+                    v.row("elkr_$i", ui.Box { w: .Hug, h: .Hug, style: warn_btn }) { mut v =>
+                        v.text("elkrt_$i", "Remove", warn_txt)
+                        v.on_click(.RemoveExerciseLink(url))
+                    }
+                }
+            }
+        }
+    }
+
+    // Routine coaching notes
+    if det.program_notes.len() > 0 {
+        v.col("exe_pnotes", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }) { mut v =>
+            v.text("exe_pn_lbl", "ROUTINE COACHING NOTES", lbl_st)
+            for i in 0u64..det.program_notes.len() {
+                let pn = det.program_notes[i]
+                v.col("epn_$i", ui.Box { w: .Fill, h: .Hug, gap: 3.0, style: raised_st }) { mut v =>
+                    let hdr = if pn.context_label.len() > 0 { "${pn.program_name} · ${pn.context_label}" } else { pn.program_name.clone() }
+                    v.text("epnh_$i", hdr, url_st)
+                    if pn.coaching_notes.len() > 0 {
+                        v.text("epnc_$i", pn.coaching_notes, note_st)
+                    }
+                    if pn.swap_notes.len() > 0 {
+                        v.text("epns_$i", pn.swap_notes, note_st)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_ex_flt_chip(
+    m: AppModel,
+    value: str,
+    label: str,
+    off_st: ui.StyleId,
+    on_st: ui.StyleId,
+    off_t: ui.StyleId,
+    on_t: ui.StyleId,
+    mut v: ui.View<Msg>,
+) {
+    let active = m.ex_muscle == value
+    v.row("eflt_$label", ui.Box { w: .Hug, h: .Hug, style: if active { on_st } else { off_st } }) { mut v =>
+        v.text("efltt_$label", label, if active { on_t } else { off_t })
+        v.on_click(.SetExMuscle(value.clone()))
+    }
+}
+
+priv fn draw_ex_muscle_grid(
+    prefix: str,
+    selected: str,
+    is_edit: bool,
+    off_st: ui.StyleId,
+    on_st: ui.StyleId,
+    off_t: ui.StyleId,
+    on_t: ui.StyleId,
+    mut v: ui.View<Msg>,
+) {
+    v.row("${prefix}_r1", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+        draw_m_chip("${prefix}_ch", "Chest", "Chest", selected, is_edit, off_st, on_st, off_t, on_t, mut v)
+        draw_m_chip("${prefix}_bk", "Back", "Back", selected, is_edit, off_st, on_st, off_t, on_t, mut v)
+        draw_m_chip("${prefix}_sh", "Shoulders", "Shoulders", selected, is_edit, off_st, on_st, off_t, on_t, mut v)
+        draw_m_chip("${prefix}_qd", "Quads", "Quads", selected, is_edit, off_st, on_st, off_t, on_t, mut v)
+    }
+    v.row("${prefix}_r2", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+        draw_m_chip("${prefix}_hm", "Hamstrings & Glutes", "Hams", selected, is_edit, off_st, on_st, off_t, on_t, mut v)
+        draw_m_chip("${prefix}_bi", "Biceps", "Biceps", selected, is_edit, off_st, on_st, off_t, on_t, mut v)
+        draw_m_chip("${prefix}_tr", "Triceps", "Triceps", selected, is_edit, off_st, on_st, off_t, on_t, mut v)
+        draw_m_chip("${prefix}_cv", "Calves", "Calves", selected, is_edit, off_st, on_st, off_t, on_t, mut v)
+        draw_m_chip("${prefix}_ab", "Abs", "Abs", selected, is_edit, off_st, on_st, off_t, on_t, mut v)
+    }
+}
+
+priv fn draw_m_chip(
+    key: str,
+    val: str,
+    lbl: str,
+    selected: str,
+    is_edit: bool,
+    off_st: ui.StyleId,
+    on_st: ui.StyleId,
+    off_t: ui.StyleId,
+    on_t: ui.StyleId,
+    mut v: ui.View<Msg>,
+) {
+    let active = selected == val
+    v.row(key, ui.Box { w: .Hug, h: .Hug, style: if active { on_st } else { off_st } }) { mut v =>
+        v.text("${key}_t", lbl, if active { on_t } else { off_t })
+        let msg = if is_edit { Msg.SetEditExMuscle(val.clone()) } else { Msg.SetNewExMuscle(val.clone()) }
+        v.on_click(move msg)
+    }
+}
+
+priv fn draw_load_chip(
+    key: str,
+    mode: i64,
+    lbl: str,
+    selected: i64,
+    is_edit: bool,
+    off_st: ui.StyleId,
+    on_st: ui.StyleId,
+    off_t: ui.StyleId,
+    on_t: ui.StyleId,
+    mut v: ui.View<Msg>,
+) {
+    let active = selected == mode
+    v.row(key, ui.Box { w: .Hug, h: .Hug, style: if active { on_st } else { off_st } }) { mut v =>
+        v.text("${key}_t", lbl, if active { on_t } else { off_t })
+        let msg = if is_edit { Msg.SetEditExLoadMode(mode) } else { Msg.SetNewExLoadMode(mode) }
+        v.on_click(move msg)
+    }
+}

@@ -104,6 +104,8 @@ jobs:
           echo "Cardio logs on clean DB: $CARDIO"
           test "$CARDIO" = "[]"
 
+          ROOT_HTML="$(curl -fsS http://127.0.0.1:18080/)"
+          echo "$ROOT_HTML" | grep -q 'bridge.js'
           WASM_HTML="$(curl -fsS http://127.0.0.1:18080/wasm)"
           echo "$WASM_HTML" | grep -q 'bridge.js'
           WASM_CT="$(curl -fsS -o /dev/null -w '%{http_code} %{content_type}' http://127.0.0.1:18080/wasm/bloodwork.wasm)"

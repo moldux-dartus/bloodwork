@@ -12,11 +12,7 @@ pub fn app_draw(m: AppModel, mut v: ui.View<Msg>) {
             match m.tab {
                 .Today => draw_today(m, mut v),
                 .Programs => draw_programs(m, mut v),
-                .Exercises => draw_placeholder(
-                    "Exercises",
-                    "Exercise library, personal notes, load modes, and verified YouTube demo links are queued for Milestone 3.",
-                    mut v,
-                ),
+                .Exercises => draw_exercises(m, mut v),
                 .History => draw_history(m, mut v),
                 .Cardio => draw_cardio(m, mut v),
             }
@@ -187,66 +183,7 @@ priv fn draw_settings_panel(m: AppModel, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_programs(m: AppModel, mut v: ui.View<Msg>) {
-    let card_st = v.style(ui.Style {
-        bg: .Some(c_card()),
-        radius: 12.0,
-        corners: .Squircle,
-        border_w: 1.0,
-        border: .Some(c_border()),
-        pad: ui.Insets.all(14.0),
-    })
-    let title_st = v.style(ui.Style { font: font_semi(16.0), color: .Some(c_text()) })
-    let meta_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(c_crimson_soft()) })
-    let body_st = v.style(ui.Style { font: font_body(12.0), color: .Some(c_text_soft()) })
-    let active_st = v.style(ui.Style {
-        bg: .Some(c_ok_bg()),
-        radius: 8.0,
-        corners: .Capsule,
-        border_w: 1.0,
-        border: .Some(c_ok_border()),
-        pad: ui.Insets.xy(10.0, 4.0),
-    })
-    let active_txt = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_ok_text()) })
-    let start_st = v.style(ui.Style {
-        bg: .Some(c_crimson()),
-        radius: 8.0,
-        corners: .Squircle,
-        pad: ui.Insets.xy(12.0, 8.0),
-    })
-    let start_txt = v.style(ui.Style { font: font_semi(12.0), color: .Some(c_text()) })
-
-    if m.programs.len() == 0 {
-        draw_placeholder("Programs", "Tap SYNC in the top right to fetch your routines from the server.", mut v)
-        return
-    }
-    for i in 0..m.programs.len() {
-        let p = m.programs[i]
-        let cdays = p.cycle_days
-        let is_active = m.active_program_slug == p.slug
-        v.col("prog_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }) { mut v =>
-            v.row("ph_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                v.text("pn_$i", p.name, title_st)
-                v.space()
-                if is_active {
-                    v.row("pa_$i", ui.Box { w: .Hug, h: .Hug, style: active_st }) { mut v =>
-                        v.text("pat_$i", "ACTIVE", active_txt)
-                    }
-                }
-            }
-            v.text("pm_$i", "${p.author} · ${cdays}-day cycle", meta_st)
-            if p.overview.len() > 0 {
-                v.text("po_$i", p.overview, body_st)
-            }
-            v.row("pbtn_$i", ui.Box { w: .Hug, h: .Hug, style: start_st }) { mut v =>
-                v.text("pbtnt_$i", if is_active { "Restart Program" } else { "Start Program" }, start_txt)
-                v.on_click(.StartProgram(p.slug.clone()))
-            }
-        }
-    }
-}
-
-priv fn draw_placeholder(title: str, desc: str, mut v: ui.View<Msg>) {
+pub fn draw_placeholder(title: str, desc: str, mut v: ui.View<Msg>) {
     let card_st = v.style(ui.Style {
         bg: .Some(c_card()),
         radius: 12.0,

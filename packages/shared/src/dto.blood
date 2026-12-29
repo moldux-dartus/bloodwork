@@ -485,3 +485,124 @@ pub fn format_duration_human(sec: i64) -> str {
         "${rem}s"
     }
 }
+
+// --- Exercises Editor & Program Schedule DTOs (Milestone 3) ---
+
+@derive(Eq, Show, std.Json)
+pub struct ExerciseMediaLinkDto {
+    pub id: i64,
+    pub kind: str,
+    pub label: str,
+    pub url: str,
+    pub context_label: str = "",
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ExerciseProgramNoteDto {
+    pub program_name: str,
+    pub context_label: str = "",
+    pub coaching_notes: str = "",
+    pub swap_notes: str = "",
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ExerciseDetailDto {
+    pub exercise: ExerciseDto,
+    pub links: Vec<ExerciseMediaLinkDto> = [],
+    pub program_notes: Vec<ExerciseProgramNoteDto> = [],
+}
+
+@derive(Eq, Show, std.Json)
+pub struct CreateExerciseReqDto {
+    pub name: str,
+    pub primary_muscle: str,
+    pub equipment_note: str = "",
+    pub default_load_mode: i64 = 0,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct UpdateExerciseReqDto {
+    pub name: str = "",
+    pub primary_muscle: str = "",
+    pub default_load_mode: i64 = -1,
+    pub custom_notes: str = "",
+    pub has_custom_notes: bool = false,
+    pub custom_video_url: str = "",
+    pub has_custom_video_url: bool = false,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct RemoveLinkReqDto {
+    pub url: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ScheduleGroupDto {
+    pub id: i64,
+    pub day_slot_id: i64,
+    pub ordinal: i64,
+    pub kind: str,
+    pub label: str,
+    pub rounds_min: i64,
+    pub rounds_max: i64,
+    pub pass_index: i64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SchedulePrescriptionDto {
+    pub id: i64,
+    pub group_id: i64,
+    pub day_slot_id: i64,
+    pub ordinal: i64,
+    pub primary_exercise_id: i64,
+    pub primary_exercise_name: str,
+    pub primary_muscle: str,
+    pub default_load_mode: i64,
+    pub sets_min: i64,
+    pub sets_max: i64,
+    pub reps_display: str,
+    pub rpe_min: i64,
+    pub rpe_max: i64,
+    pub rest_min: i64,
+    pub rest_max: i64,
+    pub short_cue: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ProgramScheduleDto {
+    pub program: ProgramSummaryDto,
+    pub blocks: Vec<BlockDto> = [],
+    pub days: Vec<DaySlotDto> = [],
+    pub groups: Vec<ScheduleGroupDto> = [],
+    pub prescriptions: Vec<SchedulePrescriptionDto> = [],
+}
+
+@derive(Eq, Show, std.Json)
+pub struct UpdatePrescriptionReqDto {
+    pub primary_exercise_id: i64 = 0,
+    pub sets_min: i64 = 0,
+    pub sets_max: i64 = 0,
+    pub reps_display: str = "",
+    pub short_cue: str = "",
+    pub has_short_cue: bool = false,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct AddPrescriptionReqDto {
+    pub exercise_id: i64,
+    pub sets_min: i64 = 3,
+    pub sets_max: i64 = 3,
+    pub reps_display: str = "8-12",
+    pub short_cue: str = "",
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct ReplaceProgramExerciseReqDto {
+    pub from_exercise_id: i64,
+    pub to_exercise_id: i64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct MovePrescriptionReqDto {
+    pub direction: str,
+}

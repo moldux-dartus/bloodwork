@@ -17,6 +17,14 @@ pub enum HistoryMode {
 }
 
 @derive(Copy, Eq, Show)
+pub enum SchedPickTarget {
+    None,
+    ReplaceOne(i64),
+    ReplaceAll(i64),
+    AddToDay(i64),
+}
+
+@derive(Copy, Eq, Show)
 pub enum SyncStatus {
     Checking,
     Synced,
@@ -136,6 +144,36 @@ pub enum Msg {
     SetHistoryMuscle(str),
     SelectHistoryExercise(i64),
     ExportBackup(str),
+    SetExSearch(str),
+    SetExMuscle(str),
+    ToggleExNotesOnly,
+    ToggleNewExForm,
+    SetNewExName(str),
+    SetNewExMuscle(str),
+    SetNewExLoadMode(i64),
+    CreateExercise,
+    OpenExerciseDetail(i64),
+    CloseExerciseDetail,
+    SetEditExName(str),
+    SetEditExMuscle(str),
+    SetEditExLoadMode(i64),
+    SetEditExNotes(str),
+    SetEditExVideoUrl(str),
+    SaveExerciseDetail,
+    OpenDirectUrl(str),
+    RemoveExerciseLink(str),
+    OpenSchedule(str),
+    CloseSchedule,
+    ToggleScheduleEdit,
+    SelectScheduleBlock(i64),
+    MovePrescription(i64, str),
+    AdjustPrescriptionSets(i64, i64),
+    DeletePrescription(i64),
+    OpenSchedPicker(SchedPickTarget),
+    CloseSchedPicker,
+    SetSchedPickerSearch(str),
+    SetSchedPickerMuscle(str),
+    PickSchedExercise(i64),
 }
 
 pub const STORAGE_KEY_SERVER_URL: str = "bloodwork_server_url"
@@ -215,6 +253,28 @@ pub struct AppModel {
     pub pending_cardio_logs_id: i64 = 0,
     pub pending_ex_history_id: i64 = 0,
     pub pending_edit_workout_id: i64 = 0,
+    pub ex_search: str = "",
+    pub ex_muscle: str = "All",
+    pub ex_notes_only: bool = false,
+    pub show_new_ex: bool = false,
+    pub new_ex_name: str = "",
+    pub new_ex_muscle: str = "Chest",
+    pub new_ex_load_mode: i64 = 0,
+    pub editing_exercise: Option<bloodwork.shared.ExerciseDetailDto> = .None,
+    pub edit_ex_name: str = "",
+    pub edit_ex_muscle: str = "Chest",
+    pub edit_ex_load_mode: i64 = 0,
+    pub edit_ex_notes: str = "",
+    pub edit_ex_video_url: str = "",
+    pub pending_ex_detail_id: i64 = 0,
+    pub schedule: Option<bloodwork.shared.ProgramScheduleDto> = .None,
+    pub schedule_slug: str = "",
+    pub schedule_edit_mode: bool = false,
+    pub schedule_block_id: i64 = 0,
+    pub sched_picker: SchedPickTarget = .None,
+    pub sched_picker_search: str = "",
+    pub sched_picker_muscle: str = "All",
+    pub pending_schedule_id: i64 = 0,
     pub pending_cmds: Vec<PlatformCmd> = [],
 }
 
@@ -449,6 +509,19 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
             } else if reload {
                 enqueue_today_reload(mut m)
                 enqueue_history_refresh(mut m)
+                let e_id = next_id(mut m)
+                m.pending_exercises_id = e_id
+                push_http_get(mut m, e_id, "/api/exercises")
+                if m.schedule_slug.len() > 0 && m.schedule.is_some() {
+                    let s_id = next_id(mut m)
+                    m.pending_schedule_id = s_id
+                    push_http_get(mut m, s_id, "/api/programs/${m.schedule_slug}/schedule")
+                }
+                if m.editing_exercise is .Some(det) {
+                    let d_id = next_id(mut m)
+                    m.pending_ex_detail_id = d_id
+                    push_http_get(mut m, d_id, "/api/exercises/${det.exercise.id}")
+                }
             }
         } else if ok && status >= 400 && status < 500 {
             let _ = try { m.outbox.remove(0)? } catch { std.NotFound => QueuedMutation { mutation_id: "", method: "", path: "", body: "" } }
@@ -561,6 +634,34 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
             m.sync_status = .Synced
         } catch {
             std.json.Bad { .. } => { m.status_note = "Could not load past workout" },
+        }
+        return
+    }
+    if m.pending_ex_detail_id != 0 && req_id == m.pending_ex_detail_id {
+        m.pending_ex_detail_id = 0
+        try {
+            let det = std.json.decode<bloodwork.shared.ExerciseDetailDto>(body)?
+            m.edit_ex_name = det.exercise.name.clone()
+            m.edit_ex_muscle = det.exercise.primary_muscle.clone()
+            m.edit_ex_load_mode = det.exercise.default_load_mode
+            m.edit_ex_notes = det.exercise.custom_notes.clone()
+            m.edit_ex_video_url = det.exercise.custom_video_url.clone()
+            m.editing_exercise = .Some(det)
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Could not load exercise detail" },
+        }
+        return
+    }
+    if m.pending_schedule_id != 0 && req_id == m.pending_schedule_id {
+        m.pending_schedule_id = 0
+        try {
+            let sched = std.json.decode<bloodwork.shared.ProgramScheduleDto>(body)?
+            if m.schedule_block_id == 0 && sched.blocks.len() > 1 {
+                m.schedule_block_id = sched.blocks[0].id
+            }
+            m.schedule = .Some(sched)
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Could not load program schedule" },
         }
         return
     }
@@ -879,6 +980,10 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.show_settings = false
             if t == .History {
                 enqueue_history_refresh(mut m)
+            } else if t == .Exercises {
+                let e_id = next_id(mut m)
+                m.pending_exercises_id = e_id
+                push_http_get(mut m, e_id, "/api/exercises")
             }
         }
         .Refresh => {
@@ -1300,6 +1405,176 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         }
         .ExportBackup(path) => {
             m.pending_cmds.push(PlatformCmd { kind: "open_url", req_id: 0, method: "", target: path, body: "" })
+        }
+        .SetExSearch(txt) => { m.ex_search = txt }
+        .SetExMuscle(mus) => { m.ex_muscle = mus }
+        .ToggleExNotesOnly => { m.ex_notes_only = !m.ex_notes_only }
+        .ToggleNewExForm => {
+            m.show_new_ex = !m.show_new_ex
+            if m.show_new_ex {
+                m.new_ex_name = ""
+                m.new_ex_muscle = "Chest"
+                m.new_ex_load_mode = 0
+            }
+        }
+        .SetNewExName(txt) => { m.new_ex_name = txt }
+        .SetNewExMuscle(mus) => { m.new_ex_muscle = mus }
+        .SetNewExLoadMode(mode) => { m.new_ex_load_mode = mode }
+        .CreateExercise => {
+            let name = m.new_ex_name.trim()
+            if name.len() == 0 {
+                m.status_note = "Exercise name cannot be empty"
+                return move cmds
+            }
+            let req = bloodwork.shared.CreateExerciseReqDto {
+                name,
+                primary_muscle: m.new_ex_muscle.clone(),
+                equipment_note: "",
+                default_load_mode: m.new_ex_load_mode,
+            }
+            let body = std.json.encode(req)
+            m.show_new_ex = false
+            m.new_ex_name = ""
+            m.status_note = ""
+            enqueue_mutation(mut m, "POST", "/api/exercises", body, "", true)
+        }
+        .OpenExerciseDetail(ex_id) => {
+            let d_id = next_id(mut m)
+            m.pending_ex_detail_id = d_id
+            push_http_get(mut m, d_id, "/api/exercises/$ex_id")
+        }
+        .CloseExerciseDetail => {
+            m.editing_exercise = .None
+        }
+        .SetEditExName(txt) => { m.edit_ex_name = txt }
+        .SetEditExMuscle(mus) => { m.edit_ex_muscle = mus }
+        .SetEditExLoadMode(mode) => { m.edit_ex_load_mode = mode }
+        .SetEditExNotes(txt) => { m.edit_ex_notes = txt }
+        .SetEditExVideoUrl(txt) => { m.edit_ex_video_url = txt }
+        .SaveExerciseDetail => {
+            if m.editing_exercise is .Some(det) {
+                let eid = det.exercise.id
+                let req = bloodwork.shared.UpdateExerciseReqDto {
+                    name: m.edit_ex_name.trim(),
+                    primary_muscle: m.edit_ex_muscle.clone(),
+                    default_load_mode: m.edit_ex_load_mode,
+                    custom_notes: m.edit_ex_notes.trim(),
+                    has_custom_notes: true,
+                    custom_video_url: m.edit_ex_video_url.trim(),
+                    has_custom_video_url: true,
+                }
+                let body = std.json.encode(req)
+                m.toast_msg = "Exercise saved"
+                enqueue_mutation(mut m, "PUT", "/api/exercises/$eid", body, "", true)
+            }
+        }
+        .OpenDirectUrl(url) => {
+            if url.len() > 0 {
+                m.pending_cmds.push(PlatformCmd { kind: "open_url", req_id: 0, method: "", target: url, body: "" })
+            }
+        }
+        .RemoveExerciseLink(url) => {
+            if m.editing_exercise is .Some(det) {
+                let eid = det.exercise.id
+                let kept: Vec<bloodwork.shared.ExerciseMediaLinkDto> = []
+                for lnk in det.links {
+                    if lnk.url != url { kept.push(lnk.clone()) }
+                }
+                m.editing_exercise = .Some(bloodwork.shared.ExerciseDetailDto {
+                    exercise: det.exercise.clone(),
+                    links: kept,
+                    program_notes: det.program_notes.clone(),
+                })
+                let body = std.json.encode(bloodwork.shared.RemoveLinkReqDto { url })
+                enqueue_mutation(mut m, "POST", "/api/exercises/$eid/remove-link", body, "", true)
+            }
+        }
+        .OpenSchedule(slug) => {
+            m.schedule_slug = slug.clone()
+            m.schedule_edit_mode = false
+            m.schedule_block_id = 0
+            m.sched_picker = .None
+            let s_id = next_id(mut m)
+            m.pending_schedule_id = s_id
+            push_http_get(mut m, s_id, "/api/programs/$slug/schedule")
+        }
+        .CloseSchedule => {
+            m.schedule = .None
+            m.schedule_slug = ""
+            m.schedule_edit_mode = false
+            m.sched_picker = .None
+        }
+        .ToggleScheduleEdit => {
+            m.schedule_edit_mode = !m.schedule_edit_mode
+            m.sched_picker = .None
+        }
+        .SelectScheduleBlock(bid) => {
+            m.schedule_block_id = bid
+        }
+        .MovePrescription(rx_id, dir) => {
+            let body = std.json.encode(bloodwork.shared.MovePrescriptionReqDto { direction: dir })
+            enqueue_mutation(mut m, "POST", "/api/prescriptions/$rx_id/move", body, "", true)
+        }
+        .AdjustPrescriptionSets(rx_id, delta) => {
+            if m.schedule is .Some(sched) {
+                for rx in sched.prescriptions {
+                    if rx.id == rx_id {
+                        let next_min = rx.sets_min + delta
+                        let clamped_min = if next_min < 1 { 1 } else if next_min > 12 { 12 } else { next_min }
+                        let next_max = rx.sets_max + delta
+                        let clamped_max = if next_max < clamped_min { clamped_min } else if next_max > 12 { 12 } else { next_max }
+                        let body = std.json.encode(bloodwork.shared.UpdatePrescriptionReqDto {
+                            primary_exercise_id: 0,
+                            sets_min: clamped_min,
+                            sets_max: clamped_max,
+                            reps_display: rx.reps_display.clone(),
+                        })
+                        enqueue_mutation(mut m, "PUT", "/api/prescriptions/$rx_id", body, "", true)
+                        break
+                    }
+                }
+            }
+        }
+        .DeletePrescription(rx_id) => {
+            enqueue_mutation(mut m, "DELETE", "/api/prescriptions/$rx_id", "", "", true)
+        }
+        .OpenSchedPicker(target) => {
+            m.sched_picker = target
+            m.sched_picker_search = ""
+            m.sched_picker_muscle = "All"
+        }
+        .CloseSchedPicker => {
+            m.sched_picker = .None
+        }
+        .SetSchedPickerSearch(txt) => { m.sched_picker_search = txt }
+        .SetSchedPickerMuscle(mus) => { m.sched_picker_muscle = mus }
+        .PickSchedExercise(ex_id) => {
+            let tgt = m.sched_picker
+            m.sched_picker = .None
+            match tgt {
+                .None => {},
+                .ReplaceOne(rx_id) => {
+                    let body = std.json.encode(bloodwork.shared.UpdatePrescriptionReqDto { primary_exercise_id: ex_id })
+                    enqueue_mutation(mut m, "PUT", "/api/prescriptions/$rx_id", body, "", true)
+                }
+                .ReplaceAll(from_id) => {
+                    let body = std.json.encode(bloodwork.shared.ReplaceProgramExerciseReqDto {
+                        from_exercise_id: from_id,
+                        to_exercise_id: ex_id,
+                    })
+                    enqueue_mutation(mut m, "POST", "/api/programs/${m.schedule_slug}/replace-exercise", body, "", true)
+                }
+                .AddToDay(slot_id) => {
+                    let body = std.json.encode(bloodwork.shared.AddPrescriptionReqDto {
+                        exercise_id: ex_id,
+                        sets_min: 3,
+                        sets_max: 3,
+                        reps_display: "8-12",
+                        short_cue: "",
+                    })
+                    enqueue_mutation(mut m, "POST", "/api/day-slots/$slot_id/prescriptions", body, "", true)
+                }
+            }
         }
     }
     move cmds

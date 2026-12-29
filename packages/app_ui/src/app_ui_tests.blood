@@ -175,3 +175,64 @@ test "Milestone 2 cardio timer, history modes, past workout editing, and headles
     let _ = app_on(mut m, .ExitEditPastWorkout, ui.Cmds.new<Msg>())
     assert m.editing_workout_id == 0
 }
+
+test "Milestone 3 exercises editor, program schedule editor, and headless render" {
+    let m = AppModel.new("")
+    m.apply_init_state("m3", "http://192.168.8.2:8083", "", sample_today_json(), "0")
+    m.pending_cmds = []
+
+    // Seed exercise catalog
+    let ex_json = r#"[{"id":1,"slug":"bench-press","name":"Bench Press","primary_muscle":"Chest","equipment_note":"","default_load_mode":0,"custom_notes":"","custom_video_url":"","logged_count":2},{"id":2,"slug":"db-bench","name":"Incline Dumbbell Press","primary_muscle":"Chest","equipment_note":"","default_load_mode":0,"custom_notes":"","custom_video_url":"","logged_count":0}]"#
+    apply_http_response(mut m, m.pending_exercises_id, true, 200, ex_json)
+    assert m.exercises.len() == 2
+
+    // Create custom exercise
+    let _ = app_on(mut m, .ToggleNewExForm, ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SetNewExName("Cable Fly"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .CreateExercise, ui.Cmds.new<Msg>())
+    assert !m.show_new_ex
+    assert m.outbox.len() == 1
+    assert m.outbox[0].path == "/api/exercises"
+
+    // Open exercise detail, edit note, remove link, save
+    m.outbox = []
+    m.inflight_mut_req_id = 0
+    let _ = app_on(mut m, .OpenExerciseDetail(1), ui.Cmds.new<Msg>())
+    let det_json = r#"{"exercise":{"id":1,"slug":"bench-press","name":"Bench Press","primary_muscle":"Chest","equipment_note":"","default_load_mode":0,"custom_notes":"","custom_video_url":""},"links":[{"id":1,"kind":"primary_video","label":"Demo","url":"https://youtu.be/abc","context_label":"Day 2"}],"program_notes":[{"program_name":"GBR","context_label":"Day 2","coaching_notes":"Control eccentric","swap_notes":""}]}"#
+    apply_http_response(mut m, m.pending_ex_detail_id, true, 200, det_json)
+    assert m.editing_exercise.is_some()
+
+    let win = ui.Scene.open<Msg>(512, 390.0, 844.0)
+    let sh = ui.FakeShell {}
+    m.tab = .Exercises
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    let _ = app_on(mut m, .SetEditExNotes("Keep elbows tucked"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SaveExerciseDetail, ui.Cmds.new<Msg>())
+    assert m.outbox.len() == 1
+    assert m.outbox[0].path == "/api/exercises/1"
+    let _ = app_on(mut m, .RemoveExerciseLink("https://youtu.be/abc"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .CloseExerciseDetail, ui.Cmds.new<Msg>())
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    // Open program schedule, toggle edit, swap all, add, delete, render all modes
+    m.outbox = []
+    m.inflight_mut_req_id = 0
+    m.tab = .Programs
+    let _ = app_on(mut m, .OpenSchedule("gbr"), ui.Cmds.new<Msg>())
+    let sched_json = r#"{"program":{"id":1,"slug":"gbr","name":"Generic Bulking Routine","author":"Lyle","cycle_days":7,"repeatable":true,"allow_block_reorder":false,"overview":"","default_rest_min":60,"default_rest_max":180},"blocks":[{"id":1,"program_id":1,"ordinal":1,"name":"Upper/Lower","week_start":1,"week_end":1,"description":"","notes":""}],"days":[{"id":10,"program_id":1,"block_id":1,"rel_day":1,"week_num":1,"day_in_week":1,"day_part":"full","kind":"training","title":"Lower A","diet_note":"","flavor_note":""}],"groups":[],"prescriptions":[{"id":100,"group_id":1,"day_slot_id":10,"ordinal":1,"primary_exercise_id":1,"primary_exercise_name":"Bench Press","primary_muscle":"Chest","default_load_mode":0,"sets_min":3,"sets_max":4,"reps_display":"6-8","rpe_min":0,"rpe_max":0,"rest_min":180,"rest_max":180,"short_cue":""}]}"#
+    apply_http_response(mut m, m.pending_schedule_id, true, 200, sched_json)
+    assert m.schedule.is_some()
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    let _ = app_on(mut m, .ToggleScheduleEdit, ui.Cmds.new<Msg>())
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    let _ = app_on(mut m, .MovePrescription(100, "up"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .AdjustPrescriptionSets(100, 1), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .OpenSchedPicker(.ReplaceAll(1)), ui.Cmds.new<Msg>())
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+    let _ = app_on(mut m, .PickSchedExercise(2), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .DeletePrescription(100), ui.Cmds.new<Msg>())
+    assert m.outbox.len() == 4
+}

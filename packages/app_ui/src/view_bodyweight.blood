@@ -1,0 +1,564 @@
+namespace heem.ui
+
+priv fn filter_bw_range(pts: [heem.shared.BodyweightPoint], range_days: i64) -> Vec<heem.shared.BodyweightPoint> {
+    let n = pts.len()
+    if n == 0u64 || range_days <= 0 {
+        let out: Vec<heem.shared.BodyweightPoint> = []
+        for p in pts { out.push(p.clone()) }
+        return out
+    }
+    let last_day = pts[n - 1u64].epoch_days
+    let cutoff = last_day - (range_days - 1)
+    let out: Vec<heem.shared.BodyweightPoint> = []
+    for p in pts {
+        if p.epoch_days >= cutoff {
+            out.push(p.clone())
+        }
+    }
+    if out.len() < 2u64 && n >= 2u64 {
+        let all: Vec<heem.shared.BodyweightPoint> = []
+        for p in pts { all.push(p.clone()) }
+        return all
+    }
+    out
+}
+
+priv fn downsample_bw_points(pts: [heem.shared.BodyweightPoint], max_pts: u64) -> Vec<heem.shared.BodyweightPoint> {
+    let n = pts.len()
+    if n <= max_pts || max_pts < 2u64 {
+        let out: Vec<heem.shared.BodyweightPoint> = []
+        for p in pts { out.push(p.clone()) }
+        return out
+    }
+    let out: Vec<heem.shared.BodyweightPoint> = []
+    let last_idx = n - 1u64
+    let slots = max_pts - 1u64
+    for i in 0u64..max_pts {
+        let idx = (i * last_idx) / slots
+        out.push(pts[idx].clone())
+    }
+    out
+}
+
+pub fn draw_bodyweight(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
+    let all_pts = heem.shared.compute_bodyweight_series(m.bw_entries.view_of())
+    let title_st = v.style(ui.Style { font: font_semi(15.0), color: .Some(p.text) })
+    let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
+    let muted_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.muted) })
+    let val_st = v.style(ui.Style { font: font_semi(14.0), color: .Some(p.text) })
+    let accent_st = v.style(ui.Style { font: font_mono(10.5), color: .Some(p.accent) })
+    let ok_st = v.style(ui.Style { font: font_mono(10.5), color: .Some(p.ok) })
+    let err_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.danger) })
+    let f_st = v.style(field_style(p, p.border))
+
+    // --- Header ---
+    v.row("bw_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0 }) { mut v =>
+        v.text("bw_title", "BODYWEIGHT", title_st)
+        v.space()
+        serum.components.button(
+            mut v,
+            "bw_imp_btn",
+            if m.bw_show_import { "Close" } else { "Import" },
+            serum.components.ButtonSpec { kind: if m.bw_show_import { .Secondary } else { .Ghost }, size: .Sm },
+            p,
+            .ToggleBwImport,
+        )
+    }
+
+    // --- Collapsible Time-Series Import Card ---
+    if m.bw_show_import {
+        serum.components.card(
+            mut v,
+            "bw_imp_card",
+            "Import Time Series",
+            "Paste CSV (YYYY-MM-DD,weight[,notes]) or JSON array/object.",
+            p,
+        ) { mut v =>
+            let ispec = ui.FieldSpec { w: .Fill, h: .Fixed(38.0), font: .Some(font_mono(11.5)), style: f_st }
+            v.field("bw_import_inp", "2026-12-01,182.4 or [{\"date\":...}]", m.bw_import_text, ispec) { move txt =>
+                Msg.SetBwImportText(move txt)
+            }
+            if m.bw_import_status.len() > 0u64 {
+                let st_use = if m.bw_import_status.starts_with("Imported") { ok_st } else { err_st }
+                v.text("bw_imp_status", m.bw_import_status, st_use)
+            }
+            serum.components.button(
+                mut v,
+                "bw_imp_go",
+                "Import Series",
+                serum.components.ButtonSpec { kind: .Primary, size: .Md, fill: true },
+                p,
+                .SubmitBwImport,
+            )
+            v.text("bw_imp_hint", "API: /api/bodyweight/import · /data/seeds/bodyweight.csv", lbl_st)
+        }
+    }
+
+    // --- Top: Bodyweight Graph (Raw Dotted + 7-Day Moving Avg Solid + Pulsing Glow Dot) ---
+    draw_bw_graph_card(m, all_pts.view_of(), p, mut v)
+
+    // --- Middle: Entry Dialogue (prepopulated with last weight & today's date) ---
+    let (step_hv, step_pr) = serum.hover_pair(p.surface, p.text)
+    let step_st = v.style(ui.Style {
+        bg: .Some(p.surface),
+        hover_bg: step_hv,
+        pressed_bg: step_pr,
+        radius: 6.0,
+        corners: .Squircle,
+        border_w: p.border_w,
+        border: .Some(p.subtle.with_alpha(0.4)),
+        animate: true,
+    })
+    let step_txt = v.style(ui.Style { font: font_mono(12.0), color: .Some(p.muted) })
+
+    serum.components.card(mut v, "bw_entry_card", "Log Weigh-In", "", p) { mut v =>
+        v.row("bw_wt_lbl_r", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+            v.text("bw_wt_lbl", "WEIGHT (LB)", lbl_st)
+            v.space()
+            if all_pts.len() > 0u64 {
+                let last_w = heem.shared.format_bw_x100(all_pts[all_pts.len() - 1u64].weight_x100)
+                v.text("bw_last_hint", "Last: $last_w", accent_st)
+            }
+        }
+        v.row("bw_wt_row", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+            v.row("bw_dec", ui.Box { w: .Fixed(46.0), h: .Fixed(38.0), align: .Center, justify: .Center, style: step_st }) { mut v =>
+                v.on_click(.StepBwWeight(-20))
+                v.text("bw_dec_t", "-0.2", step_txt)
+            }
+            let wspec = ui.FieldSpec { w: .Fill, h: .Fixed(38.0), font: .Some(font_mono(15.0)), style: f_st }
+            v.field("bw_wt_inp", "bw", m.bw_weight_text, wspec) { move txt =>
+                Msg.SetBwWeightText(move txt)
+            }
+            v.row("bw_inc", ui.Box { w: .Fixed(46.0), h: .Fixed(38.0), align: .Center, justify: .Center, style: step_st }) { mut v =>
+                v.on_click(.StepBwWeight(20))
+                v.text("bw_inc_t", "+0.2", step_txt)
+            }
+        }
+
+        v.row("bw_meta_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            v.col("bw_date_c", ui.Box { w: .Fixed(128.0), h: .Hug, gap: 3.0 }) { mut v =>
+                v.text("bw_dlbl", "DATE", lbl_st)
+                let dspec = ui.FieldSpec { w: .Fill, h: .Fixed(34.0), font: .Some(font_mono(12.0)), style: f_st }
+                v.field("bw_date_inp", "YYYY-MM-DD", m.bw_date_text, dspec) { move txt =>
+                    Msg.SetBwDateText(move txt)
+                }
+            }
+            v.col("bw_note_c", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                v.text("bw_nlbl", "NOTE", lbl_st)
+                let nspec = ui.FieldSpec { w: .Fill, h: .Fixed(34.0), font: .Some(font_body(12.0)), style: f_st }
+                v.field("bw_note_inp", "Morning fasted...", m.bw_notes_text, nspec) { move txt =>
+                    Msg.SetBwNotesText(move txt)
+                }
+            }
+        }
+
+        if m.status_note.len() > 0u64 {
+            v.text("bw_err", m.status_note, err_st)
+        }
+        serum.components.button(
+            mut v,
+            "bw_save_btn",
+            "Log Weight",
+            serum.components.ButtonSpec { kind: .Primary, size: .Lg, fill: true },
+            p,
+            .SaveBodyweight,
+        )
+    }
+
+    // --- Bottom: Entries List (most recent first) ---
+    v.row("bw_list_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+        v.text("bw_list_lbl", "ENTRIES", lbl_st)
+        v.space()
+        let cnt = all_pts.len()
+        v.text("bw_list_cnt", "$cnt logged", lbl_st)
+    }
+
+    if all_pts.len() == 0u64 {
+        serum.components.card(mut v, "bw_empty_list", "", "", p) { mut v =>
+            v.text("bw_el_t", "No weigh-ins yet. Log your first weight above or tap Import to load historical data.", muted_st)
+        }
+        return
+    }
+
+    let shown: u64 = 0u64
+    let idx = all_pts.len()
+    while idx > 0u64 && shown < 60u64 {
+        idx -= 1u64
+        shown += 1u64
+        let pt = all_pts[idx]
+        let eid = pt.id
+        let row_bg = p.raised
+        let row_st = v.style(serum.interactive_surface_style(p, row_bg, p.text, 9.0, 10.0))
+        let w_str = heem.shared.format_bw_x100(pt.weight_x100)
+        let avg_str = heem.shared.format_bw_x100(pt.avg7_x100)
+        let d_str = heem.shared.format_short_date(pt.measured_date)
+        let has_delta = idx > 0u64
+        let delta_x100 = if has_delta { pt.weight_x100 - all_pts[idx - 1u64].weight_x100 } else { 0 }
+        let delta_txt = heem.shared.format_bw_delta_x100(delta_x100)
+        let delta_tone: serum.components.BadgeTone = if delta_x100 > 0 {
+            .Warn
+        } else if delta_x100 < 0 {
+            .Ok
+        } else {
+            .Neutral
+        }
+
+        v.row("bwr_$idx", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
+            v.on_click(.EditBodyweightEntry(eid))
+            v.col("bwrc_$idx", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                v.row("bwrt_$idx", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    v.text("bwrd_$idx", d_str, val_st)
+                    v.text("bwrw_$idx", "$w_str", val_st)
+                    if has_delta {
+                        serum.components.badge(mut v, "bwdlt_$idx", delta_txt, delta_tone, p)
+                    }
+                }
+                let sub = if pt.notes.len() > 0u64 {
+                    "7d avg $avg_str · ${pt.notes}"
+                } else {
+                    "7d avg $avg_str"
+                }
+                v.text("bwrs_$idx", sub, lbl_st)
+            }
+            serum.components.button(
+                mut v,
+                "bwdel_$idx",
+                "×",
+                serum.components.ButtonSpec { kind: .Ghost, size: .Sm },
+                p,
+                .DeleteBodyweight(eid),
+            )
+        }
+    }
+}
+
+priv fn draw_range_chip(key: str, label: str, days: i64, active_days: i64, p: serum.Palette, mut v: ui.View<Msg>) {
+    let active = active_days == days
+    let bg = if active { p.accent_soft } else { p.raised }
+    let fg = if active { p.accent } else { p.muted }
+    let (hv, pr) = serum.hover_pair(bg, fg)
+    let st = v.style(ui.Style {
+        bg: .Some(bg),
+        hover_bg: hv,
+        pressed_bg: pr,
+        corners: .Capsule,
+        border_w: p.border_w,
+        border: .Some(if active { p.accent.with_alpha(0.45) } else { p.border.with_alpha(0.45) }),
+        pad: ui.Insets.xy(10.0, 3.0),
+        animate: true,
+    })
+    let t_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(fg) })
+    v.row(key, ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
+        v.on_click(.SetBwRange(days))
+        v.text("${key}_t", label, t_st)
+    }
+}
+
+priv fn draw_toggle_chip(key: str, label: str, active: bool, move msg: Msg, p: serum.Palette, mut v: ui.View<Msg>) {
+    let bg = if active { p.accent_soft } else { p.raised }
+    let fg = if active { p.accent } else { p.muted }
+    let (hv, pr) = serum.hover_pair(bg, fg)
+    let st = v.style(ui.Style {
+        bg: .Some(bg),
+        hover_bg: hv,
+        pressed_bg: pr,
+        corners: .Capsule,
+        border_w: p.border_w,
+        border: .Some(if active { p.accent.with_alpha(0.45) } else { p.border.with_alpha(0.45) }),
+        pad: ui.Insets.xy(9.0, 3.0),
+        animate: true,
+    })
+    let t_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(fg) })
+    v.row(key, ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
+        v.on_click(move msg)
+        v.text("${key}_t", label, t_st)
+    }
+}
+
+priv fn draw_bw_graph_card(
+    m: AppModel,
+    all_pts: [heem.shared.BodyweightPoint],
+    p: serum.Palette,
+    mut v: ui.View<Msg>,
+) {
+    let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
+    let axis_lbl_st = v.style(ui.Style { font: font_mono(9.5), color: .Some(p.faint) })
+    let stat_st = v.style(ui.Style { font: font_mono(18.0), color: .Some(p.text) })
+    let avg_st = v.style(ui.Style { font: font_mono(18.0), color: .Some(p.accent) })
+    let muted_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.muted) })
+
+    let filtered = filter_bw_range(all_pts, m.bw_range_days)
+    let chart_pts = downsample_bw_points(filtered.view_of(), 60u64)
+    let avg_only = m.bw_avg_only
+
+    serum.components.card(mut v, "bw_graph_card", "", "", p) { mut v =>
+        // Range selector + Avg-only toggle row
+        v.row("bw_rng_row", ui.Box { w: .Fill, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+            draw_range_chip("bwr_30", "30D", 30, m.bw_range_days, p, mut v)
+            draw_range_chip("bwr_90", "90D", 90, m.bw_range_days, p, mut v)
+            draw_range_chip("bwr_365", "1Y", 365, m.bw_range_days, p, mut v)
+            draw_range_chip("bwr_0", "All", 0, m.bw_range_days, p, mut v)
+            v.space()
+            draw_toggle_chip("bw_avg_only", "Avg only", avg_only, .ToggleBwAvgOnly, p, mut v)
+        }
+        v.row("bw_leg_row", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+            if !avg_only {
+                v.text("bw_leg_d", "⋯ Daily", lbl_st)
+                v.text("bw_leg_sp", "   ", lbl_st)
+            }
+            v.text("bw_leg_a", "━ 7-day avg", lbl_st)
+            v.space()
+        }
+
+        if chart_pts.len() == 0u64 {
+            v.row("bw_no_pts", ui.Box { w: .Fill, h: .Fixed(110.0), align: .Center, justify: .Center }) { mut v =>
+                v.text("bw_np_t", "Log your first weigh-in below to start your trend chart.", muted_st)
+            }
+            return
+        }
+
+        let first = chart_pts[0u64]
+        let last = chart_pts[chart_pts.len() - 1u64]
+        let range_dlt = last.avg7_x100 - first.avg7_x100
+
+        // Summary metrics row
+        v.row("bw_stats_r", ui.Box { w: .Fill, h: .Hug, gap: 16.0, align: .Center }) { mut v =>
+            if !avg_only {
+                v.col("bws_raw", ui.Box { w: .Hug, h: .Hug, gap: 1.0 }) { mut v =>
+                    v.text("bws_rl", "LATEST", lbl_st)
+                    v.text("bws_rv", heem.shared.format_bw_x100(last.weight_x100), stat_st)
+                }
+            }
+            v.col("bws_avg", ui.Box { w: .Hug, h: .Hug, gap: 1.0 }) { mut v =>
+                v.text("bws_al", "7-DAY AVG", lbl_st)
+                v.text("bws_av", heem.shared.format_bw_x100(last.avg7_x100), avg_st)
+            }
+            v.space()
+            if chart_pts.len() >= 2u64 {
+                let d_tone: serum.components.BadgeTone = if range_dlt > 0 { .Warn } else if range_dlt < 0 { .Ok } else { .Neutral }
+                serum.components.badge(mut v, "bw_rng_dlt", "${heem.shared.format_bw_delta_x100(range_dlt)} avg", d_tone, p)
+            }
+        }
+
+        // Compute Y bounds across visible series only, rounded to 5 lb increments
+        let min_v = if avg_only { chart_pts[0u64].avg7_x100 } else { chart_pts[0u64].weight_x100 }
+        let max_v = min_v
+        for pt in chart_pts {
+            if !avg_only {
+                if pt.weight_x100 < min_v { min_v = pt.weight_x100 }
+                if pt.weight_x100 > max_v { max_v = pt.weight_x100 }
+            }
+            if pt.avg7_x100 < min_v { min_v = pt.avg7_x100 }
+            if pt.avg7_x100 > max_v { max_v = pt.avg7_x100 }
+        }
+        let y_ticks = heem.shared.compute_bw_y_axis(min_v, max_v)
+        let lo = y_ticks[0u64]
+        let hi = y_ticks[y_ticks.len() - 1u64]
+        let val_span = if hi > lo { (hi - lo).to_f32() } else { 1.0 }
+
+        let vp_w = v.width()
+        let avail_w: f32 = if vp_w > 324.0 { vp_w - 64.0 } else { 260.0 }
+        let y_col_w: f32 = 26.0
+        let cw: f32 = avail_w - y_col_w
+        let ch: f32 = 192.0
+        let pad_l: f32 = 6.0
+        let pad_r: f32 = 18.0
+        let pad_t: f32 = 20.0
+        let pad_b: f32 = 14.0
+        let plot_w = cw - pad_l - pad_r
+        let plot_h = ch - pad_t - pad_b
+
+        let min_day = chart_pts[0u64].epoch_days
+        let max_day = chart_pts[chart_pts.len() - 1u64].epoch_days
+        let day_span: f32 = if max_day > min_day { (max_day - min_day).to_f32() } else { 1.0 }
+        let x_ticks = heem.shared.compute_bw_x_ticks(min_day, max_day)
+        let show_year = (max_day - min_day) >= 180
+
+        let draw_pts = chart_pts.clone()
+        let draw_y_ticks = y_ticks.clone()
+        let draw_x_ticks = x_ticks.clone()
+        let axis_col = p.border.with_alpha(0.85)
+        let grid_col = p.border.with_alpha(0.32)
+        let raw_col = p.muted.with_alpha(0.65)
+        let raw_dot_col = p.muted.with_alpha(0.75)
+        let avg_col = p.accent
+        let warm_light = ui.Color.from_rgb(0xfff1eeu32, 1.0)
+        let pinpoint_col = ui.Color.from_rgb(0xfffaf8u32, 1.0)
+
+        // Y-axis tick labels alongside plot canvas
+        v.row("bw_plot_wrap", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center }) { mut v =>
+            v.col("bw_y_col", ui.Box {
+                w: .Fixed(y_col_w),
+                h: .Fixed(ch),
+                align: .End,
+                pad: ui.Insets { top: pad_t - 6.0, bottom: pad_b - 6.0, left: 0.0, right: 0.0 },
+            }) { mut v =>
+                let yi = y_ticks.len()
+                let first_y = true
+                while yi > 0u64 {
+                    yi -= 1u64
+                    if !first_y { v.space() }
+                    first_y = false
+                    v.text("bwy_$yi", heem.shared.format_bw_tick_x100(y_ticks[yi]), axis_lbl_st)
+                }
+            }
+            v.canvas_static("bw_graph_cv", ui.Size { w: cw, h: ch }) { mut c =>
+                let two_pi: f32 = 6.2831853
+                let axis_x = pad_l
+                let axis_y = pad_t + plot_h
+                let axis_st = ui.canvas.StrokeStyle { width: 1.0, ink: axis_col }
+                let grid_st = ui.canvas.StrokeStyle { width: 1.0, ink: grid_col }
+
+                // Y-axis and X-axis spines
+                c.line(ui.canvas.Pt.new(axis_x, pad_t), ui.canvas.Pt.new(axis_x, axis_y), axis_st)
+                c.line(ui.canvas.Pt.new(axis_x, axis_y), ui.canvas.Pt.new(cw - pad_r, axis_y), axis_st)
+
+                // Y-axis tick marks and subtle horizontal gridlines
+                for tick in draw_y_ticks {
+                    let ty = pad_t + (1.0 - (tick - lo).to_f32() / val_span) * plot_h
+                    c.line(ui.canvas.Pt.new(axis_x - 4.5, ty), ui.canvas.Pt.new(axis_x, ty), axis_st)
+                    if tick > lo {
+                        c.line(ui.canvas.Pt.new(axis_x, ty), ui.canvas.Pt.new(cw - pad_r, ty), grid_st)
+                    }
+                }
+
+                // X-axis tick marks
+                let xt_n = draw_x_ticks.len()
+                for xi in 0u64..xt_n {
+                    let xfx: f32 = if xt_n == 1u64 || max_day <= min_day {
+                        0.5
+                    } else {
+                        (draw_x_ticks[xi] - min_day).to_f32() / day_span
+                    }
+                    let tx = pad_l + xfx * plot_w
+                    c.line(ui.canvas.Pt.new(tx, axis_y), ui.canvas.Pt.new(tx, axis_y + 4.5), axis_st)
+                }
+
+                let n = draw_pts.len()
+                let raw_st = ui.canvas.StrokeStyle {
+                    width: 1.6,
+                    ink: raw_col,
+                    dash_period: 5.5,
+                    dash_duty: 0.32,
+                    caps: 16u32, // ui.CAP_DASH
+                }
+                let avg_st = ui.canvas.StrokeStyle {
+                    width: 2.6,
+                    ink: avg_col,
+                }
+
+                let prev_rx: f32 = 0.0
+                let prev_ry: f32 = 0.0
+                let prev_ax: f32 = 0.0
+                let prev_ay: f32 = 0.0
+                let last_ax: f32 = pad_l + plot_w * 0.5
+                let last_ay: f32 = pad_t + plot_h * 0.5
+                let show_raw_dots = !avg_only && n <= 32u64
+
+                for i in 0u64..n {
+                    let pt = draw_pts[i]
+                    let fx: f32 = if n == 1u64 {
+                        0.5
+                    } else if max_day > min_day {
+                        (pt.epoch_days - min_day).to_f32() / day_span
+                    } else {
+                        i.to_f32() / (n - 1u64).to_f32()
+                    }
+                    let px = pad_l + fx * plot_w
+                    let rx = px
+                    let ry = pad_t + (1.0 - (pt.weight_x100 - lo).to_f32() / val_span) * plot_h
+                    let ax = px
+                    let ay = pad_t + (1.0 - (pt.avg7_x100 - lo).to_f32() / val_span) * plot_h
+
+                    if i > 0u64 {
+                        if !avg_only {
+                            // Raw daily weight: dotted line
+                            c.line(ui.canvas.Pt.new(prev_rx, prev_ry), ui.canvas.Pt.new(rx, ry), raw_st)
+                        }
+                        // 7-day moving average: full solid line
+                        c.line(ui.canvas.Pt.new(prev_ax, prev_ay), ui.canvas.Pt.new(ax, ay), avg_st)
+                    }
+                    if show_raw_dots {
+                        c.arc(ui.canvas.Pt.new(rx, ry), 1.6, 0.0, two_pi, ui.canvas.StrokeStyle {
+                            width: 3.0,
+                            ink: raw_dot_col,
+                        })
+                    }
+                    prev_rx = rx
+                    prev_ry = ry
+                    prev_ax = ax
+                    prev_ay = ay
+                    last_ax = ax
+                    last_ay = ay
+                }
+
+                // Latest 7-day moving-average point: seamless optical radial light glow (GPU Drift.Breathe)
+                let tip = ui.canvas.Pt.new(last_ax, last_ay)
+                let pulse_ns: u64 = 2_800_000_000u64
+                let prev_a: f32 = 0.0
+                for li in 0u64..20u64 {
+                    let u: f32 = (19u64 - li).to_f32() / 20.0
+                    let u2 = u * u
+                    let r: f32 = 2.6 + 17.4 * u2
+                    let env = (1.0 - u2) * (1.0 - u2)
+                    let wide = 0.44 / (1.0 + 4.5 * u2)
+                    let tight_d = 1.0 + 15.0 * u2
+                    let tight = 0.56 / (tight_d * tight_d)
+                    let target_a = 0.84 * env * (wide + tight)
+                    let layer_a: f32 = if target_a > prev_a && prev_a < 0.999 {
+                        (target_a - prev_a) / (1.0 - prev_a)
+                    } else {
+                        0.0
+                    }
+                    if target_a > prev_a { prev_a = target_a }
+                    if layer_a > 0.001 {
+                        let inv_u = 1.0 - u
+                        let heat = inv_u * inv_u * inv_u * 0.65
+                        let layer_ink = ui.Color.mix_srgb(avg_col, warm_light, heat).with_alpha(layer_a)
+                        let low_val: f32 = 0.54 - 0.40 * u
+                        c.arc(tip, 0.0, 0.0, two_pi, ui.canvas.StrokeStyle {
+                            width: r * 2.0,
+                            ink: layer_ink,
+                            drift: ui.canvas.Drift.Breathe { period_ns: pulse_ns, low: low_val },
+                        })
+                    }
+                }
+                // Incandescent core: warm rose halo -> bright core -> white-hot pinpoint
+                c.arc(tip, 0.0, 0.0, two_pi, ui.canvas.StrokeStyle {
+                    width: 6.2,
+                    ink: ui.Color.mix_srgb(avg_col, warm_light, 0.30).with_alpha(0.95),
+                    drift: ui.canvas.Drift.Breathe { period_ns: pulse_ns, low: 0.84 },
+                })
+                c.arc(tip, 0.0, 0.0, two_pi, ui.canvas.StrokeStyle {
+                    width: 4.0,
+                    ink: ui.Color.mix_srgb(avg_col, warm_light, 0.72).with_alpha(0.98),
+                })
+                c.arc(tip, 0.0, 0.0, two_pi, ui.canvas.StrokeStyle {
+                    width: 2.3,
+                    ink: pinpoint_col,
+                })
+            }
+        }
+
+        // X-axis date tick labels aligned beneath the canvas ticks
+        v.row("bw_x_wrap", ui.Box { w: .Fill, h: .Hug, justify: .Center }) { mut v =>
+            v.row("bw_x_row", ui.Box {
+                w: .Fixed(avail_w),
+                h: .Hug,
+                align: .Center,
+                pad: ui.Insets { top: 2.0, bottom: 0.0, left: y_col_w + pad_l - 18.0, right: 0.0 },
+            }) { mut v =>
+                if x_ticks.len() == 1u64 {
+                    v.space()
+                    v.text("bwx_0", heem.shared.format_axis_date(x_ticks[0u64], show_year), axis_lbl_st)
+                    v.space()
+                } else {
+                    for xi in 0u64..x_ticks.len() {
+                        if xi > 0u64 { v.space() }
+                        v.text("bwx_$xi", heem.shared.format_axis_date(x_ticks[xi], show_year), axis_lbl_st)
+                    }
+                }
+            }
+        }
+    }
+}

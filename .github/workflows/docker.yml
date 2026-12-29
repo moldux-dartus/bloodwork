@@ -137,7 +137,7 @@ jobs:
           test "$PROG_COUNT" -eq 2
 
           EXPORT="$(curl -fsS http://127.0.0.1:18080/api/export/json)"
-          python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print("Clean DB counts:", {k: len(d[k]) for k in ("runs","workouts","cardio_logs")}); assert len(d["runs"]) == 1 and d["workouts"] == [] and d["cardio_logs"] == []' "$EXPORT"
+          python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print("Clean DB counts:", {k: len(d[k]) for k in ("runs","workouts","cardio_logs","bodyweight_logs")}); assert len(d["runs"]) == 1 and d["workouts"] == [] and d["cardio_logs"] == [] and d["bodyweight_logs"] == []' "$EXPORT"
 
           RECENT="$(curl -fsS http://127.0.0.1:18080/api/workouts/recent)"
           echo "Recent workouts on clean DB: $RECENT"
@@ -146,6 +146,10 @@ jobs:
           CARDIO="$(curl -fsS http://127.0.0.1:18080/api/cardio/logs)"
           echo "Cardio logs on clean DB: $CARDIO"
           test "$CARDIO" = "[]"
+
+          BW="$(curl -fsS http://127.0.0.1:18080/api/bodyweight)"
+          echo "Bodyweight logs on clean DB: $BW"
+          test "$BW" = "[]"
 
           ROOT_HTML="$(curl -fsS http://127.0.0.1:18080/)"
           echo "$ROOT_HTML" | grep -q 'bridge.js'

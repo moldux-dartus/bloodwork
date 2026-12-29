@@ -3,6 +3,7 @@ namespace heem.ui
 @derive(Copy, Eq, Show)
 pub enum Tab {
     Today,
+    Weight,
     Programs,
     Exercises,
     History,
@@ -95,6 +96,8 @@ pub struct InitStateDto {
     pub show_info: str = "",
     pub theme_pack: str = "crimson",
     pub is_native: bool = false,
+    pub cached_bodyweight_json: str = "",
+    pub today_date: str = "",
 }
 
 @derive(Eq, Show)
@@ -188,6 +191,18 @@ pub enum Msg {
     SetSchedPickerSearch(str),
     SetSchedPickerMuscle(str),
     PickSchedExercise(i64),
+    SetBwWeightText(str),
+    StepBwWeight(i64),
+    SetBwDateText(str),
+    SetBwNotesText(str),
+    SaveBodyweight,
+    EditBodyweightEntry(i64),
+    DeleteBodyweight(i64),
+    SetBwRange(i64),
+    ToggleBwAvgOnly,
+    ToggleBwImport,
+    SetBwImportText(str),
+    SubmitBwImport,
 }
 
 pub const STORAGE_KEY_SERVER_URL: str = "heem_server_url"
@@ -195,6 +210,7 @@ pub const STORAGE_KEY_OUTBOX: str = "heem_outbox"
 pub const STORAGE_KEY_CACHED_TODAY: str = "heem_cached_today"
 pub const STORAGE_KEY_SHOW_INFO: str = "heem_show_info"
 pub const STORAGE_KEY_THEME_PACK: str = "heem_theme_pack"
+pub const STORAGE_KEY_CACHED_BODYWEIGHT: str = "heem_cached_bodyweight"
 
 @derive(Eq)
 pub struct AppModel {
@@ -306,6 +322,19 @@ pub struct AppModel {
     pub sched_picker_muscle: str = "All",
     pub sched_cat_open: bool = false,
     pub pending_schedule_id: i64 = 0,
+    pub bw_entries: Vec<heem.shared.BodyweightEntryDto> = [],
+    pub bw_weight_text: str = "",
+    pub bw_weight_dirty: bool = false,
+    pub bw_date_text: str = "",
+    pub bw_today_date: str = "",
+    pub bw_notes_text: str = "",
+    pub bw_range_days: i64 = 30,
+    pub bw_avg_only: bool = false,
+    pub bw_show_import: bool = false,
+    pub bw_import_text: str = "",
+    pub bw_import_status: str = "",
+    pub pending_bw_id: i64 = 0,
+    pub pending_bw_import_id: i64 = 0,
     pub pending_cmds: Vec<PlatformCmd> = [],
 }
 
@@ -327,6 +356,8 @@ pub fn AppModel.apply_init_state(
     show_info_val: str,
     theme_pack: str = "crimson",
     is_native: bool = false,
+    cached_bodyweight_json: str = "",
+    today_date: str = "",
 ) {
     // Discard pre-init commands created by AppModel.new before local state hydrated.
     m.pending_cmds = []
@@ -359,6 +390,18 @@ pub fn AppModel.apply_init_state(
         try {
             let day = std.json.decode<heem.shared.ActiveDayDto>(cached_today_json)?
             apply_active_day(mut m, day)
+        } catch {
+            std.json.Bad { .. } => {},
+        }
+    }
+    if today_date.trim().len() > 0 {
+        m.bw_today_date = today_date.trim()
+        m.bw_date_text = m.bw_today_date.clone()
+    }
+    if cached_bodyweight_json.len() > 0 {
+        try {
+            let rows = std.json.decode<Vec<heem.shared.BodyweightEntryDto>>(cached_bodyweight_json)?
+            apply_bodyweight_rows(mut m, rows)
         } catch {
             std.json.Bad { .. } => {},
         }
@@ -399,16 +442,43 @@ pub fn enqueue_initial_sync(mut m: AppModel) {
     let p_id = next_id(mut m)
     let e_id = next_id(mut m)
     let c_id = next_id(mut m)
+    let bw_id = next_id(mut m)
     m.pending_health_id = h_id
     m.pending_today_id = t_id
     m.pending_programs_id = p_id
     m.pending_exercises_id = e_id
     m.pending_cardio_protos_id = c_id
+    m.pending_bw_id = bw_id
     push_http_get(mut m, h_id, "/api/health")
     push_http_get(mut m, t_id, "/api/today")
     push_http_get(mut m, p_id, "/api/programs")
     push_http_get(mut m, e_id, "/api/exercises")
     push_http_get(mut m, c_id, "/api/cardio/protocols")
+    push_http_get(mut m, bw_id, "/api/bodyweight?limit=365")
+}
+
+priv fn enqueue_bw_refresh(mut m: AppModel) {
+    let bw_id = next_id(mut m)
+    m.pending_bw_id = bw_id
+    push_http_get(mut m, bw_id, "/api/bodyweight?limit=365")
+}
+
+priv fn apply_bodyweight_rows(mut m: AppModel, move rows: Vec<heem.shared.BodyweightEntryDto>) {
+    m.bw_entries = rows
+    if !m.bw_weight_dirty && m.bw_entries.len() > 0 {
+        let best_i: u64 = 0u64
+        for i in 1u64..m.bw_entries.len() {
+            if m.bw_entries[i].measured_date > m.bw_entries[best_i].measured_date {
+                best_i = i
+            }
+        }
+        m.bw_weight_text = heem.shared.format_bw_x100(m.bw_entries[best_i].weight_x100)
+    }
+}
+
+priv fn persist_bw_cache(mut m: AppModel) {
+    let encoded = std.json.encode(m.bw_entries)
+    push_save_storage(mut m, STORAGE_KEY_CACHED_BODYWEIGHT, encoded)
 }
 
 priv fn enqueue_history_refresh(mut m: AppModel) {
@@ -578,7 +648,9 @@ pub fn AppModel.has_back_target(m: AppModel) -> bool {
         || m.swap_cat_open
         || m.sched_cat_open
         || m.show_settings
+        || m.bw_show_import
         || m.tab == .Cardio
+        || m.tab == .Weight
         || m.swap_card_idx.is_some()
         || m.editing_exercise.is_some()
         || m.sched_picker != .None
@@ -597,6 +669,14 @@ pub fn AppModel.handle_back(mut m: AppModel) -> bool {
     }
     if m.show_settings {
         m.show_settings = false
+        return true
+    }
+    if m.bw_show_import {
+        m.bw_show_import = false
+        return true
+    }
+    if m.tab == .Weight {
+        m.tab = .Today
         return true
     }
     if m.tab == .Cardio {
@@ -743,6 +823,7 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
             } else if reload {
                 enqueue_today_reload(mut m)
                 enqueue_history_refresh(mut m)
+                enqueue_bw_refresh(mut m)
                 let e_id = next_id(mut m)
                 m.pending_exercises_id = e_id
                 push_http_get(mut m, e_id, "/api/exercises")
@@ -895,6 +976,34 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
             m.schedule = .Some(sched)
         } catch {
             std.json.Bad { .. } => { m.status_note = "Could not load program schedule" },
+        }
+        return
+    }
+    if m.pending_bw_id != 0 && req_id == m.pending_bw_id {
+        m.pending_bw_id = 0
+        try {
+            let rows = std.json.decode<Vec<heem.shared.BodyweightEntryDto>>(body)?
+            apply_bodyweight_rows(mut m, rows)
+            push_save_storage(mut m, STORAGE_KEY_CACHED_BODYWEIGHT, body)
+        } catch {
+            std.json.Bad { .. } => {},
+        }
+        return
+    }
+    if m.pending_bw_import_id != 0 && req_id == m.pending_bw_import_id {
+        m.pending_bw_import_id = 0
+        if ok && status >= 200 && status < 300 {
+            try {
+                let res = std.json.decode<heem.shared.ImportBodyweightResDto>(body)?
+                m.bw_import_status = "Imported ${res.inserted} new, ${res.updated} updated (${res.skipped} skipped · ${res.total} total)"
+                m.bw_import_text = ""
+                m.bw_weight_dirty = false
+                enqueue_bw_refresh(mut m)
+            } catch {
+                std.json.Bad { .. } => { m.bw_import_status = "Import succeeded; refresh to view entries." },
+            }
+        } else {
+            m.bw_import_status = if ok { "Import failed (HTTP $status)" } else { "Offline — could not import time series" }
         }
         return
     }
@@ -1224,6 +1333,8 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 let e_id = next_id(mut m)
                 m.pending_exercises_id = e_id
                 push_http_get(mut m, e_id, "/api/exercises")
+            } else if t == .Weight {
+                enqueue_bw_refresh(mut m)
             }
         }
         .Refresh => {
@@ -1933,6 +2044,122 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                     enqueue_mutation(mut m, "POST", "/api/day-slots/$slot_id/prescriptions", body, "", true)
                 }
             }
+        }
+        .SetBwWeightText(txt) => {
+            m.bw_weight_text = txt
+            m.bw_weight_dirty = true
+        }
+        .StepBwWeight(delta_x100) => {
+            let cur = heem.shared.parse_weight_x100(m.bw_weight_text)
+            let base = if cur > 0 { cur } else { 15000 }
+            let next = base + delta_x100
+            let clamped = if next < 100 { 100 } else if next > 200000 { 200000 } else { next }
+            m.bw_weight_text = heem.shared.format_bw_x100(clamped)
+            m.bw_weight_dirty = true
+        }
+        .SetBwDateText(txt) => { m.bw_date_text = txt }
+        .SetBwNotesText(txt) => { m.bw_notes_text = txt }
+        .SaveBodyweight => {
+            let wx = heem.shared.parse_weight_x100(m.bw_weight_text)
+            if wx <= 0 {
+                m.status_note = "Enter a valid bodyweight (e.g. 182.4)"
+                return move cmds
+            }
+            let d = m.bw_date_text.trim()
+            if d.len() > 0 && heem.shared.parse_ymd_to_epoch_days(d).is_none() {
+                m.status_note = "Use YYYY-MM-DD date format"
+                return move cmds
+            }
+            let date_use = if d.len() > 0 { d } else { m.bw_today_date.clone() }
+            let note_use = m.bw_notes_text.trim()
+            let updated_existing = false
+            if date_use.len() > 0 {
+                for i in 0u64..m.bw_entries.len() {
+                    if m.bw_entries[i].measured_date == date_use {
+                        m.bw_entries[i].weight_x100 = wx
+                        m.bw_entries[i].notes = note_use.clone()
+                        updated_existing = true
+                        break
+                    }
+                }
+                if !updated_existing {
+                    m.bw_entries.push(heem.shared.BodyweightEntryDto {
+                        id: 0,
+                        measured_date: date_use.clone(),
+                        weight_x100: wx,
+                        recorded_at: 0,
+                        notes: note_use.clone(),
+                    })
+                }
+                persist_bw_cache(mut m)
+            }
+            m.bw_weight_text = heem.shared.format_bw_x100(wx)
+            m.bw_weight_dirty = false
+            m.bw_notes_text = ""
+            m.status_note = ""
+            let req = heem.shared.SaveBodyweightReqDto {
+                mutation_id: next_mut_id(mut m),
+                measured_date: date_use.clone(),
+                weight_x100: wx,
+                notes: note_use,
+            }
+            let body = std.json.encode(req)
+            let ckey = "bw:$date_use"
+            enqueue_mutation(mut m, "PUT", "/api/bodyweight", body, ckey, true)
+        }
+        .EditBodyweightEntry(eid) => {
+            for e in m.bw_entries {
+                if e.id == eid {
+                    m.bw_date_text = e.measured_date.clone()
+                    m.bw_weight_text = heem.shared.format_bw_x100(e.weight_x100)
+                    m.bw_notes_text = e.notes.clone()
+                    m.bw_weight_dirty = true
+                    break
+                }
+            }
+        }
+        .DeleteBodyweight(eid) => {
+            let kept: Vec<heem.shared.BodyweightEntryDto> = []
+            for e in m.bw_entries {
+                if e.id != eid { kept.push(e.clone()) }
+            }
+            m.bw_entries = kept
+            persist_bw_cache(mut m)
+            if eid > 0 {
+                enqueue_mutation(mut m, "DELETE", "/api/bodyweight/$eid", "", "", true)
+            }
+        }
+        .SetBwRange(days) => {
+            m.bw_range_days = days
+        }
+        .ToggleBwAvgOnly => {
+            m.bw_avg_only = !m.bw_avg_only
+        }
+        .ToggleBwImport => {
+            m.bw_show_import = !m.bw_show_import
+            if m.bw_show_import {
+                m.bw_import_status = ""
+            }
+        }
+        .SetBwImportText(txt) => {
+            m.bw_import_text = txt
+        }
+        .SubmitBwImport => {
+            let raw = m.bw_import_text.trim()
+            if raw.len() == 0u64 {
+                m.bw_import_status = "Paste CSV (YYYY-MM-DD,weight) or JSON entries first."
+                return move cmds
+            }
+            m.bw_import_status = "Importing..."
+            let req_id = next_id(mut m)
+            m.pending_bw_import_id = req_id
+            m.pending_cmds.push(PlatformCmd {
+                kind: "http_req",
+                req_id,
+                method: "POST",
+                target: "/api/bodyweight/import",
+                body: raw,
+            })
         }
     }
     move cmds

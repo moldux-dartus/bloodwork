@@ -33,6 +33,9 @@ import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -43,6 +46,7 @@ public final class MainActivity extends Activity {
     private static final String KEY_CACHED_TODAY = "heem_cached_today";
     private static final String KEY_SHOW_INFO = "heem_show_info";
     private static final String KEY_THEME_PACK = "heem_theme_pack";
+    private static final String KEY_CACHED_BODYWEIGHT = "heem_cached_bodyweight";
     private static final String DEFAULT_SERVER_URL = "";
 
     private static final int EV_HTTP_RESP = 1001;
@@ -104,6 +108,8 @@ public final class MainActivity extends Activity {
                 init.put("show_info", prefs.getString(KEY_SHOW_INFO, ""));
                 init.put("theme_pack", prefs.getString(KEY_THEME_PACK, "crimson"));
                 init.put("is_native", true);
+                init.put("cached_bodyweight_json", prefs.getString(KEY_CACHED_BODYWEIGHT, ""));
+                init.put("today_date", new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()));
                 bloodView.postEvent(EV_INIT_STATE, init.toString().getBytes(StandardCharsets.UTF_8));
                 bloodView.requestFrame();
             } catch (Exception ignored) {

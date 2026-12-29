@@ -299,6 +299,32 @@ test "API health, programs, workout save, idempotency, history, and export" {
             assert wasm_ui.status == 200 || wasm_ui.status == 404
             let wasm_ui_bad = http.call(.Get, "/wasm/ui/bad.wasm")
             assert wasm_ui_bad.status == 404
+
+            // Bodyweight API: PUT, GET, POST /import (object, array, CSV), DELETE
+            let bw_put = http.call(.Put, "/api/bodyweight", "", r#"{"mutation_id":"api-bw1","measured_date":"2026-12-25","weight_x100":18320,"notes":"holiday"}"#)
+            assert bw_put.status == 200
+            let bw_res = std.json.decode<heem.shared.SaveBodyweightResDto>(resp_text(bw_put)?)?
+            assert bw_res.entry.weight_x100 == 18320
+
+            let bw_arr_imp = http.call(.Post, "/api/bodyweight/import", "", r#"[{"date":"2026-12-26","weight":182.5,"notes":"walk"}]"#)
+            assert bw_arr_imp.status == 200
+            let bw_arr_r = std.json.decode<heem.shared.ImportBodyweightResDto>(resp_text(bw_arr_imp)?)?
+            assert bw_arr_r.inserted == 1
+
+            let bw_csv_imp = http.call(.Post, "/api/bodyweight/import", "", "date,weight,notes\n2026-12-27,181.9,fasted\n")
+            assert bw_csv_imp.status == 200
+            let bw_csv_r = std.json.decode<heem.shared.ImportBodyweightResDto>(resp_text(bw_csv_imp)?)?
+            assert bw_csv_r.inserted == 1
+
+            let bw_list_resp = http.call(.Get, "/api/bodyweight?limit=30")
+            assert bw_list_resp.status == 200
+            let bw_list = std.json.decode<Vec<heem.storage.BodyweightRow>>(resp_text(bw_list_resp)?)?
+            assert bw_list.len() == 3
+
+            let bw_del = http.call(.Delete, "/api/bodyweight/${bw_res.entry.id}")
+            assert bw_del.status == 200
+            let bw_list2 = std.json.decode<Vec<heem.storage.BodyweightRow>>(resp_text(http.call(.Get, "/api/bodyweight?limit=30"))?)?
+            assert bw_list2.len() == 2
         }
     }
 }

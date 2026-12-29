@@ -14,6 +14,7 @@ pub fn app_draw(m: AppModel, mut v: ui.View<Msg>) {
             } else {
                 match m.tab {
                     .Today => draw_today(m, p, mut v),
+                    .Weight => draw_bodyweight(m, p, mut v),
                     .Programs => draw_programs(m, p, mut v),
                     .Exercises => draw_exercises(m, p, mut v),
                     .History => draw_history(m, p, mut v),
@@ -348,22 +349,24 @@ pub fn draw_placeholder(title: str, desc: str, p: serum.Palette, mut v: ui.View<
 priv fn draw_floating_nav(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     let active_ix: u64 = match m.tab {
         .Today => 0u64,
-        .Programs => 1u64,
-        .Exercises => 2u64,
-        .History => 3u64,
+        .Weight => 1u64,
+        .Programs => 2u64,
+        .Exercises => 3u64,
+        .History => 4u64,
         .Cardio => 0u64,
     }
-    let labels: [str; 4] = ["Today", "Programs", "Exercises", "History"]
-    let pad = ui.Insets { left: 8.0, right: 8.0, top: 8.0, bottom: 10.0 + m.inset_bottom }
+    let labels: [str; 5] = ["Today", "Weight", "Programs", "Exercises", "History"]
+    let pad = ui.Insets { left: 6.0, right: 6.0, top: 8.0, bottom: 10.0 + m.inset_bottom }
     let tray_st = v.style(ui.Style { bg: .Some(p.bg) })
     v.col("dock_wrap", ui.Box { w: .Fill, h: .Hug, style: tray_st }) { mut v =>
         serum.hairline(mut v, "dock_line", p)
         v.row("dock_tray", ui.Box { w: .Fill, h: .Hug, pad, align: .Center, justify: .Center }) { mut v =>
             serum.components.floating_dock(mut v, "bottom_dock", labels, active_ix, p) { ix =>
                 match ix {
-                    1u64 => Msg.SelectTab(.Programs),
-                    2u64 => Msg.SelectTab(.Exercises),
-                    3u64 => Msg.SelectTab(.History),
+                    1u64 => Msg.SelectTab(.Weight),
+                    2u64 => Msg.SelectTab(.Programs),
+                    3u64 => Msg.SelectTab(.Exercises),
+                    4u64 => Msg.SelectTab(.History),
                     _ => Msg.SelectTab(.Today),
                 }
             }

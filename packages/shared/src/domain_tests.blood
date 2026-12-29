@@ -189,3 +189,89 @@ test "expand_cardio_phases and time formatters handle LISS and HIIT" {
     assert format_duration_human(3600) == "1h"
     assert format_duration_human(3900) == "1h 5m"
 }
+
+test "bodyweight date math, leap years, 7-day moving average, and CSV parsing" {
+    // Leap years & round-trip
+    assert is_leap_year(2024)
+    assert !is_leap_year(2025)
+    assert is_leap_year(2000)
+    assert !is_leap_year(1900)
+
+    let d_leap = parse_ymd_to_epoch_days("2024-02-29")
+    assert d_leap.is_some()
+    assert epoch_days_to_ymd(d_leap ?? 0) == "2024-02-29"
+    assert parse_ymd_to_epoch_days("2025-02-29").is_none()
+    assert parse_ymd_to_epoch_days("2026-13-01").is_none()
+    assert epoch_days_to_ymd(0) == "1970-01-01"
+    assert epoch_days_to_ymd(parse_ymd_to_epoch_days("2026-12-29") ?? 0) == "2026-12-29"
+    assert format_short_date("2026-12-29") == "Dec 29"
+    assert format_short_date("2026-01-05") == "Jan 5"
+
+    // Formatting
+    assert format_bw_x100(18200) == "182.0"
+    assert format_bw_x100(18240) == "182.4"
+    assert format_bw_x100(18225) == "182.25"
+    assert format_bw_delta_x100(40) == "+0.4"
+    assert format_bw_delta_x100(-120) == "-1.2"
+    assert format_bw_delta_x100(0) == "0.0"
+
+    // 7-day calendar moving average with unsorted input, gap, and exact [d-6..=d] boundary
+    let raw: Vec<BodyweightEntryDto> = [
+        BodyweightEntryDto { measured_date: "2026-12-12", weight_x100: 18500 },
+        BodyweightEntryDto { measured_date: "2026-12-01", weight_x100: 18000 }, // solo
+        BodyweightEntryDto { measured_date: "2026-12-09", weight_x100: 18900 }, // in Dec 15 [Dec 9..15], out of Dec 16 [Dec 10..16]
+        BodyweightEntryDto { measured_date: "2026-12-10", weight_x100: 18000 },
+        BodyweightEntryDto { measured_date: "2026-12-11", weight_x100: 18100 },
+        BodyweightEntryDto { measured_date: "2026-12-13", weight_x100: 18400 },
+        BodyweightEntryDto { measured_date: "2026-12-14", weight_x100: 18200 },
+        BodyweightEntryDto { measured_date: "2026-12-15", weight_x100: 18000 }, // [Dec 9..15] -> 18300
+        BodyweightEntryDto { measured_date: "2026-12-16", weight_x100: 18100 }, // [Dec 10..16] -> 18186 (Dec 9 dropped)
+    ]
+    let pts = compute_bodyweight_series(raw.view_of())
+    assert pts.len() == 9
+    assert pts[0].measured_date == "2026-12-01" && pts[0].avg7_x100 == 18000
+    assert pts[1].measured_date == "2026-12-09" && pts[1].avg7_x100 == 18900
+    assert pts[2].measured_date == "2026-12-10" && pts[2].avg7_x100 == 18450
+    assert pts[7].measured_date == "2026-12-15" && pts[7].avg7_x100 == 18300
+    assert pts[8].measured_date == "2026-12-16" && pts[8].avg7_x100 == 18186
+
+    // CSV / TSV parsing
+    let csv = "# comment\ndate,weight,notes\n2026-12-20,181.4,\"morning fasted\"\n2026-12-21\t182.0\tlate dinner\nbad-date,180.0\n2026-12-22,0\n"
+    let parsed = parse_bodyweight_csv(csv)
+    assert parsed.len() == 2
+    assert parsed[0].date == "2026-12-20" && parsed[0].weight_x100 == 18140 && parsed[0].notes == "morning fasted"
+    assert parsed[1].date == "2026-12-21" && parsed[1].weight_x100 == 18200 && parsed[1].notes == "late dinner"
+
+    // Y-axis ticks rounded to 5 lb increments with intermediary labels
+    assert format_bw_tick_x100(18000) == "180"
+    assert format_bw_tick_x100(18250) == "182.5"
+
+    let y1 = compute_bw_y_axis(18120, 18560)
+    assert y1.len() == 3 && y1[0] == 18000 && y1[1] == 18500 && y1[2] == 19000
+
+    let y2 = compute_bw_y_axis(18000, 21000)
+    assert y2.len() == 4 && y2[0] == 18000 && y2[1] == 19000 && y2[2] == 20000 && y2[3] == 21000
+
+    let y3 = compute_bw_y_axis(18000, 20500)
+    assert y3.len() == 4 && y3[0] == 18000 && y3[1] == 19000 && y3[2] == 20000 && y3[3] == 21000
+
+    let y4 = compute_bw_y_axis(18120, 18440)
+    assert y4.len() == 3 && y4[0] == 18000 && y4[1] == 18250 && y4[2] == 18500
+
+    let y5 = compute_bw_y_axis(18500, 18500)
+    assert y5.len() == 3 && y5[0] == 18000 && y5[1] == 18500 && y5[2] == 19000
+
+    // X-axis ticks and date labels
+    let d0 = parse_ymd_to_epoch_days("2026-12-01") ?? 0
+    let d1 = parse_ymd_to_epoch_days("2026-12-29") ?? 0
+    let x_short = compute_bw_x_ticks(d0, d1)
+    assert x_short.len() == 3 && x_short[0] == d0 && x_short[2] == d1
+    assert format_axis_date(d0, false) == "Dec 1"
+
+    let d_yr0 = parse_ymd_to_epoch_days("2025-12-30") ?? 0
+    let x_long = compute_bw_x_ticks(d_yr0, d1)
+    assert x_long.len() == 4 && x_long[0] == d_yr0 && x_long[3] == d1
+    assert format_axis_date(d_yr0, true) == "Dec '25"
+    assert format_axis_date(d1, true) == "Dec '26"
+    assert compute_bw_x_ticks(d1, d1).len() == 1
+}

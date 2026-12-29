@@ -112,7 +112,7 @@ priv fn serve_static_asset(web_dir: str, rel_name: str) -> http.Response needs {
 }
 
 priv fn register_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
-    // API routes (route ids 1..=37)
+    // API routes (route ids 1..=41)
     b.add(.Get, "/api/health", 1)?
     b.add(.Get, "/api/programs", 2)?
     b.add(.Get, "/api/programs/{slug}", 3)?
@@ -150,6 +150,10 @@ priv fn register_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } 
     b.add(.Get, "/api/exercises/{id}", 35)?
     b.add(.Post, "/api/exercises/{id}/remove-link", 36)?
     b.add(.Post, "/api/programs/import", 37)?
+    b.add(.Get, "/api/bodyweight", 38)?
+    b.add(.Put, "/api/bodyweight", 39)?
+    b.add(.Delete, "/api/bodyweight/{id}", 40)?
+    b.add(.Post, "/api/bodyweight/import", 41)?
 
     // Static pure-Blood WASM app & PWA metadata routes
     b.add(.Get, "/", 100)?
@@ -167,7 +171,7 @@ priv fn handle_route(
     paths: ServerPaths,
 ) -> http.Response needs { sql.Db, sql.sqlite.Sqlite, std.sys.Fs, std.sys.Clock, std.Log } fails { ApiError, sql.Error } {
     match req.route_id {
-        1 => http.Response.json(200, HealthResponse { status: "ok", version: "0.2.0" }),
+        1 => http.Response.json(200, HealthResponse { status: "ok", version: "0.3.0" }),
 
         2 => http.Response.json(200, heem.storage.list_programs()?),
 
@@ -449,6 +453,60 @@ priv fn handle_route(
             let prog = req_json<heem.shared.SeedProgram>(req)?
             let summary = heem.storage.import_program_seed(prog)?
             http.Response.json(201, summary)
+        },
+
+        38 => {
+            let lim = query_param_i64(req, "limit", 365)
+            http.Response.json(200, heem.storage.list_bodyweight_entries(lim)?)
+        },
+
+        39 => {
+            let body = req_json<heem.shared.SaveBodyweightReqDto>(req)?
+            let res = try {
+                heem.storage.upsert_bodyweight_entry(body)?
+            } catch {
+                sql.Error.Usage => fail ApiError.BadRequest("Invalid bodyweight or date (use YYYY-MM-DD)"),
+                e => fail e,
+            }
+            http.Response.json(200, res)
+        },
+
+        40 => {
+            let eid = req_param_i64(req, 0, "bodyweight entry id")?
+            if !heem.storage.delete_bodyweight_entry(eid)? {
+                fail ApiError.NotFound("bodyweight entry not found")
+            }
+            http.Response.json(200, DeleteResult { deleted: true })
+        },
+
+        41 => {
+            let raw = try {
+                std.text.from_utf8_slice(req.body_bytes())?
+            } catch {
+                std.Malformed { .. } => fail ApiError.BadRequest("invalid UTF-8 body"),
+            }
+            let trimmed = raw.trim()
+            if trimmed.len() == 0u64 {
+                fail ApiError.BadRequest("empty bodyweight import body")
+            }
+            let imp_req = if trimmed.byte(0u64) == 123u8 {
+                try {
+                    std.json.decode<heem.shared.ImportBodyweightReqDto>(trimmed)?
+                } catch {
+                    std.json.Bad { .. } => fail ApiError.BadRequest("invalid bodyweight import JSON object"),
+                }
+            } else if trimmed.byte(0u64) == 91u8 {
+                let arr = try {
+                    std.json.decode<Vec<heem.shared.BodyweightImportEntry>>(trimmed)?
+                } catch {
+                    std.json.Bad { .. } => fail ApiError.BadRequest("invalid bodyweight import JSON array"),
+                }
+                heem.shared.ImportBodyweightReqDto { entries: arr, overwrite: true }
+            } else {
+                heem.shared.ImportBodyweightReqDto { csv: raw, overwrite: true }
+            }
+            let res = heem.storage.import_bodyweight_series(imp_req)?
+            http.Response.json(200, res)
         },
 
         // Static pure-Blood WASM frontend & PWA metadata

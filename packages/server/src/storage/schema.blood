@@ -210,6 +210,20 @@ CREATE INDEX IF NOT EXISTS idx_cardio_logs_day ON cardio_logs(run_id, cycle_numb
 CREATE INDEX IF NOT EXISTS idx_cardio_logs_time ON cardio_logs(completed_at, id);
 "#,
         },
+        sql.Migration {
+            version: 6,
+            name: "bodyweight_entries",
+            up: r#"
+CREATE TABLE IF NOT EXISTS bodyweight_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    measured_date TEXT NOT NULL UNIQUE,
+    weight_x100 INTEGER NOT NULL,
+    recorded_at INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_bw_date ON bodyweight_entries(measured_date DESC);
+"#,
+        },
     ]
 }
 

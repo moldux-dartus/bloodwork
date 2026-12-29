@@ -233,6 +233,8 @@ pub fn heem_init_state(handle: u64, payload: [u8]) -> u32 {
                 init.show_info,
                 init.theme_pack,
                 init.is_native,
+                init.cached_bodyweight_json,
+                init.today_date,
             )
             slot.surface.win.invalidate()
         } catch {

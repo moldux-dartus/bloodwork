@@ -747,3 +747,63 @@ test "fuzz text cleaners" (seed: u64, mut t: std.Tape) {
     let titled = format_exercise_title(raw)
     assert titled == format_exercise_title(titled)
 }
+
+test "bodyweight upsert, idempotency, bulk JSON+CSV import, delete, and export" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+        init_db("seeds")?
+
+        let r1 = upsert_bodyweight_entry(heem.shared.SaveBodyweightReqDto {
+            mutation_id: "bw-m1",
+            measured_date: "2026-12-20",
+            weight_x100: 18240,
+            notes: "morning fasted",
+        })?
+        assert !r1.duplicate
+        assert r1.entry.weight_x100 == 18240
+
+        // Duplicate mutation_id is ignored idempotently
+        let dup = upsert_bodyweight_entry(heem.shared.SaveBodyweightReqDto {
+            mutation_id: "bw-m1",
+            measured_date: "2026-12-20",
+            weight_x100: 19900,
+            notes: "should skip",
+        })?
+        assert dup.duplicate
+        assert dup.entry.weight_x100 == 18240
+
+        // Updating same date with new mutation_id overwrites cleanly
+        let upd = upsert_bodyweight_entry(heem.shared.SaveBodyweightReqDto {
+            mutation_id: "bw-m2",
+            measured_date: "2026-12-20",
+            weight_x100: 18210,
+            notes: "corrected",
+        })?
+        assert !upd.duplicate
+        assert upd.entry.id == r1.entry.id
+        assert upd.entry.weight_x100 == 18210
+
+        // Bulk import with overwrite=false skips existing 2026-12-20
+        let imp_keep = import_bodyweight_series(heem.shared.ImportBodyweightReqDto {
+            entries: [
+                heem.shared.BodyweightImportEntry { date: "2026-12-20", weight: 190.0 },
+                heem.shared.BodyweightImportEntry { date: "2026-12-21", weight: 181.6, notes: "dry" },
+            ],
+            csv: "date,weight,notes\n2026-12-22,182.8,carb night\n",
+            overwrite: false,
+        })?
+        assert imp_keep.inserted == 2
+        assert imp_keep.skipped == 1
+        assert imp_keep.total == 3
+
+        // Export includes bodyweight_logs
+        let exp = export_all_json()?
+        assert exp.bodyweight_logs.len() == 3
+
+        let listed = list_bodyweight_entries(10)?
+        assert listed.len() == 3
+        assert listed[0].measured_date == "2026-12-22"
+
+        assert delete_bodyweight_entry(r1.entry.id)?
+        assert list_bodyweight_entries(10)?.len() == 2
+    }
+}

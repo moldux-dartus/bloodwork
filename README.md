@@ -6,7 +6,7 @@ https://github.com/user-attachments/assets/7440ce02-0a55-4a0b-940f-1782275bf87e
 
 
 
-**Heem (`v0.2.0`)** is a self-hosted workout tracker written end-to-end in **Blood v0.0.25** — *heme* is the iron-bearing core of blood — one shared pure-Blood UI codebase (`packages/app_ui`) compiled to both **zero-import Browser WebAssembly** (served at `/`) and a **~1.9 MB native Vulkan 1.1 Android APK** (built automatically in GitHub Actions), backed by a single SQLite database. There is zero HTML/CSS/JS frontend framework, zero cloud lock-in, and full offline support when gym reception drops.
+**Heem (`v0.3.0`)** is a self-hosted workout tracker written end-to-end in **Blood v0.0.25** — *heme* is the iron-bearing core of blood — one shared pure-Blood UI codebase (`packages/app_ui`) compiled to both **zero-import Browser WebAssembly** (served at `/`) and a **~1.9 MB native Vulkan 1.1 Android APK** (built automatically in GitHub Actions), backed by a single SQLite database. There is zero HTML/CSS/JS frontend framework, zero cloud lock-in, and full offline support when gym reception drops.
 
 ## Features
 - **One codebase, two native UI targets:** Shared pure-Blood **SerumUI** interface (with 6 live-switchable theme packs: `Crimson`, `Slate`, `Ember`, `Nord`, `Contrast`, `Light`) compiled to zero-import WebAssembly for browsers and native Vulkan 1.1 for Android.
@@ -16,6 +16,7 @@ https://github.com/user-attachments/assets/7440ce02-0a55-4a0b-940f-1782275bf87e
 - **Relative-day schedules & bad-day context:** Programs count days (`Day 1`, `Day 2`, ...) instead of locking to weekdays. Tag a session (`Sick`, `Fatigued`, etc.) or swap an occupied machine for the day without altering your program or skewing next cycle's targets.
 - **Schedule & exercise editors:** Permanently swap, reorder, add, or remove exercises in any program. Maintain personal cues, load modes (`Weighted`, `Bodyweight`, `Assisted`), and verified YouTube demo links using a single-select category dropdown.
 - **Guided cardio timer:** Dual-ring live LISS/HIIT dial timer (Vulkan canvas on Android, WebGL/canvas WASM in browser) with editable stages, wall-clock tracking, screen wake lock, and manual logging.
+- **Bodyweight tracking & 7-day moving average:** Dedicated **Weight** tab with a live GPU trend graph (dotted daily weigh-ins, solid 7-day moving average, and gently pulsing glow on the latest average point), pre-populated numeric weigh-in entry, offline sync, and bulk CSV/JSON time-series import.
 - **First-run setup & automatic offline sync:** No hardcoded server URL — native Android prompts for your LAN or Tailscale server URL on first launch. Mutations queue locally with idempotent `mutation_id` keys and auto-flush the moment connectivity returns (`ConnectivityManager.NetworkCallback` on Android, `online` event in browsers).
 
 ## Screenshots
@@ -54,6 +55,18 @@ Add custom or third-party routines without rebuilding the app or committing them
 2. **Drop-in folder (auto-loaded on startup):** Place `*.json` files in `/data/seeds` (or whatever directory `GYM_EXTRA_SEEDS_DIR` points to) and restart the server.
 
 Imports are idempotent and keyed by `slug`. Re-importing an existing `slug` is a no-op; use a new `slug` for a variant, or edit the existing routine in **Programs → View / Edit Schedule**. See the [AI Agent Program Authoring Spec](#ai-agent-program-authoring-spec) below to generate valid JSON from any routine text or PDF.
+
+### Importing Bodyweight Time Series
+Load historical weigh-ins anytime without modifying the app:
+1. **In the app:** Open **Weight → Import**, paste CSV (`YYYY-MM-DD,weight[,notes]`) or JSON, and tap **Import Series**.
+2. **Via CLI / `curl`:**
+   ```sh
+   curl -fsS -X POST http://<server-ip>:8083/api/bodyweight/import \
+     -H 'Content-Type: text/csv' \
+     --data-binary @bodyweight.csv
+   ```
+   Also accepts a JSON array (`[{"date":"2026-12-01","weight":182.4,"notes":""}]`) or object (`{"entries":[...],"csv":"...","overwrite":true}`).
+3. **Drop-in folder (auto-loaded on startup):** Place `bodyweight.csv` or `bodyweight.json` in `/data/seeds` (or `GYM_EXTRA_SEEDS_DIR`) and restart the server. Startup imports use `overwrite: false` so manual edits are never clobbered.
 
 ## How to Deploy
 

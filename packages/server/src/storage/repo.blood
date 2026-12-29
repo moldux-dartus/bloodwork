@@ -20,6 +20,7 @@ pub struct ExportPayload {
     pub runs: Vec<RunRow>,
     pub workouts: Vec<ExportWorkout>,
     pub cardio_logs: Vec<CardioLogRow> = [],
+    pub bodyweight_logs: Vec<BodyweightRow> = [],
 }
 // --- Helpers ---
 
@@ -93,6 +94,7 @@ pub fn init_db(seeds_dir: str, extra_seeds_dir: str = "") needs { sql.Db, std.sy
     let _ = seed_all_from_dir(seeds_dir)?
     if extra_seeds_dir.len() > 0 {
         let _ = seed_optional_dir(extra_seeds_dir)?
+        seed_optional_bodyweight(extra_seeds_dir)?
     }
     normalize_exercise_catalog()?
     seed_cardio_protocols()?
@@ -140,11 +142,13 @@ pub fn export_all_json() -> ExportPayload needs { sql.Db, std.sys.Clock } fails 
         })
     }
     let cardio_logs = sql"SELECT id, run_id, rel_day, cycle_number, protocol_id, protocol_name, kind, modality, duration_sec, phases_json, completed_at, notes FROM cardio_logs ORDER BY completed_at DESC, id DESC".query_as<CardioLogRow>()?
+    let bodyweight_logs = list_bodyweight_entries(3650)?
     ExportPayload {
         version: 1,
         exported_at: now_epoch_sec(),
         runs,
         workouts,
         cardio_logs,
+        bodyweight_logs,
     }
 }

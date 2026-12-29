@@ -6,7 +6,7 @@ priv fn sample_today_json() -> str {
 
 test "AppModel full Milestone 1 logging, offline queue, swap, settings, and headless render" {
     let m = AppModel.new("")
-    assert m.pending_cmds.len() == 5
+    assert m.pending_cmds.len() == 6
 
     // Hydrate cached Today + show_info via apply_init_state
     m.apply_init_state("test1", "http://heem.local:8083", "", sample_today_json(), "1")
@@ -388,7 +388,7 @@ test "Native first-run server onboarding and auto-flush on reconnect" {
     assert !m.needs_server_setup()
     assert m.server_url == "http://heem.local:8083"
     assert m.status_note == ""
-    assert m.pending_cmds.len() >= 6
+    assert m.pending_cmds.len() >= 7
 
     // Offline outbox auto-flushes when on_network_online() fires
     m.pending_cmds = []
@@ -467,4 +467,58 @@ test "Exercises Notes toggle keeps routine coaching notes and personal notes" {
     let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
     m.tab = .Programs
     let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+}
+
+test "Bodyweight tracking: pre-populate, step, save, delete, import, and pulsing graph render" {
+    let m = AppModel.new("")
+    m.apply_init_state("bw1", "http://heem.local:8083", "", "", "0", "crimson", false, "", "2026-12-29")
+    m.pending_cmds = []
+    assert m.bw_date_text == "2026-12-29"
+
+    // Render empty Weight screen headlessly
+    m.tab = .Weight
+    let win = ui.Scene.open<Msg>(512, 390.0, 844.0)
+    let sh = ui.FakeShell {}
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    // Hydrate entries from server response -> auto-populates last weight
+    let rows_json = r#"[{"id":2,"measured_date":"2026-12-28","weight_x100":18240,"recorded_at":1,"notes":"fasted"},{"id":1,"measured_date":"2026-12-27","weight_x100":18320,"recorded_at":1,"notes":""}]"#
+    apply_http_response(mut m, m.pending_bw_id, true, 200, rows_json)
+    assert m.bw_entries.len() == 2
+    assert m.bw_weight_text == "182.4"
+
+    // Step +0.2 and save -> enqueues PUT /api/bodyweight and updates entries immediately
+    let _ = app_on(mut m, .StepBwWeight(20), ui.Cmds.new<Msg>())
+    assert m.bw_weight_text == "182.6"
+    let _ = app_on(mut m, .SaveBodyweight, ui.Cmds.new<Msg>())
+    assert m.bw_entries.len() == 3
+    assert m.outbox.len() == 1
+    assert m.outbox[0].path == "/api/bodyweight"
+
+    // Render populated graph (dotted raw + solid 7d avg + pulsing dot)
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    // Toggle Avg only and switch to 1Y range, rendering both modes headlessly
+    assert !m.bw_avg_only
+    let _ = app_on(mut m, .ToggleBwAvgOnly, ui.Cmds.new<Msg>())
+    assert m.bw_avg_only
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+    let _ = app_on(mut m, .SetBwRange(365), ui.Cmds.new<Msg>())
+    assert m.bw_range_days == 365
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+    let _ = app_on(mut m, .ToggleBwAvgOnly, ui.Cmds.new<Msg>())
+    assert !m.bw_avg_only
+
+    // Open import card, verify back target closes import before leaving tab
+    let _ = app_on(mut m, .ToggleBwImport, ui.Cmds.new<Msg>())
+    assert m.bw_show_import
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+    assert m.handle_back()
+    assert !m.bw_show_import
+    assert m.handle_back()
+    assert m.tab == .Today
+
+    // Delete entry
+    let _ = app_on(mut m, .DeleteBodyweight(1), ui.Cmds.new<Msg>())
+    assert m.bw_entries.len() == 2
 }

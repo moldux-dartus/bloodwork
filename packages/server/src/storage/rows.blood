@@ -214,3 +214,12 @@ pub struct CardioLogRow {
     pub completed_at: i64,
     pub notes: str,
 }
+
+@derive(sql.Row, Eq, Show, std.Json)
+pub struct BodyweightRow {
+    pub id: i64,
+    pub measured_date: str,
+    pub weight_x100: i64,
+    pub recorded_at: i64,
+    pub notes: str,
+}

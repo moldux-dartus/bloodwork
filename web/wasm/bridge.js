@@ -8,6 +8,15 @@ const KEY_OUTBOX = 'heem_outbox'
 const KEY_CACHED_TODAY = 'heem_cached_today'
 const KEY_SHOW_INFO = 'heem_show_info'
 const KEY_THEME_PACK = 'heem_theme_pack'
+const KEY_CACHED_BODYWEIGHT = 'heem_cached_bodyweight'
+
+function localTodayYmd() {
+  const d = new Date()
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
 
 let serverUrl = ''
 let draining = false
@@ -51,6 +60,8 @@ function initState(ui, triggerRender) {
     show_info: readStorage(KEY_SHOW_INFO),
     theme_pack: readStorage(KEY_THEME_PACK) || 'crimson',
     is_native: false,
+    cached_bodyweight_json: readStorage(KEY_CACHED_BODYWEIGHT),
+    today_date: localTodayYmd(),
   })
   const bytes = encoder.encode(payload)
   const allocLen = Math.max(bytes.length, 1)

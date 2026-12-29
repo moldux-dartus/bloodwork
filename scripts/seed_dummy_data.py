@@ -8,9 +8,12 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from datetime import date, timedelta
 import json
+import random
 import sqlite3
 import time
+import urllib.request
 from pathlib import Path
 
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "heem.db"
@@ -119,16 +122,184 @@ def compute_sets(
     return out
 
 
+def _lerp_anchors(day_idx: int, anchors: list[tuple[int, float]]) -> float:
+    if day_idx <= anchors[0][0]:
+        return anchors[0][1]
+    for i in range(1, len(anchors)):
+        d0, w0 = anchors[i - 1]
+        d1, w1 = anchors[i]
+        if day_idx <= d1:
+            t = (day_idx - d0) / float(d1 - d0) if d1 > d0 else 1.0
+            return w0 + (w1 - w0) * t
+    return anchors[-1][1]
+
+
+def generate_year_bodyweight(end_date: date = date(2026, 12, 29)) -> list[dict[str, object]]:
+    """Generate a realistic deterministic 1-year cut -> bulk -> cut bodyweight series.
+
+    Includes initial glycogen drops, cortisol/water stalls followed by whooshes, a 2-week
+    diet break, weekend eating drift, correlated AR(1) water retention, travel/holiday spikes,
+    a 6-day vacation gap with no weigh-ins, and an accidental maintenance plateau during the bulk.
+    """
+    rng = random.Random(1337)
+    start_date = end_date - timedelta(days=364)
+
+    # Underlying tissue + phase-dependent glycogen/water baseline (days 0..364)
+    anchors: list[tuple[int, float]] = [
+        # Cut 1 (209.5 -> ~180.2)
+        (0, 209.5),
+        (10, 205.0),   # initial glycogen/water drop
+        (26, 201.0),   # steady deficit
+        (36, 200.6),   # cortisol/water stall
+        (39, 198.0),   # whoosh (-2.6 lb)
+        (42, 197.2),
+        (45, 199.4),   # 2-week diet break glycogen rebound
+        (56, 199.2),   # diet break maintenance
+        (62, 196.5),   # post-break water drop
+        (89, 190.4),   # deficit (wedding spike overlaid at days 76..80)
+        (96, 190.1),   # mid-cut plateau
+        (99, 187.7),   # whoosh
+        (105, 186.5),
+        (124, 183.0),  # slower late-cut loss
+        (135, 182.6),  # stubborn 11-day stall
+        (139, 180.4),  # final whoosh
+        (145, 180.2),
+        # Lean Bulk (180.2 -> 195.2)
+        (154, 183.4),  # surplus transition glycogen/gut-content jump
+        (220, 189.6),  # lean bulk (vacation gap 185..190 + post-travel bump)
+        (238, 189.9),  # accidental maintenance plateau
+        (278, 195.2),  # surplus resumed
+        # Cut 2 (195.2 -> ~183.8)
+        (286, 192.2),  # initial water drop
+        (315, 188.2),  # cut (holiday feast spike overlaid at days 300..304)
+        (326, 187.6),  # 10-day plateau
+        (329, 185.4),  # whoosh
+        (334, 186.2),  # slight rebound before final 30D stretch
+        (352, 185.2),  # 30D cut (carb/sodium spike overlaid at days 346..348)
+        (357, 185.0),  # 5-day mini-stall
+        (361, 183.6),  # late whoosh
+        (364, 183.8),
+    ]
+
+    milestones = {
+        0: "Cut start",
+        39: "Whoosh",
+        42: "2-week diet break",
+        76: "Wedding travel",
+        139: "Post-whoosh fasted",
+        145: "Bulk start",
+        191: "Post-vacation",
+        220: "Plateau check-in",
+        278: "Second cut start",
+        300: "Holiday feast",
+        346: "Big carb dinner",
+        361: "Post-whoosh fasted",
+        364: "Morning fasted",
+    }
+
+    # Short-lived transient spikes: (start_day, peak_lb, decay_days)
+    spikes: list[tuple[int, float, int]] = [
+        (76, 3.0, 4),   # wedding weekend travel
+        (191, 2.6, 5),  # post-vacation water retention
+        (270, 1.8, 3),  # salty restaurant dinner near bulk peak
+        (300, 3.4, 5),  # holiday feast
+        (346, 2.4, 4),  # 30D carb/sodium spike
+    ]
+
+    water = 0.0
+    entries: list[dict[str, object]] = []
+    for day_idx in range(365):
+        # Update correlated AR(1) water retention every calendar day
+        water = max(-1.8, min(2.2, 0.62 * water + rng.gauss(0.0, 0.55)))
+
+        # 6-day vacation gap with no scale access
+        if 185 <= day_idx <= 190:
+            continue
+
+        # Realistic ~85% adherence on non-milestone days
+        if day_idx not in milestones and rng.random() < 0.15:
+            continue
+
+        cur_date = start_date + timedelta(days=day_idx)
+        base = _lerp_anchors(day_idx, anchors)
+
+        # Transient travel/holiday/carb spikes with exponential-like decay
+        spike_lb = 0.0
+        for s_start, s_peak, s_days in spikes:
+            delta = day_idx - s_start
+            if 0 <= delta <= s_days:
+                spike_lb += s_peak * ((s_days - delta + 1) / float(s_days + 1))
+
+        # Weekend eating cycle: heavier Sun/Mon, leaner Wed/Thu
+        wd = cur_date.weekday()  # Mon=0 .. Sun=6
+        if wd in (6, 0):
+            weekend_lb = rng.uniform(0.35, 0.85)
+        elif wd in (2, 3):
+            weekend_lb = -0.25
+        else:
+            weekend_lb = 0.0
+
+        noise = rng.gauss(0.0, 0.35)
+        weight = round(max(178.0, min(213.0, base + water + spike_lb + weekend_lb + noise)), 1)
+        entries.append({
+            "date": cur_date.isoformat(),
+            "weight": weight,
+            "weight_x100": int(round(weight * 100)),
+            "notes": milestones.get(day_idx, ""),
+        })
+    return entries
+
+
+def seed_bodyweight_db(conn: sqlite3.Connection, entries: list[dict[str, object]]) -> int:
+    now_sec = int(time.time())
+    with conn:
+        for e in entries:
+            conn.execute(
+                """
+                INSERT INTO bodyweight_entries(measured_date, weight_x100, recorded_at, notes)
+                VALUES(?, ?, ?, ?)
+                ON CONFLICT(measured_date) DO UPDATE SET
+                    weight_x100 = excluded.weight_x100,
+                    recorded_at = excluded.recorded_at,
+                    notes = excluded.notes
+                """,
+                (e["date"], e["weight_x100"], now_sec, e["notes"]),
+            )
+    return len(entries)
+
+
+def seed_bodyweight_api(api_url: str, entries: list[dict[str, object]]) -> str:
+    url = api_url.rstrip("/") + "/api/bodyweight/import"
+    payload = json.dumps({"entries": entries, "overwrite": True}).encode("utf-8")
+    req = urllib.request.Request(url, data=payload, method="POST", headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return resp.read().decode("utf-8")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
+    parser.add_argument("--bodyweight-only", action="store_true", help="Only seed bodyweight entries into --db")
+    parser.add_argument("--api-url", type=str, default="", help="POST 1-year bodyweight series to <url>/api/bodyweight/import")
     args = parser.parse_args()
+
+    bw_entries = generate_year_bodyweight()
+    if args.api_url:
+        result = seed_bodyweight_api(args.api_url, bw_entries)
+        print(f"Imported {len(bw_entries)} bodyweight entries to {args.api_url}: {result}")
+        return
 
     if not args.db.exists():
         raise SystemExit(f"Database not found: {args.db}")
 
     conn = sqlite3.connect(str(args.db), timeout=10.0)
     conn.execute("PRAGMA foreign_keys = ON;")
+    if args.bodyweight_only:
+        count = seed_bodyweight_db(conn, bw_entries)
+        conn.close()
+        print(f"Seeded {count} bodyweight entries into {args.db}")
+        return
+
     cur = conn.cursor()
 
     prog = cur.execute("SELECT id FROM programs WHERE slug = 'generic-bulking-routine'").fetchone()
@@ -231,9 +402,10 @@ def main() -> None:
                         )
                         sets_added += 1
 
+    bw_count = seed_bodyweight_db(conn, bw_entries)
     conn.close()
     print(f"Seeded run_id={run_id} (active at Cycle 13 Day 1)")
-    print(f"Added: {workouts_added} workouts, {sessions_added} exercise_sessions, {sets_added} set_entries")
+    print(f"Added: {workouts_added} workouts, {sessions_added} exercise_sessions, {sets_added} set_entries, {bw_count} bodyweight_entries")
 
 
 if __name__ == "__main__":

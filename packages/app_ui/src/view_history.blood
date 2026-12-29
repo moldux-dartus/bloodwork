@@ -24,6 +24,20 @@ priv fn hist_contains_ci(haystack: str, needle: str) -> bool {
 }
 
 pub fn draw_history(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
+    let hdr_st = v.style(ui.Style { font: font_semi(15.0), color: .Some(p.text) })
+    v.row("hist_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+        v.text("hist_title", "HISTORY", hdr_st)
+        v.space()
+        serum.components.button(
+            mut v,
+            "hist_cfg_btn",
+            "Settings",
+            serum.components.ButtonSpec { kind: .Secondary, size: .Sm },
+            p,
+            .ToggleSettings,
+        )
+    }
+
     serum.components.card(
         mut v,
         "hist_bk",
@@ -214,17 +228,9 @@ priv fn draw_hist_by_exercise(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>
         v.field("he_search", "Search exercises...", m.history_search, sspec) { move txt =>
             Msg.SetHistorySearch(move txt)
         }
-        v.row("he_m1", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
-            draw_h_muscle(m, p, "All", "All", mut v)
-            draw_h_muscle(m, p, "Chest", "Chest", mut v)
-            draw_h_muscle(m, p, "Back", "Back", mut v)
-            draw_h_muscle(m, p, "Shoulders", "Shoulders", mut v)
-        }
-        v.row("he_m2", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
-            draw_h_muscle(m, p, "Quads", "Quads", mut v)
-            draw_h_muscle(m, p, "Hamstrings & Glutes", "Hams", mut v)
-            draw_h_muscle(m, p, "Biceps", "Biceps", mut v)
-            draw_h_muscle(m, p, "Triceps", "Triceps", mut v)
+        draw_category_trigger("he_cat", m.history_muscle, m.history_cat_open, p, .ToggleHistoryCatMenu, mut v)
+        if m.history_cat_open {
+            draw_category_menu("he_cat_m", m.history_muscle, p, |val| Msg.SetHistoryMuscle(val.clone()), mut v)
         }
         let shown: u64 = 0
         for i in 0u64..m.exercises.len() {
@@ -282,17 +288,5 @@ priv fn draw_hist_by_exercise(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>
                 v.text("hrn_$i", r.notes, note_st)
             }
         }
-    }
-}
-
-priv fn draw_h_muscle(m: AppModel, p: serum.Palette, value: str, label: str, mut v: ui.View<Msg>) {
-    let active = m.history_muscle == value
-    let bg = if active { p.accent_soft } else { p.raised }
-    let fg = if active { p.accent } else { p.muted }
-    let st = v.style(serum.pill_style(p, bg, fg))
-    let txt_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(fg) })
-    v.row("hmus_$label", ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
-        v.text("hmust_$label", label, txt_st)
-        v.on_click(.SetHistoryMuscle(value.clone()))
     }
 }

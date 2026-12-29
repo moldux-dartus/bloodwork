@@ -85,22 +85,8 @@ pub fn draw_exercises(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         v.field("ex_search", "Search exercises...", m.ex_search, sspec) { move txt =>
             Msg.SetExSearch(move txt)
         }
-        v.row("ex_fm1", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
-            draw_ex_flt_chip(m, p, "All", "All", mut v)
-            draw_ex_flt_chip(m, p, "Chest", "Chest", mut v)
-            draw_ex_flt_chip(m, p, "Back", "Back", mut v)
-            draw_ex_flt_chip(m, p, "Shoulders", "Shoulders", mut v)
-        }
-        v.row("ex_fm2", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
-            draw_ex_flt_chip(m, p, "Quads", "Quads", mut v)
-            draw_ex_flt_chip(m, p, "Hamstrings & Glutes", "Hams", mut v)
-            draw_ex_flt_chip(m, p, "Biceps", "Biceps", mut v)
-            draw_ex_flt_chip(m, p, "Triceps", "Triceps", mut v)
-        }
-        v.row("ex_fm3", ui.Box { w: .Fill, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
-            draw_ex_flt_chip(m, p, "Calves", "Calves", mut v)
-            draw_ex_flt_chip(m, p, "Abs", "Abs", mut v)
-            v.space()
+        v.row("ex_flt_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            draw_category_trigger("ex_cat", m.ex_muscle, m.ex_cat_open, p, .ToggleExCatMenu, mut v)
             serum.components.switch_toggle(
                 mut v,
                 "ex_notes_sw",
@@ -109,6 +95,9 @@ pub fn draw_exercises(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
                 p,
                 .ToggleExNotesOnly,
             )
+        }
+        if m.ex_cat_open {
+            draw_category_menu("ex_cat_m", m.ex_muscle, p, |val| Msg.SetExMuscle(val.clone()), mut v)
         }
     }
 
@@ -264,18 +253,6 @@ priv fn draw_exercise_editor(
                 }
             }
         }
-    }
-}
-
-priv fn draw_ex_flt_chip(m: AppModel, p: serum.Palette, value: str, label: str, mut v: ui.View<Msg>) {
-    let active = m.ex_muscle == value
-    let bg = if active { p.accent_soft } else { p.raised }
-    let fg = if active { p.accent } else { p.muted }
-    let st = v.style(serum.pill_style(p, bg, fg))
-    let txt_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(fg) })
-    v.row("eflt_$label", ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
-        v.text("efltt_$label", label, txt_st)
-        v.on_click(.SetExMuscle(value.clone()))
     }
 }
 

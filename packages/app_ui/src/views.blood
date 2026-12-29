@@ -5,40 +5,150 @@ pub fn app_draw(m: AppModel, mut v: ui.View<Msg>) {
     let root_st = v.style(ui.Style { bg: .Some(p.bg) })
     v.col("root", ui.Box { w: .Fill, h: .Fill, style: root_st }) { mut v =>
         draw_header(m, p, mut v)
-        if m.toast_msg.len() > 0 {
-            let tpad = ui.Insets { left: 14.0, right: 14.0, top: 8.0, bottom: 0.0 }
-            v.row("toast_wrap", ui.Box { w: .Fill, h: .Hug, pad: tpad }) { mut v =>
-                serum.components.toast(
-                    mut v,
-                    "app_toast",
-                    m.toast_msg,
-                    "",
-                    .Accent,
-                    p,
-                    .DismissToast,
-                    "Dismiss",
-                )
-            }
-        }
-        if m.show_settings {
-            draw_settings_panel(m, p, mut v)
-        }
         let scroll_pad = ui.Insets { left: 14.0, right: 14.0, top: 12.0, bottom: 18.0 }
         v.scroll("body", ui.Box { w: .Fill, h: .Fill, pad: scroll_pad, gap: 12.0 }) { mut v =>
-            match m.tab {
-                .Today => draw_today(m, p, mut v),
-                .Programs => draw_programs(m, p, mut v),
-                .Exercises => draw_exercises(m, p, mut v),
-                .History => draw_history(m, p, mut v),
-                .Cardio => draw_cardio(m, p, mut v),
+            if m.show_settings {
+                draw_settings_panel(m, p, mut v)
+            } else {
+                match m.tab {
+                    .Today => draw_today(m, p, mut v),
+                    .Programs => draw_programs(m, p, mut v),
+                    .Exercises => draw_exercises(m, p, mut v),
+                    .History => draw_history(m, p, mut v),
+                    .Cardio => draw_cardio(m, p, mut v),
+                }
             }
         }
         draw_floating_nav(m, p, mut v)
     }
 }
 
+pub fn short_program_title(name: str, max_len: u64) -> str {
+    let clean = name.trim()
+    if clean.len() >= 2u64 {
+        for i in 0u64..(clean.len() - 1u64) {
+            if clean.byte(i) == 32u8 && clean.byte(i + 1u64) == 40u8 {
+                if i > 0u64 {
+                    clean = clean[0..clean.floor_char_boundary(i)].trim()
+                }
+                break
+            }
+        }
+    }
+    if clean.len() > max_len {
+        let cut = if max_len > 2u64 { max_len - 2u64 } else { max_len }
+        "${clean[0..clean.floor_char_boundary(cut)]}…"
+    } else {
+        clean
+    }
+}
+
+pub fn muscle_display_label(val: str) -> str {
+    match val {
+        "All" => "All Categories",
+        "Hamstrings & Glutes" => "Hams & Glutes",
+        _ => val.clone(),
+    }
+}
+
+pub fn draw_category_trigger(
+    key: str,
+    selected: str,
+    open: bool,
+    p: serum.Palette,
+    move toggle_msg: Msg,
+    mut v: ui.View<Msg>,
+) {
+    let tr_st = v.style(ui.Style {
+        bg: .Some(p.raised),
+        hover_bg: .Some(p.selected),
+        radius: 8.0,
+        corners: .Squircle,
+        border_w: p.border_w,
+        border: .Some(if open { p.accent.with_alpha(0.55) } else { p.border }),
+        pad: ui.Insets.xy(10.0, 5.0),
+    })
+    let prefix_st = v.style(ui.Style { font: font_mono(10.5), color: .Some(p.faint) })
+    let val_st = v.style(ui.Style { font: font_semi(12.0), color: .Some(p.text) })
+    let chev_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.muted) })
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(32.0), gap: 6.0, align: .Center, style: tr_st }) { mut v =>
+        v.text("${key}_p", "Category:", prefix_st)
+        v.text("${key}_v", muscle_display_label(selected), val_st)
+        v.space()
+        v.text("${key}_c", if open { "▴" } else { "▾" }, chev_st)
+        v.on_click(move toggle_msg)
+    }
+}
+
+priv fn draw_category_opt(
+    key: str,
+    val: str,
+    label: str,
+    selected: str,
+    p: serum.Palette,
+    pick: |str| -> Msg,
+    mut v: ui.View<Msg>,
+) {
+    let active = selected == val
+    let opt_st = v.style(ui.Style {
+        bg: .Some(if active { p.accent_soft } else { ui.Color.clear() }),
+        hover_bg: .Some(p.selected),
+        radius: 6.0,
+        pad: ui.Insets.xy(8.0, 6.0),
+    })
+    let dot_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(if active { p.accent } else { p.faint }) })
+    let txt_st = v.style(ui.Style {
+        font: if active { font_semi(11.5) } else { font_body(11.5) },
+        color: .Some(if active { p.text } else { p.muted }),
+    })
+    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center, style: opt_st }) { mut v =>
+        v.text("${key}_d", if active { "●" } else { "○" }, dot_st)
+        v.text("${key}_t", label, txt_st)
+        v.on_click(pick(val.clone()))
+    }
+}
+
+pub fn draw_category_menu(
+    key: str,
+    selected: str,
+    p: serum.Palette,
+    pick: |str| -> Msg,
+    mut v: ui.View<Msg>,
+) {
+    let menu_st = v.style(ui.Style {
+        bg: .Some(p.sunken),
+        radius: 9.0,
+        corners: .Squircle,
+        border_w: p.border_w,
+        border: .Some(p.border),
+        pad: ui.Insets.all(4.0),
+    })
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 2.0, style: menu_st }) { mut v =>
+        v.row("${key}_r1", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            draw_category_opt("${key}_all", "All", "All Categories", selected, p, pick, mut v)
+            draw_category_opt("${key}_ch", "Chest", "Chest", selected, p, pick, mut v)
+        }
+        v.row("${key}_r2", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            draw_category_opt("${key}_bk", "Back", "Back", selected, p, pick, mut v)
+            draw_category_opt("${key}_sh", "Shoulders", "Shoulders", selected, p, pick, mut v)
+        }
+        v.row("${key}_r3", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            draw_category_opt("${key}_qd", "Quads", "Quads", selected, p, pick, mut v)
+            draw_category_opt("${key}_hm", "Hamstrings & Glutes", "Hams & Glutes", selected, p, pick, mut v)
+        }
+        v.row("${key}_r4", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            draw_category_opt("${key}_bi", "Biceps", "Biceps", selected, p, pick, mut v)
+            draw_category_opt("${key}_tr", "Triceps", "Triceps", selected, p, pick, mut v)
+        }
+        v.row("${key}_r5", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            draw_category_opt("${key}_cv", "Calves", "Calves", selected, p, pick, mut v)
+            draw_category_opt("${key}_ab", "Abs", "Abs", selected, p, pick, mut v)
+        }
+    }
+}
+
 priv fn draw_header(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
-    let pad = ui.Insets { left: 12.0, right: 12.0, top: 10.0 + m.inset_top, bottom: 10.0 }
+    let pad = ui.Insets { left: 14.0, right: 14.0, top: 10.0 + m.inset_top, bottom: 10.0 }
     let hdr_st = v.style(ui.Style { bg: .Some(p.surface) })
     let badge_st = v.style(ui.Style {
         radius: 9.0,
@@ -48,7 +158,7 @@ priv fn draw_header(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         border: .Some(p.accent.with_alpha(0.35)),
     })
     let mark_st = v.style(ui.Style { font: font_mono(13.0), color: .Some(p.accent) })
-    let title_st = v.style(ui.Style { font: font_semi(13.0), color: .Some(p.text) })
+    let title_st = v.style(ui.Style { font: font_semi(14.0), color: .Some(p.text) })
     let sub_st = v.style(ui.Style { font: font_mono(9.5), color: .Some(p.faint) })
 
     let qlen = m.outbox.len()
@@ -58,14 +168,10 @@ priv fn draw_header(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         .Checking => (.Neutral, "..."),
     }
 
-    let hdr_name = if m.program_name.len() > 24 {
-        "${m.program_name[0..m.program_name.floor_char_boundary(22)]}…"
-    } else {
-        m.program_name.clone()
-    }
+    let hdr_name = short_program_title(m.program_name, 32u64)
 
     v.col("header_wrap", ui.Box { w: .Fill, h: .Hug, style: hdr_st }) { mut v =>
-        v.row("header", ui.Box { w: .Fill, h: .Hug, pad, gap: 6.0, align: .Center }) { mut v =>
+        v.row("header", ui.Box { w: .Fill, h: .Hug, pad, gap: 8.0, align: .Center }) { mut v =>
             v.row("brand_mark", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: badge_st }) { mut v =>
                 v.text("brand_b", "B", mark_st)
             }
@@ -80,107 +186,94 @@ priv fn draw_header(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
                 hover_bg: .Some(p.selected),
                 border_w: p.border_w,
                 border: .Some(p.subtle.with_alpha(0.25)),
-                pad: ui.Insets.xy(8.0, 4.0),
+                pad: ui.Insets.xy(9.0, 4.0),
                 animate: true,
             })
             v.row("sync_pill", ui.Box { w: .Hug, h: .Hug, align: .Center, style: sync_st }) { mut v =>
                 serum.components.status_dot(mut v, "sync_dot", dot_lbl, dot_tone, p)
                 v.on_click(.Refresh)
             }
-            let info_kind: serum.components.ButtonKind = if m.show_info { .Danger } else { .Secondary }
-            serum.components.button(
-                mut v,
-                "info_btn",
-                "Info",
-                serum.components.ButtonSpec { kind: info_kind, size: .Sm },
-                p,
-                .ToggleShowInfo,
-            )
-            let cfg_kind: serum.components.ButtonKind = if m.show_settings { .Danger } else { .Secondary }
-            serum.components.button(
-                mut v,
-                "cfg_btn",
-                "CFG",
-                serum.components.ButtonSpec { kind: cfg_kind, size: .Sm },
-                p,
-                .ToggleSettings,
-            )
         }
         serum.hairline(mut v, "hdr_line", p)
     }
 }
 
 priv fn draw_settings_panel(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
-    let wrap_pad = ui.Insets { left: 14.0, right: 14.0, top: 10.0, bottom: 0.0 }
+    let title_st = v.style(ui.Style { font: font_semi(15.0), color: .Some(p.text) })
     let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.muted) })
     let ver_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
     let ver_str = if m.health_version.len() > 0 { "v${m.health_version}" } else { "offline" }
     let qlen = m.outbox.len()
 
-    v.col("cfg_wrap", ui.Box { w: .Fill, h: .Hug, pad: wrap_pad }) { mut v =>
-        serum.components.card(mut v, "cfg_panel", "Settings & Theme", "$ver_str · Queue: $qlen", p) { mut v =>
-            serum.components.switch_toggle(
+    v.row("cfg_hdr", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+        serum.components.button(
+            mut v,
+            "cfg_back",
+            "← Back",
+            serum.components.ButtonSpec { kind: .Secondary, size: .Sm },
+            p,
+            .ToggleSettings,
+        )
+        v.text("cfg_title", "SETTINGS", title_st)
+    }
+
+    serum.components.card(mut v, "cfg_theme_card", "Theme Pack", "", p) { mut v =>
+        v.row("cfg_th_1", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            draw_theme_chip(m, p, "crimson", "Crimson", mut v)
+            draw_theme_chip(m, p, "slate", "Slate", mut v)
+            draw_theme_chip(m, p, "ember", "Ember", mut v)
+        }
+        v.row("cfg_th_2", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            draw_theme_chip(m, p, "nord", "Nord", mut v)
+            draw_theme_chip(m, p, "contrast", "Contrast", mut v)
+            draw_theme_chip(m, p, "light", "Light", mut v)
+        }
+    }
+
+    serum.components.card(mut v, "cfg_disp_card", "Workout Display", "", p) { mut v =>
+        serum.components.switch_toggle(
+            mut v,
+            "cfg_info_sw",
+            "Show Coaching Info & Rest",
+            m.show_info,
+            p,
+            .ToggleShowInfo,
+        )
+    }
+
+    serum.components.card(mut v, "cfg_srv_card", "Server & Sync", "$ver_str · Queue: $qlen", p) { mut v =>
+        v.text("cfg_srv_lbl", "SERVER URL", lbl_st)
+        let field_st = v.style(field_style(p, p.border))
+        let uspec = ui.FieldSpec {
+            w: .Fill,
+            h: .Fixed(34.0),
+            font: .Some(font_mono(12.0)),
+            style: field_st,
+        }
+        v.field("cfg_url_inp", "http://192.168.8.2:8083", m.server_url_draft, uspec) { move txt =>
+            Msg.SetServerUrlDraft(move txt)
+        }
+        v.row("cfg_btns", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            serum.components.button(
                 mut v,
-                "cfg_info_sw",
-                "Show Coaching Info & Rest",
-                m.show_info,
+                "cfg_save",
+                "Save & Sync",
+                serum.components.ButtonSpec { kind: .Primary, size: .Sm },
                 p,
-                .ToggleShowInfo,
+                .SaveServerUrl,
             )
-            serum.hairline(mut v, "cfg_sep_1", p)
-            v.text("cfg_th_lbl", "THEME PACK", lbl_st)
-            v.row("cfg_th_1", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
-                draw_theme_chip(m, p, "crimson", "Crimson", mut v)
-                draw_theme_chip(m, p, "slate", "Slate", mut v)
-                draw_theme_chip(m, p, "ember", "Ember", mut v)
-            }
-            v.row("cfg_th_2", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
-                draw_theme_chip(m, p, "nord", "Nord", mut v)
-                draw_theme_chip(m, p, "contrast", "Contrast", mut v)
-                draw_theme_chip(m, p, "light", "Light", mut v)
-            }
-            serum.hairline(mut v, "cfg_sep_2", p)
-            v.text("cfg_srv_lbl", "SERVER URL", lbl_st)
-            let field_st = v.style(field_style(p, p.border))
-            let uspec = ui.FieldSpec {
-                w: .Fill,
-                h: .Fixed(34.0),
-                font: .Some(font_mono(12.0)),
-                style: field_st,
-            }
-            v.field("cfg_url_inp", "http://192.168.8.2:8083", m.server_url_draft, uspec) { move txt =>
-                Msg.SetServerUrlDraft(move txt)
-            }
-            v.row("cfg_btns", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            if qlen > 0 {
                 serum.components.button(
                     mut v,
-                    "cfg_save",
-                    "Save & Sync",
-                    serum.components.ButtonSpec { kind: .Primary, size: .Sm },
+                    "cfg_flush",
+                    "Flush Queue",
+                    serum.components.ButtonSpec { kind: .Secondary, size: .Sm },
                     p,
-                    .SaveServerUrl,
-                )
-                if qlen > 0 {
-                    serum.components.button(
-                        mut v,
-                        "cfg_flush",
-                        "Flush Queue",
-                        serum.components.ButtonSpec { kind: .Secondary, size: .Sm },
-                        p,
-                        .FlushQueue,
-                    )
-                }
-                v.space()
-                v.text("cfg_hint", if m.server_url.len() > 0 { "Tailscale ready" } else { "Same origin" }, ver_st)
-                serum.components.button(
-                    mut v,
-                    "cfg_close",
-                    "Close",
-                    serum.components.ButtonSpec { kind: .Ghost, size: .Sm },
-                    p,
-                    .ToggleSettings,
+                    .FlushQueue,
                 )
             }
+            v.space()
+            v.text("cfg_hint", if m.server_url.len() > 0 { "Tailscale ready" } else { "Same origin" }, ver_st)
         }
     }
 }

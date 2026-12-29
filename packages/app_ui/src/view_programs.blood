@@ -103,11 +103,7 @@ priv fn draw_schedule_view(
     let rx_name_st = v.style(ui.Style { font: font_body(13.0), color: .Some(p.text) })
     let meta_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
 
-    let p_title = if sched.program.name.len() > 20 {
-        "${sched.program.name[0..sched.program.name.floor_char_boundary(18)]}…"
-    } else {
-        sched.program.name.clone()
-    }
+    let p_title = short_program_title(sched.program.name, 24u64)
     v.row("sch_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
         serum.components.button(
             mut v,
@@ -229,17 +225,9 @@ priv fn draw_sched_picker(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         v.field("sp_search", "Search exercises...", m.sched_picker_search, sspec) { move txt =>
             Msg.SetSchedPickerSearch(move txt)
         }
-        v.row("sp_m1", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
-            draw_sp_chip(m, p, "All", "All", mut v)
-            draw_sp_chip(m, p, "Chest", "Chest", mut v)
-            draw_sp_chip(m, p, "Back", "Back", mut v)
-            draw_sp_chip(m, p, "Shoulders", "Shoulders", mut v)
-        }
-        v.row("sp_m2", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
-            draw_sp_chip(m, p, "Quads", "Quads", mut v)
-            draw_sp_chip(m, p, "Hamstrings & Glutes", "Hams", mut v)
-            draw_sp_chip(m, p, "Biceps", "Biceps", mut v)
-            draw_sp_chip(m, p, "Triceps", "Triceps", mut v)
+        draw_category_trigger("sp_cat", m.sched_picker_muscle, m.sched_cat_open, p, .ToggleSchedCatMenu, mut v)
+        if m.sched_cat_open {
+            draw_category_menu("sp_cat_m", m.sched_picker_muscle, p, |val| Msg.SetSchedPickerMuscle(val.clone()), mut v)
         }
         let shown: u64 = 0
         for i in 0u64..m.exercises.len() {
@@ -256,17 +244,5 @@ priv fn draw_sched_picker(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
                 }
             }
         }
-    }
-}
-
-priv fn draw_sp_chip(m: AppModel, p: serum.Palette, value: str, label: str, mut v: ui.View<Msg>) {
-    let active = m.sched_picker_muscle == value
-    let bg = if active { p.accent_soft } else { p.raised }
-    let fg = if active { p.accent } else { p.muted }
-    let st = v.style(serum.pill_style(p, bg, fg))
-    let txt_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(fg) })
-    v.row("spmus_$label", ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
-        v.text("spmust_$label", label, txt_st)
-        v.on_click(.SetSchedPickerMuscle(value.clone()))
     }
 }

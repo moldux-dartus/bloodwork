@@ -124,7 +124,10 @@ pub enum Msg {
     ResolveReview,
     StartProgram(str),
     SetThemePack(str),
-    DismissToast,
+    ToggleExCatMenu,
+    ToggleHistoryCatMenu,
+    ToggleSwapCatMenu,
+    ToggleSchedCatMenu,
     OpenCardio,
     CloseCardio,
     SelectCardioProtocol(i64),
@@ -208,7 +211,6 @@ pub struct AppModel {
     pub pending_review_id: i64 = 0,
     pub pending_review_text: str = "",
     pub auto_closed_notice: str = "",
-    pub toast_msg: str = "",
     pub theme_pack: str = "crimson",
     pub skip_armed: bool = false,
     pub show_info: bool = false,
@@ -217,6 +219,7 @@ pub struct AppModel {
     pub swap_card_idx: Option<u64> = .None,
     pub swap_search: str = "",
     pub swap_muscle: str = "All",
+    pub swap_cat_open: bool = false,
     pub cards: Vec<CardDraft> = [],
     pub programs: Vec<bloodwork.shared.ProgramSummaryDto> = [],
     pub exercises: Vec<bloodwork.shared.ExerciseCatalogDto> = [],
@@ -252,6 +255,7 @@ pub struct AppModel {
     pub cardio_logs: Vec<bloodwork.shared.CardioLogDto> = [],
     pub history_search: str = "",
     pub history_muscle: str = "All",
+    pub history_cat_open: bool = false,
     pub history_exercise_id: i64 = 0,
     pub history_exercise_name: str = "",
     pub history_rounds: Vec<bloodwork.shared.HistoryRoundDto> = [],
@@ -262,6 +266,7 @@ pub struct AppModel {
     pub pending_edit_workout_id: i64 = 0,
     pub ex_search: str = "",
     pub ex_muscle: str = "All",
+    pub ex_cat_open: bool = false,
     pub ex_notes_only: bool = false,
     pub show_new_ex: bool = false,
     pub new_ex_name: str = "",
@@ -281,6 +286,7 @@ pub struct AppModel {
     pub sched_picker: SchedPickTarget = .None,
     pub sched_picker_search: str = "",
     pub sched_picker_muscle: str = "All",
+    pub sched_cat_open: bool = false,
     pub pending_schedule_id: i64 = 0,
     pub pending_cmds: Vec<PlatformCmd> = [],
 }
@@ -538,7 +544,6 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
             let _ = try { m.outbox.remove(0)? } catch { std.NotFound => QueuedMutation { mutation_id: "", method: "", path: "", body: "" } }
             persist_outbox(mut m)
             m.status_note = "Rejected write (HTTP $status)"
-            m.toast_msg = "Server rejected change ($status)"
             pump_outbox(mut m)
         } else {
             m.sync_status = .Offline
@@ -990,6 +995,10 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.swap_card_idx = .None
             m.show_settings = false
             m.skip_armed = false
+            m.ex_cat_open = false
+            m.history_cat_open = false
+            m.swap_cat_open = false
+            m.sched_cat_open = false
             if t == .History {
                 enqueue_history_refresh(mut m)
             } else if t == .Exercises {
@@ -1022,7 +1031,6 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.server_url_draft = trimmed.clone()
             push_save_storage(mut m, STORAGE_KEY_SERVER_URL, trimmed)
             m.show_settings = false
-            m.toast_msg = "Server URL saved"
             pump_outbox(mut m)
             enqueue_initial_sync(mut m)
         }
@@ -1085,16 +1093,22 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 m.swap_card_idx = .Some(ci)
                 m.swap_search = ""
                 m.swap_muscle = "All"
+                m.swap_cat_open = false
             }
         }
         .CloseSwap => {
             m.swap_card_idx = .None
+            m.swap_cat_open = false
         }
         .SetSwapSearch(txt) => {
             m.swap_search = txt
         }
         .SetSwapMuscle(mus) => {
             m.swap_muscle = mus
+            m.swap_cat_open = false
+        }
+        .ToggleSwapCatMenu => {
+            m.swap_cat_open = !m.swap_cat_open
         }
         .ApplySwap(new_ex_id) => {
             if m.swap_card_idx is .Some(ci) {
@@ -1135,7 +1149,6 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         }
         .SaveWorkoutNotes => {
             enqueue_save_context(mut m)
-            m.toast_msg = "Note saved"
         }
         .FinishWorkout => {
             if m.run_id > 0 && m.day_slot_id > 0 {
@@ -1151,7 +1164,6 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                     notes: m.workout_notes.clone(),
                 }
                 let body = std.json.encode(req)
-                m.toast_msg = "Day complete — advancing"
                 enqueue_mutation(mut m, "POST", "/api/workouts/complete-day", body, "", true)
             }
         }
@@ -1164,17 +1176,18 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 let req = bloodwork.shared.SkipDayReqDto { mutation_id: next_mut_id(mut m) }
                 let body = std.json.encode(req)
                 let rid = m.run_id
-                m.toast_msg = "Day skipped"
                 enqueue_mutation(mut m, "POST", "/api/runs/$rid/skip", body, "", true)
             }
         }
         .SetThemePack(pack_key) => {
             m.theme_pack = pack_key.clone()
             push_save_storage(mut m, STORAGE_KEY_THEME_PACK, pack_key)
-            m.toast_msg = "Theme updated"
         }
-        .DismissToast => {
-            m.toast_msg = ""
+        .ToggleExCatMenu => {
+            m.ex_cat_open = !m.ex_cat_open
+        }
+        .ToggleHistoryCatMenu => {
+            m.history_cat_open = !m.history_cat_open
         }
         .ResolveReview => {
             if m.pending_review_id > 0 {
@@ -1195,7 +1208,6 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             let req = bloodwork.shared.StartRunReqDto { program_slug: slug.clone(), block_order: [] }
             let body = std.json.encode(req)
             m.tab = .Today
-            m.toast_msg = "Starting program..."
             enqueue_mutation(mut m, "POST", "/api/runs", body, "", true)
         }
         .OpenCardio => {
@@ -1336,7 +1348,6 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 } else {
                     m.cardio_elapsed_sec = total_sec
                     m.cardio_running = false
-                    m.toast_msg = "Cardio session complete!"
                 }
             }
         }
@@ -1363,7 +1374,6 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 m.cardio_timer_gen += 1
                 m.cardio_elapsed_sec = 0
                 m.cardio_notes = ""
-                m.toast_msg = "Cardio saved"
                 m.tab = m.cardio_return_tab
                 enqueue_mutation(mut m, "POST", "/api/cardio/logs", body, "", true)
             }
@@ -1414,6 +1424,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         }
         .SetHistoryMuscle(mus) => {
             m.history_muscle = mus
+            m.history_cat_open = false
         }
         .SelectHistoryExercise(ex_id) => {
             m.history_exercise_id = ex_id
@@ -1432,7 +1443,10 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.pending_cmds.push(PlatformCmd { kind: "open_url", req_id: 0, method: "", target: path, body: "" })
         }
         .SetExSearch(txt) => { m.ex_search = txt }
-        .SetExMuscle(mus) => { m.ex_muscle = mus }
+        .SetExMuscle(mus) => {
+            m.ex_muscle = mus
+            m.ex_cat_open = false
+        }
         .ToggleExNotesOnly => { m.ex_notes_only = !m.ex_notes_only }
         .ToggleNewExForm => {
             m.show_new_ex = !m.show_new_ex
@@ -1489,7 +1503,6 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                     has_custom_video_url: true,
                 }
                 let body = std.json.encode(req)
-                m.toast_msg = "Exercise saved"
                 enqueue_mutation(mut m, "PUT", "/api/exercises/$eid", body, "", true)
             }
         }
@@ -1567,12 +1580,20 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.sched_picker = target
             m.sched_picker_search = ""
             m.sched_picker_muscle = "All"
+            m.sched_cat_open = false
         }
         .CloseSchedPicker => {
             m.sched_picker = .None
+            m.sched_cat_open = false
         }
         .SetSchedPickerSearch(txt) => { m.sched_picker_search = txt }
-        .SetSchedPickerMuscle(mus) => { m.sched_picker_muscle = mus }
+        .SetSchedPickerMuscle(mus) => {
+            m.sched_picker_muscle = mus
+            m.sched_cat_open = false
+        }
+        .ToggleSchedCatMenu => {
+            m.sched_cat_open = !m.sched_cat_open
+        }
         .PickSchedExercise(ex_id) => {
             let tgt = m.sched_picker
             m.sched_picker = .None

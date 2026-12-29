@@ -70,12 +70,21 @@ pub fn draw_today(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         }
     }
 
-    let day_title_st = v.style(ui.Style { font: font_semi(20.0), color: .Some(p.text) })
+    let day_title_st = v.style(ui.Style { font: font_semi(18.0), color: .Some(p.text) })
     let sub_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.faint) })
     serum.components.spotlight_card(mut v, "day_banner", "", "", done_sets > 0, p) { mut v =>
-        v.row("day_banner_row", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+        v.row("day_banner_row", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
             v.text("day_title", m.day_title, day_title_st)
             v.space()
+            let info_kind: serum.components.ButtonKind = if m.show_info { .Danger } else { .Secondary }
+            serum.components.button(
+                mut v,
+                "day_info_btn",
+                "Info",
+                serum.components.ButtonSpec { kind: info_kind, size: .Sm },
+                p,
+                .ToggleShowInfo,
+            )
             if m.editing_workout_id == 0 {
                 serum.components.button(
                     mut v,
@@ -513,21 +522,9 @@ priv fn draw_swap_panel(m: AppModel, ci: u64, p: serum.Palette, mut v: ui.View<M
         v.field("swap_search", "Search exercises...", m.swap_search, sspec) { move txt =>
             Msg.SetSwapSearch(move txt)
         }
-        v.row("swap_m_1", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
-            draw_muscle_chip(m, p, "All", "All", mut v)
-            draw_muscle_chip(m, p, "Chest", "Chest", mut v)
-            draw_muscle_chip(m, p, "Back", "Back", mut v)
-            draw_muscle_chip(m, p, "Shoulders", "Shoulders", mut v)
-        }
-        v.row("swap_m_2", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
-            draw_muscle_chip(m, p, "Quads", "Quads", mut v)
-            draw_muscle_chip(m, p, "Hamstrings & Glutes", "Hams", mut v)
-            draw_muscle_chip(m, p, "Biceps", "Biceps", mut v)
-            draw_muscle_chip(m, p, "Triceps", "Triceps", mut v)
-        }
-        v.row("swap_m_3", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
-            draw_muscle_chip(m, p, "Calves", "Calves", mut v)
-            draw_muscle_chip(m, p, "Abs", "Abs", mut v)
+        draw_category_trigger("sw_cat", m.swap_muscle, m.swap_cat_open, p, .ToggleSwapCatMenu, mut v)
+        if m.swap_cat_open {
+            draw_category_menu("sw_cat_m", m.swap_muscle, p, |val| Msg.SetSwapMuscle(val.clone()), mut v)
         }
 
         if card.alternatives.len() > 0 && m.swap_search.len() == 0 && m.swap_muscle == "All" {
@@ -567,17 +564,5 @@ priv fn draw_swap_panel(m: AppModel, ci: u64, p: serum.Palette, mut v: ui.View<M
                 }
             }
         }
-    }
-}
-
-priv fn draw_muscle_chip(m: AppModel, p: serum.Palette, value: str, label: str, mut v: ui.View<Msg>) {
-    let active = m.swap_muscle == value
-    let bg = if active { p.accent_soft } else { p.raised }
-    let fg = if active { p.accent } else { p.muted }
-    let st = v.style(serum.pill_style(p, bg, fg))
-    let txt_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(fg) })
-    v.row("smus_$label", ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
-        v.text("smust_$label", label, txt_st)
-        v.on_click(.SetSwapMuscle(value.clone()))
     }
 }

@@ -237,7 +237,10 @@ test "Milestone 3 exercises editor, program schedule editor, and headless render
     assert m.outbox.len() == 4
 }
 
-test "SerumUI theme packs, toast dismissal, and two-step skip confirmation" {
+test "SerumUI theme packs, title shortening, category dropdown, and two-step skip confirmation" {
+    assert short_program_title("Generic Bulking Routine (Upper/Lower)", 32u64) == "Generic Bulking Routine"
+    assert short_program_title("PHAT (Power Hypertrophy Adaptive Training)", 32u64) == "PHAT"
+
     let m = AppModel.new("")
     m.apply_init_state("sr", "http://192.168.8.2:8083", "", sample_today_json(), "0", "ember")
     assert m.theme_pack == "ember"
@@ -253,20 +256,30 @@ test "SerumUI theme packs, toast dismissal, and two-step skip confirmation" {
     assert m.outbox.len() == 1
     assert m.outbox[0].path == "/api/runs/1/skip"
 
-    // Cycle all 6 SerumUI palettes + toast dismiss + headless render
+    // Category single-select dropdown opens and auto-closes on selection
+    m.tab = .Exercises
+    assert !m.ex_cat_open
+    let _ = app_on(mut m, .ToggleExCatMenu, ui.Cmds.new<Msg>())
+    assert m.ex_cat_open
+
     let win = ui.Scene.open<Msg>(512, 390.0, 844.0)
     let sh = ui.FakeShell {}
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    let _ = app_on(mut m, .SetExMuscle("Chest"), ui.Cmds.new<Msg>())
+    assert m.ex_muscle == "Chest"
+    assert !m.ex_cat_open
+
+    // Cycle all 6 SerumUI palettes + headless render (no toast notifications)
+    m.tab = .Today
     let packs: [str; 6] = ["crimson", "slate", "ember", "nord", "contrast", "light"]
     for pk in packs {
         let _ = app_on(mut m, .SetThemePack(pk.clone()), ui.Cmds.new<Msg>())
         assert m.theme_pack == pk
-        assert m.toast_msg.len() > 0
         let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
     }
-    let _ = app_on(mut m, .DismissToast, ui.Cmds.new<Msg>())
-    assert m.toast_msg == ""
 
-    // Verify Settings panel renders with switch_toggle and theme chips
+    // Verify Settings sub-view renders with switch_toggle and theme chips
     let _ = app_on(mut m, .ToggleSettings, ui.Cmds.new<Msg>())
     let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
 }

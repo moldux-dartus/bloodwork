@@ -262,7 +262,6 @@ pub enum Msg {
     SetFoodUnitMode(str),
     SubmitFoodLog,
     DeleteFoodLog(i64),
-    CopyPrevFoodDay,
     ToggleFoodCustom,
     SetCustomFoodName(str),
     SetCustomFoodBrand(str),
@@ -346,7 +345,7 @@ pub struct AppModel {
     pub logical_rel_day: i64 = 1,
     pub cycle_number: i64 = 1,
     pub is_rest_day: bool = false,
-    pub day_title: str = "Today",
+    pub day_title: str = "Training",
     pub block_label: str = "",
     pub workout_tags: Vec<str> = [],
     pub workout_notes: str = "",
@@ -454,6 +453,8 @@ pub struct AppModel {
     pub pending_bw_id: i64 = 0,
     pub pending_bw_import_id: i64 = 0,
     pub now_time: str = "12:00",
+    pub init_minute_of_day: i64 = 720,
+    pub init_clock_ns: u64 = 0u64,
     pub food_date: str = "",
     pub food_goal: heem.shared.NutritionGoalDto = heem.shared.NutritionGoalDto {},
     pub food_entries: Vec<heem.shared.FoodLogEntryDto> = [],
@@ -603,6 +604,9 @@ pub fn AppModel.apply_init_state(mut m: AppModel, init: InitStateDto) {
     }
     if init.now_time.trim().len() > 0 {
         m.now_time = init.now_time.trim()
+        if parse_hhmm_minutes(m.now_time) is .Some(mins) {
+            m.init_minute_of_day = mins
+        }
     }
     if init.cached_bodyweight_json.len() > 0 {
         if decode_json_opt<Vec<heem.shared.BodyweightEntryDto>>(init.cached_bodyweight_json) is .Some(rows) {
@@ -613,7 +617,16 @@ pub fn AppModel.apply_init_state(mut m: AppModel, init: InitStateDto) {
     }
     if init.cached_food_day_json.len() > 0 {
         if decode_json_opt<heem.shared.FoodDayResDto>(init.cached_food_day_json) is .Some(fd) {
-            apply_food_day(mut m, fd)
+            m.food_goal = fd.goal
+            if !m.food_show_goals {
+                m.food_goal_kcal = "${fd.goal.calories}"
+                m.food_goal_prot = heem.shared.format_x10(fd.goal.protein_x10)
+                m.food_goal_carb = heem.shared.format_x10(fd.goal.carbs_x10)
+                m.food_goal_fat = heem.shared.format_x10(fd.goal.fat_x10)
+            }
+            if fd.log_date == m.food_date || m.food_date.len() == 0u64 {
+                apply_food_day(mut m, fd)
+            }
         } else {
             m.status_note = "Could not load cached food log"
         }
@@ -655,8 +668,53 @@ pub fn AppModel.on_network_online(mut m: AppModel) {
 }
 
 
+pub fn parse_hhmm_minutes(raw: str) -> Option<i64> {
+    let s = raw.trim()
+    let bytes: [u8] = s
+    if bytes.len() < 4u64 || bytes.len() > 5u64 { return .None }
+    let colon_opt: Option<u64> = for i in 0u64..bytes.len() {
+        if bytes[i] == 58u8 {
+            break .Some(i)
+        }
+    } else {
+        .None
+    }
+    let .Some(colon) = colon_opt else { return .None }
+    if colon == 0u64 || colon + 2u64 >= bytes.len() { return .None }
+    let hh: i64 = 0
+    for i in 0u64..colon {
+        let b = bytes[i]
+        if b < 48u8 || b > 57u8 { return .None }
+        hh = hh * 10 + (b - 48u8).to_i64()
+    }
+    let mm: i64 = 0
+    for i in (colon + 1u64)..bytes.len() {
+        let b = bytes[i]
+        if b < 48u8 || b > 57u8 { return .None }
+        mm = mm * 10 + (b - 48u8).to_i64()
+    }
+    if hh < 0 || hh > 23 || mm < 0 || mm > 59 { return .None }
+    .Some(hh * 60 + mm)
+}
+
+pub fn AppModel.current_hhmm(m: AppModel) -> str {
+    if m.init_clock_ns == 0u64 || m.now_ns <= m.init_clock_ns {
+        return m.now_time.clone()
+    }
+    let elapsed_min = ((m.now_ns - m.init_clock_ns) / 60_000_000_000u64).to_i64()
+    let total = (m.init_minute_of_day + elapsed_min) % 1440
+    let hh = total / 60
+    let mm = total % 60
+    let hs = if hh < 10 { "0$hh" } else { "$hh" }
+    let ms = if mm < 10 { "0$mm" } else { "$mm" }
+    "$hs:$ms"
+}
+
 pub fn AppModel.sync_clock(mut m: AppModel, now_ns: u64) -> bool {
     if now_ns == 0u64 { return false }
+    if m.init_clock_ns == 0u64 {
+        m.init_clock_ns = now_ns
+    }
     m.now_ns = now_ns
     let changed = false
     if m.cardio_running {
@@ -721,6 +779,8 @@ pub fn AppModel.has_back_target(m: AppModel) -> bool {
         || m.tab == .Cardio
         || m.tab == .Food
         || m.tab == .Weight
+        || m.tab == .Programs
+        || m.tab == .History
         || m.swap_card_idx.is_some()
         || m.editing_exercise.is_some()
         || m.sched_picker != .None
@@ -785,7 +845,7 @@ pub fn AppModel.handle_back(mut m: AppModel) -> bool {
         m.food_show_goals = false
         return true
     }
-    if m.tab == .Food || m.tab == .Weight {
+    if m.tab == .Food || m.tab == .Weight || m.tab == .Programs || m.tab == .History {
         m.tab = .Training
         return true
     }

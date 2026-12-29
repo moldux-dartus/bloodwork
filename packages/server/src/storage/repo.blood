@@ -23,6 +23,7 @@ pub struct ExportPayload {
     pub bodyweight_logs: Vec<BodyweightRow> = [],
     pub nutrition_goal: Option<NutritionGoalRow> = .None,
     pub food_logs: Vec<FoodLogRow> = [],
+    pub food_recipes: Vec<heem.shared.FoodRecipeDto> = [],
 }
 // --- Helpers ---
 
@@ -149,6 +150,7 @@ pub fn export_all_json() -> ExportPayload needs { sql.Db, std.sys.Clock } fails 
     let bodyweight_logs = list_bodyweight_entries(3650)?
     let nutrition_goal = sql"SELECT calories, protein_x10, carbs_x10, fat_x10, updated_at FROM nutrition_goals WHERE id = 1".query_opt<NutritionGoalRow>()?
     let food_logs = sql"SELECT id, log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at FROM food_log_entries ORDER BY log_date DESC, logged_time DESC, id DESC".query_as<FoodLogRow>()?
+    let food_recipes = list_food_recipes()?
     ExportPayload {
         version: 1,
         exported_at: now_epoch_sec(),
@@ -158,10 +160,11 @@ pub fn export_all_json() -> ExportPayload needs { sql.Db, std.sys.Clock } fails 
         bodyweight_logs,
         nutrition_goal,
         food_logs,
+        food_recipes,
     }
 }
 
-/// Non-destructively restores bodyweight entries, nutrition goals, and food logs from an ExportPayload JSON backup.
+/// Non-destructively restores bodyweight entries, nutrition goals, food logs, and saved recipes from an ExportPayload JSON backup.
 pub fn restore_export_backup(
     payload: ExportPayload,
 ) -> heem.shared.RestoreBackupResDto needs { sql.Db, std.sys.Clock } fails { sql.Error } {
@@ -193,9 +196,24 @@ pub fn restore_export_backup(
                     food_added += 1
                 }
             }
+            let recipes_added: i64 = 0
+            for rec in payload.food_recipes {
+                let rname = rec.name.trim()
+                if rname.len() == 0u64 { continue }
+                let seen = sql"SELECT id FROM food_recipes WHERE name = $rname LIMIT 1".scalar_opt<i64>()?
+                if seen.is_none() {
+                    let srv = if rec.servings_x10 > 0 { rec.servings_x10 } else { 10 }
+                    let r_row = sql"INSERT INTO food_recipes(name, servings_x10, total_grams_x10, calories, protein_x10, carbs_x10, fat_x10, use_count, last_used_at) VALUES($rname, $srv, ${rec.total_grams_x10}, ${rec.calories}, ${rec.protein_x10}, ${rec.carbs_x10}, ${rec.fat_x10}, ${rec.use_count}, $ts) RETURNING id, name, servings_x10, total_grams_x10, calories, protein_x10, carbs_x10, fat_x10, use_count, last_used_at".returning_one<FoodRecipeRow>()?
+                    for it in rec.items {
+                        let _ = sql"INSERT INTO food_recipe_items(recipe_id, food_id, food_name, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10) VALUES(${r_row.id}, 0, ${it.food_name}, ${it.quantity_x10}, ${it.unit_mode}, ${it.grams_x10}, ${it.calories}, ${it.protein_x10}, ${it.carbs_x10}, ${it.fat_x10})".exec()?
+                    }
+                    recipes_added += 1
+                }
+            }
             heem.shared.RestoreBackupResDto {
                 bodyweight_imported: bw_added,
                 food_logs_imported: food_added,
+                recipes_imported: recipes_added,
                 goals_restored,
             }
         }

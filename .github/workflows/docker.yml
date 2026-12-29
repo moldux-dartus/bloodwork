@@ -159,6 +159,14 @@ jobs:
           NUTR="$(curl -fsS http://127.0.0.1:18080/api/nutrition/day)"
           python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["goal"]["calories"] == 2400 and d["entries"] == []' "$NUTR"
 
+          RECIPES="$(curl -fsS http://127.0.0.1:18080/api/nutrition/recipes)"
+          echo "Recipes on clean DB: $RECIPES"
+          test "$RECIPES" = "[]"
+
+          NSET_CODE="$(curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/nutrition/settings)"
+          echo "Nutrition settings status: $NSET_CODE"
+          test "$NSET_CODE" -eq 200
+
           ROOT_HTML="$(curl -fsS http://127.0.0.1:18080/)"
           echo "$ROOT_HTML" | grep -q 'bridge.js'
           WASM_HTML="$(curl -fsS http://127.0.0.1:18080/wasm)"

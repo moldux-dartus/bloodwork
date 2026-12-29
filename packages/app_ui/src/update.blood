@@ -4,6 +4,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
     match msg {
         .SelectTab(t) => {
             m.tab = t
+            m.status_note = ""
             m.swap_card_idx = .None
             m.show_settings = false
             m.skip_armed = false
@@ -11,6 +12,12 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.history_cat_open = false
             m.swap_cat_open = false
             m.sched_cat_open = false
+            m.food_edit_id = 0
+            m.food_copy_open = false
+            m.bw_show_import = false
+            m.cfg_show_restore = false
+            m.sched_picker = .None
+            m.show_new_ex = false
             if t == .History {
                 enqueue_history_refresh(mut m)
             } else if t == .Programs && m.programs_sub_tab == .Exercises {
@@ -862,12 +869,18 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         .FoodPrevDay => {
             if m.food_date.len() > 0u64 {
                 m.food_date = heem.shared.shift_ymd(m.food_date, -1)
+                m.food_edit_id = 0
+                m.food_copy_open = false
+                m.status_note = ""
                 enqueue_food_day_refresh(mut m)
             }
         }
         .FoodNextDay => {
             if m.food_date.len() > 0u64 {
                 m.food_date = heem.shared.shift_ymd(m.food_date, 1)
+                m.food_edit_id = 0
+                m.food_copy_open = false
+                m.status_note = ""
                 enqueue_food_day_refresh(mut m)
             }
         }
@@ -935,10 +948,11 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             }
             let name = if m.food_quick_name.trim().len() > 0u64 { m.food_quick_name.trim() } else { "Quick Add" }
             let d = if m.food_date.trim().len() > 0u64 { m.food_date.trim() } else { m.bw_today_date.trim() }
+            let now_t = m.current_hhmm()
             let entry = heem.shared.FoodLogEntryDto {
                 id: 0,
                 log_date: d.clone(),
-                logged_time: m.now_time.clone(),
+                logged_time: now_t.clone(),
                 food_name: name.clone(),
                 calories: kcal,
                 protein_x10: prot,
@@ -958,7 +972,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             let req = heem.shared.AddFoodLogReqDto {
                 mutation_id: next_mut_id(mut m),
                 log_date: d,
-                logged_time: m.now_time.clone(),
+                logged_time: now_t,
                 food_id: 0,
                 food_name: name,
                 calories: kcal,
@@ -970,10 +984,17 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         }
         .OpenFoodPicker => {
             m.food_picker_open = true
+            m.food_picker_tab = .Foods
             m.food_selected = .None
+            m.food_selected_recipe = .None
             m.food_show_custom = false
+            m.recipe_show_new = false
             m.food_show_quick = false
             m.food_show_goals = false
+            m.food_copy_open = false
+            m.food_edit_id = 0
+            m.food_scan_note = ""
+            m.food_online_results = []
             enqueue_food_search(mut m)
         }
         .CloseFoodPicker => {
@@ -982,9 +1003,15 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.food_selected_recipe = .None
             m.food_show_custom = false
             m.recipe_show_new = false
+            m.food_online_results = []
+            m.food_scan_note = ""
+            m.food_online_busy = false
+            m.food_scan_busy = false
         }
         .SetFoodSearch(t) => {
             m.food_search = t
+            m.food_online_results = []
+            m.food_scan_note = ""
             enqueue_food_search(mut m)
         }
         .SearchFoodsNow => {
@@ -1028,10 +1055,11 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 let grams = heem.shared.compute_grams_x10(f, qty, m.food_unit_mode)
                 let (kcal, prot, carb, fat) = heem.shared.scale_food_macros(f, grams)
                 let d = if m.food_date.trim().len() > 0u64 { m.food_date.trim() } else { m.bw_today_date.trim() }
+                let now_t = m.current_hhmm()
                 m.food_entries.push(heem.shared.FoodLogEntryDto {
                     id: 0,
                     log_date: d.clone(),
-                    logged_time: m.now_time.clone(),
+                    logged_time: now_t.clone(),
                     food_id: f.id,
                     food_name: f.name.clone(),
                     brand: f.brand.clone(),
@@ -1051,7 +1079,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 let req = heem.shared.AddFoodLogReqDto {
                     mutation_id: next_mut_id(mut m),
                     log_date: d,
-                    logged_time: m.now_time.clone(),
+                    logged_time: now_t,
                     food_id: f.id,
                     food_name: f.name.clone(),
                     brand: f.brand.clone(),
@@ -1062,24 +1090,15 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             }
         }
         .DeleteFoodLog(eid) => {
+            if m.food_edit_id == eid {
+                m.food_edit_id = 0
+            }
             let kept = [e.clone() for e in m.food_entries if e.id != eid]
             m.food_entries = kept
             m.food_totals = heem.shared.compute_day_totals(m.food_date.clone(), m.food_entries.view_of())
             persist_food_day_cache(mut m)
             if eid > 0 {
                 enqueue_mutation(mut m, MutationSpec { method: "DELETE", path: "/api/nutrition/logs/$eid", reload_after: true })
-            }
-        }
-        .CopyPrevFoodDay => {
-            if m.food_date.trim().len() > 0u64 {
-                let prev = heem.shared.shift_ymd(m.food_date, -1)
-                let req = heem.shared.CopyFoodDayReqDto {
-                    mutation_id: next_mut_id(mut m),
-                    from_date: prev,
-                    to_date: m.food_date.trim(),
-                }
-                m.status_note = ""
-                enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/nutrition/copy-day", body: std.json.encode(req), reload_after: true })
             }
         }
         .ToggleFoodCustom => {
@@ -1203,6 +1222,9 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/foods/$fid/pin", body: "{}", reload_after: true })
         }
         .OpenEditFoodLog(eid) => {
+            if eid <= 0 {
+                return move cmds
+            }
             if m.food_edit_id == eid {
                 m.food_edit_id = 0
                 return move cmds
@@ -1343,7 +1365,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 let req = heem.shared.LogRecipeReqDto {
                     mutation_id: next_mut_id(mut m),
                     log_date: d,
-                    logged_time: m.now_time.clone(),
+                    logged_time: m.current_hhmm(),
                     recipe_id: rec.id,
                     servings_x10: srv,
                 }
@@ -1427,7 +1449,12 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/nutrition/recipes", body: std.json.encode(req), reload_after: true })
         }
         .ToggleHistory1rm => { m.history_show_1rm = !m.history_show_1rm }
-        .ToggleBackupRestore => { m.cfg_show_restore = !m.cfg_show_restore }
+        .ToggleBackupRestore => {
+            m.cfg_show_restore = !m.cfg_show_restore
+            if m.cfg_show_restore {
+                m.cfg_restore_status = ""
+            }
+        }
         .SetBackupRestoreText(t) => { m.cfg_restore_text = t }
         .SubmitBackupRestore => {
             let raw = m.cfg_restore_text.trim()

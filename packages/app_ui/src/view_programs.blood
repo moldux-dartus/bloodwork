@@ -41,35 +41,40 @@ pub fn draw_programs(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         return
     }
 
-    // Sub-tab toggle: Programs | Exercises
-    v.row("prog_subtabs", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-        let is_prog = m.programs_sub_tab == .Programs
-        serum.components.button(
-            mut v,
-            "pst_prog",
-            "Programs",
-            serum.components.ButtonSpec { kind: if is_prog { .Primary } else { .Secondary }, size: .Sm, fill: true },
-            p,
-            .SetProgramsSubTab(.Programs),
-        )
-        serum.components.button(
-            mut v,
-            "pst_ex",
-            "Exercises",
-            serum.components.ButtonSpec { kind: if !is_prog { .Primary } else { .Secondary }, size: .Sm, fill: true },
-            p,
-            .SetProgramsSubTab(.Exercises),
-        )
-    }
-
-    if m.programs_sub_tab == .Exercises {
-        draw_exercises(m, p, mut v)
-        return
-    }
-
     let title_st = v.style(ui.Style { font: font_semi(15.5), color: .Some(p.text) })
     let meta_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.accent) })
     let body_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.muted) })
+
+    // Unified header + segmented Programs | Exercises tabs
+    let is_prog = m.programs_sub_tab == .Programs
+    v.row("prog_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+        v.text("prog_hdr_t", if is_prog { "PROGRAMS" } else { "EXERCISES" }, title_st)
+        v.space()
+        if !is_prog {
+            serum.components.button(
+                mut v,
+                "exlib_new",
+                if m.show_new_ex { "Cancel" } else { "+ New" },
+                serum.components.ButtonSpec { kind: if m.show_new_ex { .Secondary } else { .Primary }, size: .Sm },
+                p,
+                .ToggleNewExForm,
+            )
+        }
+    }
+    let vp_w = v.width()
+    let seg_w: f32 = if vp_w > 390.0 { 300.0 } else if vp_w > 96.0 { vp_w - 40.0 } else { 240.0 }
+    let pst_ix: u64 = if is_prog { 0u64 } else { 1u64 }
+    let pst_labels: [str; 2] = ["Programs", "Exercises"]
+    v.row("prog_subtabs", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center }) { mut v =>
+        serum.components.tabs(mut v, "prog_seg", pst_labels, pst_ix, seg_w, p) { ix =>
+            if ix == 1u64 { Msg.SetProgramsSubTab(.Exercises) } else { Msg.SetProgramsSubTab(.Programs) }
+        }
+    }
+
+    if !is_prog {
+        draw_exercises(m, p, mut v)
+        return
+    }
 
     if m.programs.len() == 0 {
         serum.components.empty_state(
@@ -89,7 +94,8 @@ pub fn draw_programs(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         let is_active = m.active_program_slug == pr.slug
         serum.components.spotlight_card(mut v, "prog_$i", "", "", is_active, p) { mut v =>
             v.row("ph_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                v.text("pn_$i", pr.name, title_st)
+                let p_lbl = short_program_title(pr.name, 26u64)
+                v.text("pn_$i", p_lbl, title_st)
                 v.space()
                 if is_active {
                     serum.components.badge(mut v, "pa_$i", "ACTIVE", .Ok, p)
@@ -201,14 +207,19 @@ priv fn draw_schedule_view(
                             serum.components.badge(mut v, "srxt_$ri", t_lbl, .Neutral, p)
                         }
                         if m.schedule_edit_mode {
-                            v.row("srxe_$ri", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
-                                serum.components.button(mut v, "smu_$ri", "↑", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .MovePrescription(rx_id, "up"))
-                                serum.components.button(mut v, "smd_$ri", "↓", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .MovePrescription(rx_id, "down"))
-                                serum.components.button(mut v, "sss_$ri", "-Set", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .AdjustPrescriptionSets(rx_id, -1))
-                                serum.components.button(mut v, "ssa_$ri", "+Set", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .AdjustPrescriptionSets(rx_id, 1))
-                                serum.components.button(mut v, "sw1_$ri", "Swap", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .OpenSchedPicker(.ReplaceOne(rx_id)))
-                                serum.components.button(mut v, "swa_$ri", "All", serum.components.ButtonSpec { kind: .Danger, size: .Sm }, p, .OpenSchedPicker(.ReplaceAll(from_ex)))
-                                serum.components.button(mut v, "sdel_$ri", "×", serum.components.ButtonSpec { kind: .Ghost, size: .Sm }, p, .DeletePrescription(rx_id))
+                            v.col("srxe_$ri", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                                v.row("srxe1_$ri", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                                    serum.components.button(mut v, "smu_$ri", "↑", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .MovePrescription(rx_id, "up"))
+                                    serum.components.button(mut v, "smd_$ri", "↓", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .MovePrescription(rx_id, "down"))
+                                    v.space()
+                                    serum.components.button(mut v, "sss_$ri", "-Set", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .AdjustPrescriptionSets(rx_id, -1))
+                                    serum.components.button(mut v, "ssa_$ri", "+Set", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .AdjustPrescriptionSets(rx_id, 1))
+                                }
+                                v.row("srxe2_$ri", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                                    serum.components.button(mut v, "sw1_$ri", "Swap", serum.components.ButtonSpec { kind: .Secondary, size: .Sm, fill: true }, p, .OpenSchedPicker(.ReplaceOne(rx_id)))
+                                    serum.components.button(mut v, "swa_$ri", "Replace All", serum.components.ButtonSpec { kind: .Danger, size: .Sm, fill: true }, p, .OpenSchedPicker(.ReplaceAll(from_ex)))
+                                    serum.components.button(mut v, "sdel_$ri", "Delete", serum.components.ButtonSpec { kind: .Ghost, size: .Sm }, p, .DeletePrescription(rx_id))
+                                }
                             }
                         }
                     }

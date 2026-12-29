@@ -11,19 +11,6 @@ pub fn draw_exercises(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     let meta_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
     let f_st = v.style(field_style(p, p.border))
 
-    v.row("exlib_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
-        v.text("exlib_title", "EXERCISES", title_st)
-        v.space()
-        serum.components.button(
-            mut v,
-            "exlib_new",
-            if m.show_new_ex { "Cancel" } else { "+ New" },
-            serum.components.ButtonSpec { kind: if m.show_new_ex { .Secondary } else { .Primary }, size: .Sm },
-            p,
-            .ToggleNewExForm,
-        )
-    }
-
     if m.show_new_ex {
         serum.components.card(mut v, "ex_new_card", "New Exercise", "", p) { mut v =>
             let nspec = ui.FieldSpec { w: .Fill, h: .Fixed(36.0), font: .Some(font_body(13.0)), style: f_st }

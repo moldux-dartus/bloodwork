@@ -834,12 +834,12 @@ test "nutrition USDA seeding, FTS5 search, goals, chronological logs, copy-day, 
         })?
         assert g1.calories == 2150
 
-        // Custom food created per serving
+        // Custom food created per serving (dashed barcode is normalized for exact lookup)
         let custom = create_food_item(heem.shared.CreateFoodItemReqDto {
             mutation_id: "cf-1",
             name: "Protein Bar Test",
             brand: "GymCo",
-            barcode: "012345678905",
+            barcode: "012-345-678905",
             serving_label: "1 bar (60g)",
             serving_grams_x10: 600,
             calories: 210,
@@ -848,8 +848,11 @@ test "nutrition USDA seeding, FTS5 search, goals, chronological logs, copy-day, 
             fat_x10: 70,
             per_serving: true,
         })?
+        assert custom.barcode == "012345678905"
         let bc_hits = search_foods("012345678905", 5)?
         assert bc_hits.len() == 1 && bc_hits[0].id == custom.id
+        let bc_found = find_food_by_barcode("012 345 678905")?
+        assert bc_found is .Some(bf) && bf.id == custom.id
 
         // Log food + Quick Add out of order -> returned chronologically
         let _ = add_food_log(heem.shared.AddFoodLogReqDto {
@@ -1000,18 +1003,33 @@ test "Phase 3 nutrition: pin foods, edit log entry, selective copy, recipes, and
         assert rec.calories > 500 && rec.items.len() == 2
         assert list_food_recipes()?.len() == 1
         let logged_rec = log_food_recipe(rec.id, heem.shared.LogRecipeReqDto {
+            mutation_id: "p3-log-r1",
             log_date: "2026-12-29",
             logged_time: "18:00",
             servings_x10: 10,
         })?
         assert logged_rec is .Some(lr) && lr.calories > 250 && lr.calories < rec.calories
-        assert delete_food_recipe(rec.id)?
-        assert list_food_recipes()?.len() == 0
+        let logged_dup = log_food_recipe(rec.id, heem.shared.LogRecipeReqDto {
+            mutation_id: "p3-log-r1",
+            log_date: "2026-12-29",
+            logged_time: "18:00",
+            servings_x10: 10,
+        })?
+        assert logged_dup is .Some(ld) && logged_rec is .Some(lr2) && ld.id == lr2.id
+        assert get_food_day("2026-12-29")?.entries.len() == 2
 
-        // Backup export & non-destructive restore
+        // Backup export & non-destructive restore includes saved recipes
         let _ = upsert_bodyweight_entry(heem.shared.SaveBodyweightReqDto { measured_date: "2026-12-29", weight_x100: 18250 })?
         let snap = export_all_json()?
+        assert snap.food_recipes.len() == 1 && snap.food_recipes[0].name == "Chicken & Rice"
         let rest_dup = restore_export_backup(snap)?
-        assert rest_dup.bodyweight_imported == 0 && rest_dup.food_logs_imported == 0 && rest_dup.goals_restored
+        assert rest_dup.bodyweight_imported == 0 && rest_dup.food_logs_imported == 0 && rest_dup.recipes_imported == 0 && rest_dup.goals_restored
+
+        assert delete_food_recipe(rec.id)?
+        assert list_food_recipes()?.len() == 0
+        let rest_rec = restore_export_backup(snap)?
+        assert rest_rec.recipes_imported == 1
+        assert list_food_recipes()?.len() == 1
+        assert list_food_recipes()?[0].items.len() == 2
     }
 }

@@ -15,45 +15,16 @@ pub fn draw_history(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         )
     }
 
-    serum.components.card(
-        mut v,
-        "hist_bk",
-        "Off-Device Backups",
-        "Download your complete workout database from the server.",
-        p,
-    ) { mut v =>
-        v.row("hist_bk_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-            v.col("bk_json_c", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                serum.components.button(
-                    mut v,
-                    "bk_json",
-                    "Export JSON",
-                    serum.components.ButtonSpec { kind: .Secondary, size: .Md, fill: true },
-                    p,
-                    .ExportBackup("/api/export/json"),
-                )
-            }
-            v.col("bk_db_c", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                serum.components.button(
-                    mut v,
-                    "bk_db",
-                    "Export SQLite",
-                    serum.components.ButtonSpec { kind: .Secondary, size: .Md, fill: true },
-                    p,
-                    .ExportBackup("/api/export/db"),
-                )
-            }
-        }
-    }
-
     let sel_ix: u64 = match m.history_mode {
         .Workouts => 0u64,
         .Cardio => 1u64,
         .ByExercise => 2u64,
     }
+    let vp_w = v.width()
+    let seg_w: f32 = if vp_w > 390.0 { 362.0 } else if vp_w > 60.0 { vp_w - 28.0 } else { 300.0 }
     let seg_labels: [str; 3] = ["Workouts", "Cardio", "By Exercise"]
     v.row("hist_seg_wrap", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center }) { mut v =>
-        serum.components.tabs(mut v, "hist_seg", seg_labels, sel_ix, 362.0, p) { ix =>
+        serum.components.tabs(mut v, "hist_seg", seg_labels, sel_ix, seg_w, p) { ix =>
             match ix {
                 1u64 => Msg.SetHistoryMode(.Cardio),
                 2u64 => Msg.SetHistoryMode(.ByExercise),
@@ -282,17 +253,49 @@ priv fn draw_exercise_progress_card(
     let axis_lbl_st = v.style(ui.Style { font: font_mono(9.5), color: .Some(p.faint) })
     let stat_st = v.style(ui.Style { font: font_mono(18.0), color: .Some(p.text) })
     let accent_stat_st = v.style(ui.Style { font: font_mono(18.0), color: .Some(p.accent) })
-    let use_1rm = m.history_show_1rm
-    let first_v = if use_1rm { pts[0u64].est_1rm_x100 } else { pts[0u64].top_weight_x100 }
-    let last_v = if use_1rm { pts[pts.len() - 1u64].est_1rm_x100 } else { pts[pts.len() - 1u64].top_weight_x100 }
+    let is_bw = for pt in pts {
+        if pt.top_weight_x100 > 0 { break false }
+    } else {
+        true
+    }
+    let use_1rm = !is_bw && m.history_show_1rm
+    let first_v: i64 = if is_bw {
+        pts[0u64].total_reps
+    } else if use_1rm {
+        pts[0u64].est_1rm_x100
+    } else {
+        pts[0u64].top_weight_x100
+    }
+    let last_pt = pts[pts.len() - 1u64]
+    let last_v: i64 = if is_bw {
+        last_pt.total_reps
+    } else if use_1rm {
+        last_pt.est_1rm_x100
+    } else {
+        last_pt.top_weight_x100
+    }
     let best_v = first_v
     let min_v = first_v
     for pt in pts {
-        let val = if use_1rm { pt.est_1rm_x100 } else { pt.top_weight_x100 }
+        let val: i64 = if is_bw {
+            pt.total_reps
+        } else if use_1rm {
+            pt.est_1rm_x100
+        } else {
+            pt.top_weight_x100
+        }
         if val > best_v { best_v = val }
         if val < min_v { min_v = val }
     }
-    let y_ticks = heem.shared.compute_bw_y_axis(min_v, best_v)
+    let y_ticks: Vec<i64> = if is_bw {
+        let lo_r = if min_v > 5 { ((min_v - 1) / 5) * 5 } else { 0 }
+        let hi_raw = ((best_v + 5) / 5) * 5
+        let hi_r = if hi_raw <= lo_r { lo_r + 10 } else { hi_raw }
+        let mid_r = (lo_r + hi_r) / 2
+        [lo_r, mid_r, hi_r]
+    } else {
+        heem.shared.compute_bw_y_axis(min_v, best_v)
+    }
     let lo = y_ticks[0u64]
     let hi = y_ticks[y_ticks.len() - 1u64]
     let span: f32 = if hi > lo { (hi - lo).to_f32() } else { 1.0 }
@@ -300,30 +303,38 @@ priv fn draw_exercise_progress_card(
 
     serum.components.card(mut v, "he_prog_card", "", "", p) { mut v =>
         v.row("hep_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 6.0 }) { mut v =>
-            v.text("hep_lbl", "PROGRESSION", lbl_st)
+            v.text("hep_lbl", if is_bw { "PROGRESSION · TOTAL REPS" } else { "PROGRESSION" }, lbl_st)
             v.space()
-            serum.components.button(
-                mut v,
-                "hep_mode",
-                if use_1rm { "Est. 1RM" } else { "Top Set" },
-                serum.components.ButtonSpec { kind: .Secondary, size: .Sm },
-                p,
-                .ToggleHistory1rm,
-            )
+            if !is_bw {
+                serum.components.button(
+                    mut v,
+                    "hep_mode",
+                    if use_1rm { "Est. 1RM" } else { "Top Set" },
+                    serum.components.ButtonSpec { kind: .Secondary, size: .Sm },
+                    p,
+                    .ToggleHistory1rm,
+                )
+            }
         }
         v.row("hep_stats", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 16.0 }) { mut v =>
             v.col("hep_best", ui.Box { w: .Hug, h: .Hug, gap: 1.0 }) { mut v =>
-                v.text("hep_bl", "BEST PR", lbl_st)
-                v.text("hep_bv", heem.shared.format_bw_x100(best_v), stat_st)
+                v.text("hep_bl", if is_bw { "BEST REPS" } else { "BEST PR" }, lbl_st)
+                v.text("hep_bv", if is_bw { "$best_v" } else { heem.shared.format_bw_x100(best_v) }, stat_st)
             }
             v.col("hep_cur", ui.Box { w: .Hug, h: .Hug, gap: 1.0 }) { mut v =>
                 v.text("hep_cl", "LATEST", lbl_st)
-                v.text("hep_cv", heem.shared.format_bw_x100(last_v), accent_stat_st)
+                v.text("hep_cv", if is_bw { "$last_v" } else { heem.shared.format_bw_x100(last_v) }, accent_stat_st)
             }
             v.space()
             if pts.len() >= 2u64 {
                 let tone: serum.components.BadgeTone = if delta > 0 { .Ok } else if delta < 0 { .Warn } else { .Neutral }
-                serum.components.badge(mut v, "hep_dlt", "${heem.shared.format_bw_delta_x100(delta)} lb", tone, p)
+                let d_txt = if is_bw {
+                    let sign = if delta > 0 { "+" } else { "" }
+                    "$sign$delta reps"
+                } else {
+                    "${heem.shared.format_bw_delta_x100(delta)} lb"
+                }
+                serum.components.badge(mut v, "hep_dlt", d_txt, tone, p)
             }
         }
 
@@ -352,7 +363,8 @@ priv fn draw_exercise_progress_card(
                     yi -= 1u64
                     if !first_y { v.space() }
                     first_y = false
-                    v.text("hepy_$yi", heem.shared.format_bw_tick_x100(y_ticks[yi]), axis_lbl_st)
+                    let tick_lbl = if is_bw { "${y_ticks[yi]}" } else { heem.shared.format_bw_tick_x100(y_ticks[yi]) }
+                    v.text("hepy_$yi", tick_lbl, axis_lbl_st)
                 }
             }
             v.canvas_static("hep_cv", ui.Size { w: cw, h: ch }) { mut c =>
@@ -373,7 +385,13 @@ priv fn draw_exercise_progress_card(
                 let prev_x: f32 = 0.0
                 let prev_y: f32 = 0.0
                 for i in 0u64..n {
-                    let val = if use_1rm { draw_pts[i].est_1rm_x100 } else { draw_pts[i].top_weight_x100 }
+                    let val: i64 = if is_bw {
+                        draw_pts[i].total_reps
+                    } else if use_1rm {
+                        draw_pts[i].est_1rm_x100
+                    } else {
+                        draw_pts[i].top_weight_x100
+                    }
                     let fx: f32 = if n == 1u64 { 0.5 } else { i.to_f32() / (n - 1u64).to_f32() }
                     let px = pad_l + fx * plot_w
                     let py = pad_t + (1.0 - (val - lo).to_f32() / span) * plot_h

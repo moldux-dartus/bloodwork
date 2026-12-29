@@ -2,7 +2,10 @@ namespace heem.ui
 
 priv fn draw_slim_bar(key: str, ratio: f32, fill_col: ui.Color, p: serum.Palette, mut v: ui.View<Msg>) {
     let clamped: f32 = if ratio < 0.0 { 0.0 } else if ratio > 1.0 { 1.0 } else { ratio }
-    let cw: f32 = 88.0
+    let vp_w = v.width()
+    let avail_w: f32 = if vp_w > 324.0 { vp_w - 64.0 } else { 260.0 }
+    let raw_w = (avail_w - 20.0) / 3.0
+    let cw: f32 = if raw_w < 68.0 { 68.0 } else if raw_w > 180.0 { 180.0 } else { raw_w }
     let ch: f32 = 5.0
     let track_col = p.border.with_alpha(0.55)
     v.canvas_static(key, ui.Size { w: cw, h: ch }) { mut c =>
@@ -51,6 +54,32 @@ priv fn draw_unit_chip(key: str, label: str, mode: str, active: bool, p: serum.P
     let t_st = v.style(ui.Style { font: font_mono(10.5), color: .Some(fg) })
     v.row(key, ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
         v.on_click(.SetFoodUnitMode(mode.clone()))
+        v.text("${key}_t", label, t_st)
+    }
+}
+
+priv fn draw_edit_unit_chip(key: str, mode_idx: i64, active: bool, p: serum.Palette, mut v: ui.View<Msg>) {
+    let (label, mode) = match mode_idx {
+        1 => ("Grams", "g"),
+        2 => ("oz", "oz"),
+        _ => ("Serving", "serving"),
+    }
+    let bg = if active { p.accent_soft } else { p.raised }
+    let fg = if active { p.accent } else { p.muted }
+    let (hv, pr) = serum.hover_pair(bg, fg)
+    let st = v.style(ui.Style {
+        bg: .Some(bg),
+        hover_bg: hv,
+        pressed_bg: pr,
+        corners: .Capsule,
+        border_w: p.border_w,
+        border: .Some(if active { p.accent.with_alpha(0.45) } else { p.border.with_alpha(0.45) }),
+        pad: ui.Insets.xy(11.0, 4.0),
+        animate: true,
+    })
+    let t_st = v.style(ui.Style { font: font_mono(10.5), color: .Some(fg) })
+    v.row(key, ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
+        v.on_click(.SetEditFoodUnit(mode))
         v.text("${key}_t", label, t_st)
     }
 }
@@ -252,15 +281,20 @@ pub fn draw_food(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     }
 
     // --- Chronological Daily Food Timeline ---
+    let log_hdr_lbl = if m.bw_today_date.len() > 0u64 && m.food_date.len() > 0u64 && m.food_date != m.bw_today_date {
+        "LOG · $date_lbl"
+    } else {
+        "TODAY'S LOG"
+    }
     v.row("fd_lhdr", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
-        v.text("fd_llbl", "TODAY'S LOG", lbl_st)
+        v.text("fd_llbl", log_hdr_lbl, lbl_st)
         v.space()
         v.text("fd_lcnt", "${m.food_entries.len()} items", lbl_st)
     }
 
     if m.food_entries.len() == 0u64 {
         serum.components.card(mut v, "fd_empty", "", "", p) { mut v =>
-            v.text("fd_et", "Nothing logged yet for $date_lbl. Tap + Add Food, Quick Add, or Copy Prev.", muted_st)
+            v.text("fd_et", "Nothing logged yet for $date_lbl. Tap + Add Food, Quick Add, or Copy.", muted_st)
         }
         return
     }
@@ -268,9 +302,9 @@ pub fn draw_food(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     for i in 0u64..m.food_entries.len() {
         let e = m.food_entries[i]
         let eid = e.id
-        let is_editing = m.food_edit_id == eid
+        let is_editing = eid > 0 && m.food_edit_id == eid
         let row_st = v.style(serum.interactive_surface_style(p, if is_editing { p.accent_soft } else { p.raised }, p.text, 9.0, 10.0))
-        let qty_str = if e.food_id > 0 {
+        let qty_str = if e.food_id > 0 || e.brand == "Recipe" {
             let u_lbl = if e.unit_mode == "serving" { "srv" } else { e.unit_mode }
             "${heem.shared.format_x10(e.quantity_x10)} $u_lbl"
         } else {
@@ -313,7 +347,13 @@ pub fn draw_food(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
                         }
                     }
                 }
-                if m.food_edit_food_id == 0 {
+                if m.food_edit_food_id > 0 {
+                    v.row("fdeeu_$i", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                        draw_edit_unit_chip("fdeeu_s_$i", 0, m.food_edit_unit == "serving", p, mut v)
+                        draw_edit_unit_chip("fdeeu_g_$i", 1, m.food_edit_unit == "g", p, mut v)
+                        draw_edit_unit_chip("fdeeu_o_$i", 2, m.food_edit_unit == "oz", p, mut v)
+                    }
+                } else {
                     v.row("fdeem_$i", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
                         v.col("fdeekc_$i", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
                             v.text("fdeekl_$i", "KCAL", lbl_st)
@@ -597,10 +637,14 @@ priv fn draw_food_recipes_tab(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>
                     serum.components.button(mut v, "frdx_$di", "×", serum.components.ButtonSpec { kind: .Ghost, size: .Sm }, p, .RemoveRecipeDraftItem(di))
                 }
             }
-            v.text("frd_tot", "Total: $sum_k kcal · P ${heem.shared.format_x10(sum_p)}g (${m.recipe_draft_items.len()} items)", accent_st)
+            let srv_raw = heem.shared.parse_x10(m.recipe_new_servings)
+            let srv_x10 = if srv_raw > 0 { srv_raw } else { 10 }
+            let per_srv_k = (sum_k * 10 + srv_x10 / 2) / srv_x10
+            v.text("frd_tot", "Total: $sum_k kcal ($per_srv_k / srv) · P ${heem.shared.format_x10(sum_p)}g (${m.recipe_draft_items.len()} items)", accent_st)
             serum.components.button(mut v, "frd_save", "Save Recipe", serum.components.ButtonSpec { kind: .Primary, size: .Md, fill: true }, p, .SubmitNewRecipe)
 
             v.text("frp_lbl", "TAP TO ADD INGREDIENT", lbl_st)
+            v.field("frp_sinp", "Search ingredients...", m.food_search, nspec) { move t => Msg.SetFoodSearch(move t) }
             let max_pick = if m.food_results.len() < 8u64 { m.food_results.len() } else { 8u64 }
             for fi in 0u64..max_pick {
                 let f = m.food_results[fi]

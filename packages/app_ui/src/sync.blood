@@ -93,6 +93,9 @@ pub fn apply_scan_result(mut m: AppModel, payload_json: str) {
             }
             m.tab = .Food
             m.food_picker_open = true
+            m.food_picker_tab = .Foods
+            m.recipe_show_new = false
+            m.food_selected_recipe = .None
             m.food_selected = .None
             m.food_show_custom = false
             m.food_search = code.clone()
@@ -106,6 +109,9 @@ pub fn apply_scan_result(mut m: AppModel, payload_json: str) {
         "label" => {
             m.tab = .Food
             m.food_picker_open = true
+            m.food_picker_tab = .Foods
+            m.recipe_show_new = false
+            m.food_selected_recipe = .None
             m.food_selected = .None
             m.food_scan_busy = true
             m.food_scan_note = "Reading nutrition label..."
@@ -126,15 +132,23 @@ pub fn apply_scan_result(mut m: AppModel, payload_json: str) {
     }
 }
 
+priv fn hex_digit_upper(n: u8) -> u8 {
+    if n < 10u8 { 48u8 + n } else { 55u8 + n }
+}
+
 priv fn url_encode_q(raw: str) -> str {
     let bytes: [u8] = raw.trim()
-    let buf = std.bytes.Bytes.with_capacity(bytes.len() + 8u64)
+    let buf = std.bytes.Bytes.with_capacity(bytes.len() * 2u64 + 8u64)
     for b in bytes {
-        let is_safe = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 45u8 || b == 95u8
+        let is_safe = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 45u8 || b == 95u8 || b == 126u8
         if is_safe {
             buf.push_byte(b)
         } else if b == 32u8 {
             buf.push_byte(43u8)
+        } else {
+            buf.push_byte(37u8)
+            buf.push_byte(hex_digit_upper(b >> 4u8))
+            buf.push_byte(hex_digit_upper(b & 15u8))
         }
     }
     buf.to_str() ?? ""
@@ -193,6 +207,9 @@ priv fn apply_food_day(mut m: AppModel, fd: heem.shared.FoodDayResDto) {
 }
 
 priv fn persist_food_day_cache(mut m: AppModel) {
+    if m.bw_today_date.len() > 0u64 && m.food_date.len() > 0u64 && m.food_date != m.bw_today_date {
+        return
+    }
     let res = heem.shared.FoodDayResDto {
         log_date: m.food_date.clone(),
         goal: m.food_goal,
@@ -454,6 +471,148 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
         return
     }
 
+    // Handle user-triggered request responses that manage their own error & busy state before the generic guard.
+    if m.pending_bw_import_id != 0 && req_id == m.pending_bw_import_id {
+        m.pending_bw_import_id = 0
+        if ok && status >= 200 && status < 300 {
+            try {
+                let res = std.json.decode<heem.shared.ImportBodyweightResDto>(body)?
+                m.bw_import_status = "Imported ${res.inserted} new, ${res.updated} updated (${res.skipped} skipped · ${res.total} total)"
+                m.bw_import_text = ""
+                m.bw_weight_dirty = false
+                enqueue_bw_refresh(mut m)
+            } catch {
+                std.json.Bad { .. } => { m.bw_import_status = "Import succeeded; refresh to view entries." },
+            }
+        } else {
+            m.bw_import_status = if ok { "Import failed (HTTP $status)" } else { "Offline — could not import time series" }
+        }
+        return
+    }
+    if m.pending_barcode_id != 0 && req_id == m.pending_barcode_id {
+        m.pending_barcode_id = 0
+        m.food_scan_busy = false
+        if !ok || status < 200 || status >= 300 {
+            m.food_scan_note = if ok { "Barcode lookup failed (HTTP $status)" } else { "Barcode lookup failed (server unreachable)" }
+            return
+        }
+        try {
+            let res = std.json.decode<heem.shared.BarcodeLookupResDto>(body)?
+            if res.found && res.item is .Some(f) {
+                let seen = for existing in m.food_results {
+                    if existing.id == f.id { break true }
+                } else {
+                    false
+                }
+                if !seen {
+                    let next: Vec<heem.shared.FoodItemDto> = [f.clone()]
+                    for ex in m.food_results {
+                        next.push(ex.clone())
+                    }
+                    m.food_results = next
+                }
+                m.food_selected = .Some(f)
+                m.food_unit_mode = "serving"
+                m.food_qty_text = "1"
+                m.food_show_custom = false
+                m.food_scan_note = "Found via ${res.source}"
+            } else {
+                m.food_show_custom = true
+                m.food_selected = .None
+                m.food_scan_note = if res.message.len() > 0u64 { res.message } else { "Barcode not found — scan label or add manually" }
+            }
+        } catch {
+            std.json.Bad { .. } => { m.food_scan_note = "Could not parse barcode response" },
+        }
+        return
+    }
+    if m.pending_online_search_id != 0 && req_id == m.pending_online_search_id {
+        m.pending_online_search_id = 0
+        m.food_online_busy = false
+        if !ok || status < 200 || status >= 300 {
+            m.food_scan_note = if ok { "Online food search failed (HTTP $status)" } else { "Online food search failed (offline)" }
+            return
+        }
+        try {
+            let res = std.json.decode<heem.shared.OnlineFoodSearchResDto>(body)?
+            m.food_online_results = res.items
+            if m.food_online_results.len() == 0u64 {
+                m.food_scan_note = if res.warning.len() > 0u64 { res.warning } else { "No online results found" }
+            } else {
+                m.food_scan_note = "Loaded ${m.food_online_results.len()} online matches (${res.source})"
+            }
+        } catch {
+            std.json.Bad { .. } => { m.food_scan_note = "Could not parse online search response" },
+        }
+        return
+    }
+    if m.pending_scan_label_id != 0 && req_id == m.pending_scan_label_id {
+        m.pending_scan_label_id = 0
+        m.food_scan_busy = false
+        if !ok || status < 200 || status >= 300 {
+            m.food_scan_note = if ok { "Label scan failed (HTTP $status)" } else { "Label scan failed (offline)" }
+            return
+        }
+        try {
+            let res = std.json.decode<heem.shared.ScanLabelResDto>(body)?
+            let has_data = res.calories > 0 || res.protein_x10 > 0 || res.carbs_x10 > 0 || res.fat_x10 > 0 || res.name.len() > 0u64
+            if has_data {
+                m.food_show_custom = true
+                m.food_selected = .None
+                if res.name.len() > 0u64 { m.custom_food_name = res.name }
+                if res.brand.len() > 0u64 { m.custom_food_brand = res.brand }
+                if res.barcode.len() > 0u64 { m.custom_food_barcode = res.barcode }
+                if res.serving_label.len() > 0u64 { m.custom_food_serv_lbl = res.serving_label }
+                if res.serving_grams_x10 > 0 { m.custom_food_serv_g = heem.shared.format_x10(res.serving_grams_x10) }
+                m.custom_food_kcal = if res.calories > 0 { "${res.calories}" } else { "" }
+                m.custom_food_prot = heem.shared.format_x10(res.protein_x10)
+                m.custom_food_carb = heem.shared.format_x10(res.carbs_x10)
+                m.custom_food_fat = heem.shared.format_x10(res.fat_x10)
+                let src_lbl = if res.mode == "vision_ai" { "Vision AI" } else { "on-device OCR" }
+                m.food_scan_note = if res.warning.len() > 0u64 { res.warning } else { "Parsed via $src_lbl — review & save" }
+            } else {
+                m.food_scan_note = if res.warning.len() > 0u64 { res.warning } else { "Could not read nutrition facts from label" }
+            }
+        } catch {
+            std.json.Bad { .. } => { m.food_scan_note = "Could not parse label scan response" },
+        }
+        return
+    }
+    if m.pending_vision_test_id != 0 && req_id == m.pending_vision_test_id {
+        m.pending_vision_test_id = 0
+        m.nutr_vision_testing = false
+        if !ok || status < 200 || status >= 300 {
+            m.nutr_vision_status = if ok { "Connection test failed (HTTP $status)" } else { "Connection test failed (offline)" }
+            return
+        }
+        try {
+            let res = std.json.decode<heem.shared.VisionTestResDto>(body)?
+            m.nutr_vision_status = res.message
+        } catch {
+            std.json.Bad { .. } => { m.nutr_vision_status = "Invalid test response" },
+        }
+        return
+    }
+    if m.pending_backup_restore_id != 0 && req_id == m.pending_backup_restore_id {
+        m.pending_backup_restore_id = 0
+        if !ok || status < 200 || status >= 300 {
+            m.cfg_restore_status = if ok { "Restore failed (HTTP $status)" } else { "Restore failed (offline)" }
+            return
+        }
+        try {
+            let res = std.json.decode<heem.shared.RestoreBackupResDto>(body)?
+            m.cfg_restore_status = "Restored ${res.bodyweight_imported} weight · ${res.food_logs_imported} food · ${res.recipes_imported} recipes"
+            m.cfg_restore_text = ""
+            enqueue_bw_refresh(mut m)
+            enqueue_food_day_refresh(mut m)
+            enqueue_food_14d_refresh(mut m)
+            enqueue_food_recipes_refresh(mut m)
+        } catch {
+            std.json.Bad { .. } => { m.cfg_restore_status = "Could not parse restore response" },
+        }
+        return
+    }
+
     if !ok || status < 200 || status >= 300 {
         m.sync_status = .Offline
         if m.cards.len() == 0 {
@@ -594,29 +753,14 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
         }
         return
     }
-    if m.pending_bw_import_id != 0 && req_id == m.pending_bw_import_id {
-        m.pending_bw_import_id = 0
-        if ok && status >= 200 && status < 300 {
-            try {
-                let res = std.json.decode<heem.shared.ImportBodyweightResDto>(body)?
-                m.bw_import_status = "Imported ${res.inserted} new, ${res.updated} updated (${res.skipped} skipped · ${res.total} total)"
-                m.bw_import_text = ""
-                m.bw_weight_dirty = false
-                enqueue_bw_refresh(mut m)
-            } catch {
-                std.json.Bad { .. } => { m.bw_import_status = "Import succeeded; refresh to view entries." },
-            }
-        } else {
-            m.bw_import_status = if ok { "Import failed (HTTP $status)" } else { "Offline — could not import time series" }
-        }
-        return
-    }
     if m.pending_food_day_id != 0 && req_id == m.pending_food_day_id {
         m.pending_food_day_id = 0
         try {
             let fd = std.json.decode<heem.shared.FoodDayResDto>(body)?
             apply_food_day(mut m, fd)
-            push_save_storage(mut m, STORAGE_KEY_CACHED_FOOD_DAY, body)
+            if fd.log_date == m.bw_today_date || m.bw_today_date.len() == 0u64 {
+                push_save_storage(mut m, STORAGE_KEY_CACHED_FOOD_DAY, body)
+            }
         } catch {
             std.json.Bad { .. } => { m.status_note = "Could not parse food day" },
         }
@@ -643,95 +787,6 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
         }
         return
     }
-    if m.pending_barcode_id != 0 && req_id == m.pending_barcode_id {
-        m.pending_barcode_id = 0
-        m.food_scan_busy = false
-        if !ok || status < 200 || status >= 300 {
-            m.food_scan_note = "Barcode lookup failed (server unreachable)"
-            return
-        }
-        try {
-            let res = std.json.decode<heem.shared.BarcodeLookupResDto>(body)?
-            if res.found && res.item is .Some(f) {
-                let seen = for existing in m.food_results {
-                    if existing.id == f.id { break true }
-                } else {
-                    false
-                }
-                if !seen {
-                    let next: Vec<heem.shared.FoodItemDto> = [f.clone()]
-                    for ex in m.food_results {
-                        next.push(ex.clone())
-                    }
-                    m.food_results = next
-                }
-                m.food_selected = .Some(f)
-                m.food_unit_mode = "serving"
-                m.food_qty_text = "1"
-                m.food_show_custom = false
-                m.food_scan_note = "Found via ${res.source}"
-            } else {
-                m.food_show_custom = true
-                m.food_selected = .None
-                m.food_scan_note = if res.message.len() > 0u64 { res.message } else { "Barcode not found — scan label or add manually" }
-            }
-        } catch {
-            std.json.Bad { .. } => { m.food_scan_note = "Could not parse barcode response" },
-        }
-        return
-    }
-    if m.pending_online_search_id != 0 && req_id == m.pending_online_search_id {
-        m.pending_online_search_id = 0
-        m.food_online_busy = false
-        if !ok || status < 200 || status >= 300 {
-            m.food_scan_note = "Online food search failed"
-            return
-        }
-        try {
-            let res = std.json.decode<heem.shared.OnlineFoodSearchResDto>(body)?
-            m.food_online_results = res.items
-            if m.food_online_results.len() == 0u64 {
-                m.food_scan_note = if res.warning.len() > 0u64 { res.warning } else { "No online results found" }
-            } else {
-                m.food_scan_note = "Loaded ${m.food_online_results.len()} online matches (${res.source})"
-            }
-        } catch {
-            std.json.Bad { .. } => { m.food_scan_note = "Could not parse online search response" },
-        }
-        return
-    }
-    if m.pending_scan_label_id != 0 && req_id == m.pending_scan_label_id {
-        m.pending_scan_label_id = 0
-        m.food_scan_busy = false
-        if !ok || status < 200 || status >= 300 {
-            m.food_scan_note = "Label scan failed (HTTP $status)"
-            return
-        }
-        try {
-            let res = std.json.decode<heem.shared.ScanLabelResDto>(body)?
-            let has_data = res.calories > 0 || res.protein_x10 > 0 || res.carbs_x10 > 0 || res.fat_x10 > 0 || res.name.len() > 0u64
-            if has_data {
-                m.food_show_custom = true
-                m.food_selected = .None
-                if res.name.len() > 0u64 { m.custom_food_name = res.name }
-                if res.brand.len() > 0u64 { m.custom_food_brand = res.brand }
-                if res.barcode.len() > 0u64 { m.custom_food_barcode = res.barcode }
-                if res.serving_label.len() > 0u64 { m.custom_food_serv_lbl = res.serving_label }
-                if res.serving_grams_x10 > 0 { m.custom_food_serv_g = heem.shared.format_x10(res.serving_grams_x10) }
-                m.custom_food_kcal = if res.calories > 0 { "${res.calories}" } else { "" }
-                m.custom_food_prot = heem.shared.format_x10(res.protein_x10)
-                m.custom_food_carb = heem.shared.format_x10(res.carbs_x10)
-                m.custom_food_fat = heem.shared.format_x10(res.fat_x10)
-                let src_lbl = if res.mode == "vision_ai" { "Vision AI" } else { "on-device OCR" }
-                m.food_scan_note = if res.warning.len() > 0u64 { res.warning } else { "Parsed via $src_lbl — review & save" }
-            } else {
-                m.food_scan_note = if res.warning.len() > 0u64 { res.warning } else { "Could not read nutrition facts from label" }
-            }
-        } catch {
-            std.json.Bad { .. } => { m.food_scan_note = "Could not parse label scan response" },
-        }
-        return
-    }
     if m.pending_nutr_settings_id != 0 && req_id == m.pending_nutr_settings_id {
         m.pending_nutr_settings_id = 0
         if ok && status >= 200 && status < 300 {
@@ -744,21 +799,6 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
             } catch {
                 std.json.Bad { .. } => { m.nutr_vision_status = "Could not parse saved settings" },
             }
-        }
-        return
-    }
-    if m.pending_vision_test_id != 0 && req_id == m.pending_vision_test_id {
-        m.pending_vision_test_id = 0
-        m.nutr_vision_testing = false
-        if !ok || status < 200 || status >= 300 {
-            m.nutr_vision_status = "Connection test failed (HTTP $status)"
-            return
-        }
-        try {
-            let res = std.json.decode<heem.shared.VisionTestResDto>(body)?
-            m.nutr_vision_status = res.message
-        } catch {
-            std.json.Bad { .. } => { m.nutr_vision_status = "Invalid test response" },
         }
         return
     }
@@ -784,24 +824,6 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
             } catch {
                 std.json.Bad { .. } => { m.status_note = "Could not parse previous day log" },
             }
-        }
-        return
-    }
-    if m.pending_backup_restore_id != 0 && req_id == m.pending_backup_restore_id {
-        m.pending_backup_restore_id = 0
-        if !ok || status < 200 || status >= 300 {
-            m.cfg_restore_status = "Restore failed (HTTP $status)"
-            return
-        }
-        try {
-            let res = std.json.decode<heem.shared.RestoreBackupResDto>(body)?
-            m.cfg_restore_status = "Restored ${res.bodyweight_imported} weight · ${res.food_logs_imported} food logs"
-            m.cfg_restore_text = ""
-            enqueue_bw_refresh(mut m)
-            enqueue_food_day_refresh(mut m)
-            enqueue_food_14d_refresh(mut m)
-        } catch {
-            std.json.Bad { .. } => { m.cfg_restore_status = "Could not parse restore response" },
         }
         return
     }

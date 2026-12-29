@@ -724,6 +724,7 @@ pub struct TdeeEstimate {
 pub struct RestoreBackupResDto {
     pub bodyweight_imported: i64 = 0,
     pub food_logs_imported: i64 = 0,
+    pub recipes_imported: i64 = 0,
     pub goals_restored: bool = false,
 }
 

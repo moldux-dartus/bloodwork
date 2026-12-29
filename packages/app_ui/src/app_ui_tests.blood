@@ -710,3 +710,102 @@ test "Food tab: goals, quick add, search/select/log food, copy prev, back stack,
     assert m.cfg_show_restore
     let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
 }
+
+test "Audit regressions: error handling, live clock, scan tab reset, stale cache, url encode, and BW chart" {
+    // 1. Live clock advances from init_minute_of_day via sync_clock
+    let m = AppModel.new("")
+    m.apply_init_state(InitStateDto {
+        seed: "aud",
+        server_url: "http://heem.local:8083",
+        show_info: "0",
+        theme_pack: "crimson",
+        today_date: "2026-12-29",
+        now_time: "09:15",
+        cached_food_day_json: r#"{"log_date":"2026-12-28","goal":{"calories":2200,"protein_x10":1750,"carbs_x10":2200,"fat_x10":700,"updated_at":1},"entries":[{"id":55,"log_date":"2026-12-28","logged_time":"08:00","food_id":0,"food_name":"Yesterday Oats","brand":"","quantity_x10":1000,"unit_mode":"g","grams_x10":1000,"calories":350,"protein_x10":120,"carbs_x10":600,"fat_x10":60,"notes":"","logged_at":1}],"totals":{"log_date":"2026-12-28","calories":350,"protein_x10":120,"carbs_x10":600,"fat_x10":60,"entry_count":1}}"#,
+    })
+    // Stale yesterday cache updates goals ONLY and rejects yesterday's entries for today
+    assert m.food_goal.calories == 2200
+    assert m.food_entries.len() == 0
+    assert m.current_hhmm() == "09:15"
+    let _ = m.sync_clock(10_000_000_000u64)
+    let _ = m.sync_clock(10_000_000_000u64 + 65u64 * 60_000_000_000u64)
+    assert m.current_hhmm() == "10:20"
+
+    // 2. Non-2xx / error responses clear busy flags and keep Synced status intact on 4xx
+    m.sync_status = .Synced
+    let _ = app_on(mut m, .SetNutrVisionUrl("http://bad-host:9999/v1"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .TestVisionEndpoint, ui.Cmds.new<Msg>())
+    assert m.nutr_vision_testing
+    apply_http_response(mut m, m.pending_vision_test_id, true, 400, "{}")
+    assert !m.nutr_vision_testing
+    assert m.sync_status == .Synced
+    assert m.nutr_vision_status.contains("400")
+
+    let _ = app_on(mut m, .OpenFoodPicker, ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SetFoodSearch("2% milk"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SearchFoodsOnline, ui.Cmds.new<Msg>())
+    let encoded_ok = for c in m.pending_cmds {
+        if c.kind == "http_req" && c.target.contains("search-online") {
+            break c.target.contains("2%25+milk")
+        }
+    } else {
+        false
+    }
+    assert encoded_ok
+    assert m.food_online_busy
+    apply_http_response(mut m, m.pending_online_search_id, true, 502, "{}")
+    assert !m.food_online_busy
+    assert m.food_scan_note.contains("502")
+
+    // 3. Barcode/label scan forces food_picker_tab back to Foods and clears recipe state
+    m.food_picker_tab = .Recipes
+    m.recipe_show_new = true
+    apply_scan_result(mut m, r#"{"kind":"barcode","barcode":"012345678905"}"#)
+    assert m.food_picker_tab == .Foods
+    assert !m.recipe_show_new
+    assert m.food_selected_recipe.is_none()
+    apply_http_response(mut m, m.pending_barcode_id, false, 0, "")
+    assert !m.food_scan_busy
+
+    // 4. OpenEditFoodLog ignores optimistic id == 0
+    m.food_entries = [heem.shared.FoodLogEntryDto { id: 0, log_date: "2026-12-29", food_name: "Unsaved", calories: 100 }]
+    let _ = app_on(mut m, .OpenEditFoodLog(0), ui.Cmds.new<Msg>())
+    assert m.food_edit_id == 0
+
+    // 5. Back target unwinds Programs and History back to Training
+    m.food_picker_open = false
+    m.tab = .Programs
+    assert m.has_back_target() && m.handle_back() && m.tab == .Training
+    m.tab = .History
+    assert m.has_back_target() && m.handle_back() && m.tab == .Training
+
+    // 6. Bodyweight-only exercise progression renders Total Reps cleanly headlessly
+    let win = ui.Scene.open<Msg>(512, 390.0, 844.0)
+    let sh = ui.FakeShell {}
+    m.tab = .History
+    m.history_mode = .ByExercise
+    m.history_exercise_id = 5
+    m.history_exercise_name = "Pull-Up"
+    m.history_rounds = [
+        heem.shared.HistoryRoundDto {
+            session_id: 2, workout_log_id: 2, exercise_id: 5, exercise_name: "Pull-Up", rel_day: 1, cycle_number: 2, round_index: 1, completed_at: 200, notes: "", summary: "10, 9, 8 BW",
+            sets: [
+                heem.shared.SetEntry { reps: 10, weight_x100: 0, load_mode: 1, completed: true },
+                heem.shared.SetEntry { reps: 9, weight_x100: 0, load_mode: 1, completed: true },
+            ],
+        },
+        heem.shared.HistoryRoundDto {
+            session_id: 1, workout_log_id: 1, exercise_id: 5, exercise_name: "Pull-Up", rel_day: 1, cycle_number: 1, round_index: 1, completed_at: 100, notes: "", summary: "8, 8 BW",
+            sets: [
+                heem.shared.SetEntry { reps: 8, weight_x100: 0, load_mode: 1, completed: true },
+                heem.shared.SetEntry { reps: 8, weight_x100: 0, load_mode: 1, completed: true },
+            ],
+        },
+    ]
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    // 7. Backup restore message includes recipes_imported
+    m.pending_backup_restore_id = 999
+    apply_http_response(mut m, 999, true, 200, r#"{"bodyweight_imported":1,"food_logs_imported":2,"recipes_imported":3,"goals_restored":true}"#)
+    assert m.cfg_restore_status.contains("3 recipes")
+}

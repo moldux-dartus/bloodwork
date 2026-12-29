@@ -254,7 +254,7 @@ pub fn create_food_item(
     let name = req.name.trim()
     if name.len() == 0u64 { fail sql.Error.Usage }
     let brand = req.brand.trim()
-    let barcode = req.barcode.trim()
+    let barcode = heem.shared.normalize_barcode(req.barcode)
     let sg = if req.serving_grams_x10 > 0 { req.serving_grams_x10 } else { 1000 }
     let sl = if req.serving_label.trim().len() > 0u64 { req.serving_label.trim() } else { "1 serving" }
     let (kcal_100, p_100, c_100, f_100) = if req.per_serving {
@@ -776,6 +776,15 @@ pub fn log_food_recipe(
 
     sql.tx_write<Option<heem.shared.FoodLogEntryDto>>({ mut tx: sql.Tx =>
         provide { sql.InTx(tx.id()) } {
+            if req.mutation_id.len() > 0u64 {
+                let seen = sql"SELECT mutation_id FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
+                if seen.is_some() {
+                    let prev = sql"SELECT id, log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at FROM food_log_entries WHERE log_date = $log_date AND brand = 'Recipe' ORDER BY id DESC LIMIT 1".query_opt<FoodLogRow>()?
+                    if prev is .Some(pr) { return .Some(pr.to_dto()) }
+                    return .None
+                }
+                let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES(${req.mutation_id}, 'log_recipe', $ts)".exec()?
+            }
             let r_opt = sql"SELECT id, name, servings_x10, total_grams_x10, calories, protein_x10, carbs_x10, fat_x10, use_count, last_used_at FROM food_recipes WHERE id = $recipe_id".query_opt<FoodRecipeRow>()?
             let .Some(rec) = r_opt else { return .None }
             let denom = if rec.servings_x10 > 0 { rec.servings_x10 } else { 10 }

@@ -39,7 +39,7 @@ pub fn draw_today(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
             serum.components.button(
                 mut v,
                 "edit_past_back",
-                "Back to Today",
+                "Back to Training",
                 serum.components.ButtonSpec { kind: .Secondary, size: .Sm },
                 p,
                 .ExitEditPastWorkout,
@@ -272,21 +272,21 @@ priv fn draw_exercise_card(m: AppModel, ci: u64, card: CardDraft, p: serum.Palet
         // Benchmark: subtle neutral raised box ONLY when previous session had a tag or substitution
         if card.benchmark_summary.len() > 0 || has_bm_ctx {
             if has_bm_ctx {
-                let extra = ""
+                let tag_part = ""
                 if card.benchmark_tags.len() > 0 {
-                    extra.push(" [")
+                    tag_part.push(" [")
                     for ti in 0u64..card.benchmark_tags.len() {
-                        if ti > 0 { extra.push(", ") }
-                        extra.push(format_tag_label(card.benchmark_tags[ti]))
+                        if ti > 0 { tag_part.push(", ") }
+                        tag_part.push(format_tag_label(card.benchmark_tags[ti]))
                     }
-                    extra.push("]")
+                    tag_part.push("]")
                 }
-                if card.benchmark_sub_note.len() > 0 {
-                    extra.push(" · ${card.benchmark_sub_note}")
-                }
-                let line = "Prev: ${card.benchmark_summary}$extra"
+                let line = "Prev: ${card.benchmark_summary}$tag_part"
                 v.col("ex_bmb_$ci", ui.Box { w: .Fill, h: .Hug, gap: 2.0, style: bm_slate_st }) { mut v =>
                     v.text("ex_bm_$ci", line, bm_slate_txt)
+                    if card.benchmark_sub_note.len() > 0 {
+                        v.text("ex_bms_$ci", card.benchmark_sub_note, bm_txt_st)
+                    }
                     if card.benchmark_compromised && card.benchmark_clean_summary.len() > 0 {
                         v.text("ex_bmc_$ci", "Last clean: ${card.benchmark_clean_summary}", bm_txt_st)
                     }

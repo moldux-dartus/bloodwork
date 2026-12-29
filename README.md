@@ -127,9 +127,14 @@ cd android/gradle && gradle :app:assembleRelease --no-daemon
 | `TZ` | system default | Time zone for container logs and date boundaries (e.g., `America/Chicago`). |
 
 ### Backups & Migration
-All workout history lives in a single SQLite file (`heem.db` in Docker, `data/heem.db` locally). Export anytime from **History → Off-Device Backups**:
-- `GET /api/export/json` — full JSON backup of runs, workouts, grouped rounds, sets, and cardio logs.
+All workout, bodyweight, and nutrition data lives in a single SQLite file (`heem.db` in Docker, `data/heem.db` locally). Export or restore anytime from **History → Settings → Data & Backups**:
+- `GET /api/export/json` — full JSON backup of runs, workouts, grouped rounds, sets, cardio logs, bodyweight entries, nutrition goals, food logs, and saved recipes.
 - `GET /api/export/db` — WAL-checkpointed SQLite `.db` snapshot download.
+- `POST /api/import/backup` — non-destructively restores bodyweight entries, nutrition goals, food logs, and saved recipes from an exported JSON snapshot (skipping existing entries).
+
+Custom nutrition entries can also be auto-seeded at startup by placing `foods_custom.json` alongside your database in `GYM_EXTRA_SEEDS_DIR` (`/data/seeds` in Docker).
+
+For barcode & label scanning, Heem checks local SQLite first, then falls back to **Open Food Facts v2** and **USDA FoodData Central** (optional API key in Settings). Nutrition label photos use on-device **ML Kit OCR** on Android or any configurable OpenAI-compatible **Vision AI** endpoint (`vision_url` / `vision_model` / `vision_api_key` in **History → Settings**, with a live **Test Connection** button).
 
 ## Technical Overview
 Heem is a 5-member **Blood v0.0.25** monorepo (`workspace.blood`) with zero external frontend frameworks:
@@ -142,7 +147,7 @@ Heem is a 5-member **Blood v0.0.25** monorepo (`workspace.blood`) with zero exte
 | `packages/web_wasm` | Zero-import Browser WebAssembly target (`~1.5 MB`) served directly at `/`. |
 | `android/` | Native Android `BloodView` Vulkan 1.1 host + JNI bridge, IME, Back navigation, alarms, and adaptive icon. |
 
-- **Language features used:** `RelDay` refinement types (`1..=366`), `ensures` postcondition contracts, algebraic effects (`needs { sql.Db, std.sys.Clock }` with `Clock.Test` virtual time in tests), typed `ApiError` routing, `pkg/verify` property tests, VM tape fuzzing, SQLite FTS5 + `bm25()`, pure-Blood `http.ClientFetch` TLS 1.3 outbound HTTPS/LAN client, and **49 passing tests** across all 5 workspace members (`0` lint findings, `0` dead definitions).
+- **Language features used:** `RelDay` refinement types (`1..=366`), `ensures` postcondition contracts, algebraic effects (`needs { sql.Db, std.sys.Clock }` with `Clock.Test` virtual time in tests), typed `ApiError` routing, `pkg/verify` property tests, VM tape fuzzing, SQLite FTS5 + `bm25()`, pure-Blood `http.ClientFetch` TLS 1.3 outbound HTTPS/LAN client, and **50 passing tests** across all 5 workspace members (`0` lint findings, `0` dead definitions).
 - **Offline sync architecture:** Both web and Android queue mutations locally with unique `mutation_id` tokens coalesced per exercise/context and deduplicated server-side by `client_mutations`. Retries after losing reception never double-log or double-advance.
 - **Post-import normalization:** `normalize_exercise_catalog()` automatically applies Smart Title Case, infers load modes (`Weighted`, `Bodyweight`, `Assisted`), fixes muscle-group classifications, and scrubs stray URL fragments from coaching notes.
 

@@ -97,7 +97,7 @@ priv fn sync_android_editor(mut slot: Slot) {
                 label = sem_slice_str(names, sem.label_at, sem.label_len)
                 val = sem_slice_str(names, sem.value_at, sem.value_len)
             }
-            let (kbd, act): (ui.android.Keyboard, ui.android.ReturnKey) = if label == "wt" || label == "bw" || label == "kcal" || label == "qty" || label == "g" || label == "p" || label == "c" || label == "f" || label == "serv_g" {
+            let (kbd, act): (ui.android.Keyboard, ui.android.ReturnKey) = if label == "wt" || label == "bw" || label == "kcal" || label == "qty" || label == "g" || label == "p" || label == "c" || label == "f" || label == "serv_g" || label == "UPC / EAN" {
                 (.Number, .Done)
             } else if str_starts_with(label, "http") {
                 (.Link, .Done)

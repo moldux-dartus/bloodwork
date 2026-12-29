@@ -2,6 +2,7 @@ namespace bloodwork_android
 
 extern service Bridge {
     fn register(vm: u64) -> i32 = "blood_android_register_view";
+    fn register_bridge(vm: u64) -> i32 = "bloodwork_register_bridge";
     fn push_cmd(data: [u8]) = "bloodwork_push_cmd";
 }
 
@@ -16,7 +17,9 @@ struct Slot {
 @export("JNI_OnLoad")
 pub fn jni_on_load(vm: u64, reserved: u64) -> i32 needs { Bridge } {
     let _ = reserved
-    Bridge.register(vm)
+    let ver = Bridge.register(vm)
+    if ver < 0 { return ver }
+    Bridge.register_bridge(vm)
 }
 
 @export("blood_android_open")

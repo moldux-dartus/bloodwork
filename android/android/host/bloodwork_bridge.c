@@ -33,8 +33,7 @@ void bloodwork_push_cmd(const uint8_t *data, size_t len) {
     pthread_mutex_unlock(&g_cmd_mu);
 }
 
-JNIEXPORT jstring JNICALL
-Java_io_bloodwork_app_MainActivity_nativePollCmd(JNIEnv *env, jclass cls) {
+static jstring bloodwork_native_poll_cmd(JNIEnv *env, jclass cls) {
     (void)cls;
     char *msg = NULL;
     pthread_mutex_lock(&g_cmd_mu);
@@ -49,4 +48,17 @@ Java_io_bloodwork_app_MainActivity_nativePollCmd(JNIEnv *env, jclass cls) {
     jstring out = (*env)->NewStringUTF(env, msg);
     free(msg);
     return out;
+}
+
+int32_t bloodwork_register_bridge(uint64_t java_vm) {
+    JavaVM *vm = (JavaVM *)(uintptr_t)java_vm;
+    JNIEnv *env = NULL;
+    if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
+    jclass cls = (*env)->FindClass(env, "io/bloodwork/app/MainActivity");
+    if (!cls) return JNI_ERR;
+    const JNINativeMethod methods[] = {
+        {"nativePollCmd", "()Ljava/lang/String;", (void *)bloodwork_native_poll_cmd},
+    };
+    if ((*env)->RegisterNatives(env, cls, methods, 1) != JNI_OK) return JNI_ERR;
+    return JNI_VERSION_1_6;
 }

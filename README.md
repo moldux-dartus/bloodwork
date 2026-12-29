@@ -1,10 +1,6 @@
 # Bloodwork
 
-
-
 https://github.com/user-attachments/assets/dc60a55d-f2ee-455a-942e-a7cb7c51b6e6
-
-
 
 A self-hosted workout tracker designed for mobile browsers and backed by a single SQLite database. It works offline when gym reception drops, shows your previous session right on each exercise card, and lets you edit or import any training program.
 
@@ -16,16 +12,40 @@ A self-hosted workout tracker designed for mobile browsers and backed by a singl
 - **Guided cardio timer:** Includes a live LISS/HIIT dial timer with editable stages, audio cues, and screen wake lock, alongside manual cardio logging.
 - **Offline support and portable data:** Saves changes locally when offline and syncs them automatically when you reconnect. Everything lives in one SQLite file with one-tap JSON and `.db` exports.
 
-## Included Programs
-- **Generic Bulking Routine (Upper/Lower)** (`generic-bulking-routine`, Lyle McDonald) — 7-day cycle with Lower A, Upper A, Rest, Lower B, Upper B, Rest, Rest.
-- **PHAT (Power Hypertrophy Adaptive Training)** (`phat-5day`, Layne Norton) — 7-day cycle with 2 power days, 3 hypertrophy days, and 2 rest days.
-- **Cardio presets:** **LISS (Steady State)**, **Simple HIIT**, and **Sprint & Steady Hybrid**.
+## Screenshots
+
+| Active Workout & Inline Benchmarks | Guided HIIT / LISS Dial Timer |
+| :---: | :---: |
+| <img src="docs/screenshots/today.png" width="260" alt="Active workout card showing pre-filled sets, rest timer, coaching note, and demo video button" /> | <img src="docs/screenshots/cardio.png" width="260" alt="Live dual-ring SVG cardio dial timer running Sprint and Steady Hybrid" /> |
+
+| Program Schedule & Editor | Exercise Notes & Demo Links |
+| :---: | :---: |
+| <img src="docs/screenshots/schedule.png" width="260" alt="PHAT program schedule overview with days, sets, reps, rest ranges, and edit controls" /> | <img src="docs/screenshots/exercises.png" width="260" alt="Exercise editor showing muscle group, load type, personal notes, routine cues, and verified YouTube demo link" /> |
 
 ## How to Use
 1. **Pick or edit a program:** Open the **Programs** tab to select a routine with **Start Program**, or tap **View Schedule** to inspect and edit days, sets, reps, and exercises.
-2. **Log your workout:** On the **Today** tab, enter weights and reps (pre-filled from your last clean round). Use **Swap** for a one-day machine substitution, tap the top info toggle to view coaching cues or demo video links, and edit set counts as needed.
+2. **Log your workout:** On the **Today** tab, enter weights and reps (pre-filled from your last clean round). Use **Swap** for a one-day machine substitution, tap **INFO** to view day cues or coaching notes, and edit set counts as needed.
 3. **Wrap up:** If a day went poorly for outside reasons, add a tag or short note at the bottom so you have context next cycle, then tap **Finish Workout**.
-4. **Track cardio, history, and exercises:** Log LISS/HIIT sessions on rest days or after lifting. Use the **History** tab to review or edit past workouts and export backups, and the **Exercises** tab to maintain notes, links, and load modes across programs.
+4. **Track cardio, history, and exercises:** Log LISS/HIIT sessions on rest days or after lifting. Use the **History** tab to review or edit past workouts and export backups, and the **Exercises** tab to maintain notes, demo links, and load modes across programs.
+
+### Included Programs
+- **Generic Bulking Routine (Upper/Lower)** (`generic-bulking-routine`, Lyle McDonald) — 7-day cycle with Lower A, Upper A, Rest, Lower B, Upper B, Rest, Rest.
+- **PHAT (Power Hypertrophy Adaptive Training)** (`phat-5day`, Layne Norton) — 7-day cycle with 2 power days, 3 hypertrophy days, and 2 rest days.
+- **Demo videos included:** All 44 bundled exercises link to verified YouTube demonstrations (primarily John Meadows / `mountaindog1`).
+- **Cardio presets:** **LISS (Steady State)**, **Simple HIIT**, and **Sprint & Steady Hybrid**.
+
+### Importing Your Own Programs
+You can add custom or third-party routines without rebuilding the app or committing them to the repo:
+1. **In the browser:** Open the **Programs** tab and click **Import Program JSON** (`POST /api/programs/import`) to upload one or more `.json` files directly into SQLite.
+2. **Via CLI / `curl`:**
+   ```sh
+   curl -fsS -X POST http://<server-ip>:8083/api/programs/import \
+     -H 'Content-Type: application/json' \
+     --data-binary @my-program.json
+   ```
+3. **Drop-in folder (auto-loaded on startup):** Place `*.json` files in `/data/seeds` (or whatever directory `GYM_EXTRA_SEEDS_DIR` points to) and restart the server.
+
+Imports are idempotent and keyed by `slug`. Re-importing an existing `slug` is a no-op; use a new `slug` for a variant, or edit the existing routine in **Programs → View Schedule**. To generate a valid JSON file from a routine PDF or text, see the [AI Agent Program Authoring Spec](#ai-agent-program-authoring-spec) at the bottom of this page.
 
 ## How to Deploy
 
@@ -84,28 +104,38 @@ All workout history lives in a single SQLite database (`bloodwork.db` in Docker,
 - `GET /api/export/json` — full JSON backup of runs, workouts, grouped rounds, sets, and cardio logs.
 - `GET /api/export/db` — WAL-checkpointed SQLite `.db` snapshot download.
 
-## Importing Custom Programs
-You can add your own or third-party routines without rebuilding the app or committing them to the repo:
+## Technical Overview
+The backend is a single ~7 MB native binary written in **Blood v0.0.25** using `sql`, `sql.sqlite`, `bsqlite`, `http`, `regex`, `log`, and `verify`, paired with a plain HTML/CSS/JS PWA frontend.
 
-1. **In the browser:** Open the **Programs** tab and click **Import Program JSON** (`POST /api/programs/import`) to upload one or more `.json` files directly into SQLite.
-2. **Via CLI / `curl`:**
-   ```sh
-   curl -fsS -X POST http://<server-ip>:8083/api/programs/import \
-     -H 'Content-Type: application/json' \
-     --data-binary @my-program.json
-   ```
-3. **Drop-in folder (auto-loaded on startup):** Place `*.json` files in `/data/seeds` (or whatever directory `GYM_EXTRA_SEEDS_DIR` points to) and restart the server.
+- **Single-file storage & offline sync:** SQLite runs in WAL mode. The Service Worker (`sw.js`) caches the app shell, and the frontend queues writes in `localStorage` with unique `mutation_id` tokens deduplicated by `client_mutations`, so retries after losing reception never double-log or double-advance.
+- **Blood language features used:** `RelDay` refinement types (`1..=366`), `ensures` postcondition contracts, algebraic effects (`needs { sql.Db, std.sys.Clock }` with `Clock.Test` virtual time in tests), typed `ApiError` routing, `pkg/verify` property tests, and VM tape fuzzing.
+- **Post-import normalization:** `normalize_exercise_catalog()` runs automatically after every import to apply Smart Title Case to exercise names, infer load modes (`Weighted`, `Bodyweight`, `Assisted`), fix muscle-group classifications, and scrub stray URL fragments from `coaching_notes`.
 
-Imports are idempotent and keyed by `slug`. Re-importing an existing `slug` is a no-op; use a new `slug` for a variant, or edit the existing routine in **Programs → View Schedule**.
+### Building from Source
+```sh
+blood pkg fetch
+blood check
+blood test
+blood build gym_tracker.main -o ./bloodwork
+./bloodwork
+```
+Open `http://localhost:8080`. To regenerate the bundled public seed files in `seeds/` (with verified YouTube demo links), run `python3 scripts/generate_seeds.py`.
 
-<details>
-<summary><strong>SeedProgram JSON specification (for scripts &amp; AI agents)</strong></summary>
+### Showcase Videos
+- `video/` — standalone Blood video generator (`motion`, `timeline`, `color`, `audio`, `audio.sfx`) including the dark techno synthesizer (`techno.blood`).
+- `video_bloodshot/` — archived Bloodshot showcase sources (`bloodwork_bloodshot.bloodshot`, `bloodwork_epic.bloodshot`).
+- `video/out/bloodwork_epic.mp4` — full 37.5s 1080p showcase film rendered from the clean public baseline.
 
-The canonical schema is defined in [`src/domain/program.blood`](src/domain/program.blood). Full working examples live in [`seeds/gbr.json`](seeds/gbr.json) and [`seeds/phat.json`](seeds/phat.json).
+## AI Agent Program Authoring Spec
+Use this section when asking an AI agent or script to convert a routine PDF, spreadsheet, or text write-up into a Bloodwork-compatible JSON file.
 
-> **Important (strict decoder):** Blood's `@derive(std.Json)` requires **every field on every object to be present** — do not omit optional/unused fields. Use `""`, `0`, `false`, or `[]` instead.
+- **Canonical schema:** [`src/domain/program.blood`](src/domain/program.blood)
+- **Full working examples:** [`seeds/gbr.json`](seeds/gbr.json) and [`seeds/phat.json`](seeds/phat.json)
+- **Upload endpoint:** `POST /api/programs/import` (or upload via **Programs → Import Program JSON**)
 
-#### Minimal Valid Example (all 7 schema structs)
+> **Important (strict JSON decoder):** Blood's `@derive(std.Json)` requires **every field on every object to be present** — do not omit optional or unused fields. Use `""`, `0`, `false`, or `[]` instead.
+
+### Minimal Valid Example (all 7 schema structs)
 ```json
 {
   "slug": "example-upper-lower",
@@ -206,7 +236,7 @@ The canonical schema is defined in [`src/domain/program.blood`](src/domain/progr
 }
 ```
 
-#### Field & Convention Reference
+### Field & Convention Reference
 - **Relative day numbering:** `rel_day` is 1-indexed from `1..=cycle_days` (hard limit `1..=366`). Set `week_num` (`1..`) and `day_in_week` (`1..7`), and include explicit rest days with `"kind": "rest"` and `"groups": []`. Every `block_ordinal` must match an `ordinal` in `blocks`.
 - **Two-a-days (`day_part`):** `"full"` for normal days, or `"am"` and `"pm"` as two `days[]` entries sharing the same `rel_day`.
 - **Day kind (`kind`):** `"training"` or `"rest"`.
@@ -222,33 +252,5 @@ The canonical schema is defined in [`src/domain/program.blood`](src/domain/progr
   - `rpe_min` / `rpe_max`: `1..10` (`0` if unused).
 - **`allow_block_reorder`:** Set to `false` for normal sequential splits.
 
-#### Automatic Post-Import Cleanup
-Immediately after importing, `normalize_exercise_catalog()` automatically:
-- Applies Smart Title Case to exercise names (e.g., `"Flat Dumbbell press"` → `"Flat Dumbbell Press"`).
-- Infers load mode (`Weighted`, `Bodyweight`, or `Assisted`) for new exercises.
-- Fixes mismatched muscle-group classifications and scrubs stray URL fragments from `coaching_notes`.
-
-#### Agent Prompt Example
-> Convert this routine PDF/text into a single `SeedProgram` JSON file following the schema and rules in `README.md` (`src/domain/program.blood`). Include every required field (use `""`/`0`/`false`/`[]` when unused), normalize weekdays to 1-indexed `rel_day` slots with explicit rest days, reuse `exercise_slug` values consistently, validate with `python3 -m json.tool`, and POST it to `http://<server-ip>:8083/api/programs/import` (or save it for upload via **Programs → Import Program JSON**).
-
-</details>
-
-## Built with Blood
-For anyone curious about the implementation: the backend is a single ~7 MB native binary written in **Blood v0.0.25** using `sql`, `sql.sqlite`, `bsqlite`, `http`, `regex`, `log`, and `verify`, paired with a plain HTML/CSS/JS PWA frontend.
-
-- **Language features used:** `RelDay` refinement types (`1..=366`), `ensures` postcondition contracts, algebraic effects (`needs { sql.Db, std.sys.Clock }` with `Clock.Test` virtual time in tests), typed `ApiError` routing, `pkg/verify` property tests, VM tape fuzzing, and idempotent offline sync via `client_mutations`.
-- **Offline sync model:** The Service Worker (`sw.js`) caches the app shell, and the frontend queues writes in `localStorage` with unique `mutation_id` tokens so retries after losing signal never double-log or double-advance.
-
-### Building from Source
-```sh
-blood pkg fetch
-blood check
-blood test
-blood build gym_tracker.main -o ./bloodwork
-./bloodwork
-```
-Open `http://localhost:8080`. To regenerate the bundled public seed files in `seeds/`, run `python3 scripts/generate_seeds.py`.
-
-### Showcase Videos
-- `video/` — standalone Blood video generator (`motion`, `timeline`, `color`, `audio`, `audio.sfx`) including the dark techno synthesizer (`techno.blood`).
-- `video_bloodshot/` — archived Bloodshot showcase sources (`bloodwork_bloodshot.bloodshot`, `bloodwork_epic.bloodshot`).
+### Example Agent Prompt
+> Convert this routine PDF/text into a single `SeedProgram` JSON file following the **AI Agent Program Authoring Spec** in `README.md` (`src/domain/program.blood`). Include every required field (use `""`/`0`/`false`/`[]` when unused), normalize weekdays to 1-indexed `rel_day` slots with explicit rest days, reuse `exercise_slug` values consistently, validate with `python3 -m json.tool`, and POST it to `http://<server-ip>:8083/api/programs/import` (or save it for upload via **Programs → Import Program JSON**).

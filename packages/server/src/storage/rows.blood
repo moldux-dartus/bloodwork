@@ -248,6 +248,7 @@ pub struct FoodItemRow {
     pub fat_x10_per_100g: i64,
     pub use_count: i64,
     pub last_used_at: i64,
+    pub is_pinned: i64,
 }
 
 @derive(sql.Row, Eq, Show, std.Json)
@@ -277,4 +278,33 @@ pub struct FoodDayAggRow {
     pub carbs_x10: i64,
     pub fat_x10: i64,
     pub entry_count: i64,
+}
+
+@derive(sql.Row, Eq, Show, std.Json)
+pub struct FoodRecipeRow {
+    pub id: i64,
+    pub name: str,
+    pub servings_x10: i64,
+    pub total_grams_x10: i64,
+    pub calories: i64,
+    pub protein_x10: i64,
+    pub carbs_x10: i64,
+    pub fat_x10: i64,
+    pub use_count: i64,
+    pub last_used_at: i64,
+}
+
+@derive(sql.Row, Eq, Show, std.Json)
+pub struct FoodRecipeItemRow {
+    pub id: i64,
+    pub recipe_id: i64,
+    pub food_id: i64,
+    pub food_name: str,
+    pub quantity_x10: i64,
+    pub unit_mode: str,
+    pub grams_x10: i64,
+    pub calories: i64,
+    pub protein_x10: i64,
+    pub carbs_x10: i64,
+    pub fat_x10: i64,
 }

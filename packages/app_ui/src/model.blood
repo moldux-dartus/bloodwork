@@ -17,6 +17,12 @@ pub enum ProgramsSubTab {
 }
 
 @derive(Copy, Eq, Show)
+pub enum FoodPickerTab {
+    Foods,
+    Recipes,
+}
+
+@derive(Copy, Eq, Show)
 pub enum HistoryMode {
     Workouts,
     Cardio,
@@ -278,6 +284,40 @@ pub enum Msg {
     SetNutrUsdaKey(str),
     SaveNutrSettings,
     TestVisionEndpoint,
+    ToggleFoodPin(i64),
+    OpenEditFoodLog(i64),
+    CloseEditFoodLog,
+    SetEditFoodTime(str),
+    SetEditFoodName(str),
+    SetEditFoodQty(str),
+    SetEditFoodUnit(str),
+    SetEditFoodKcal(str),
+    SetEditFoodProt(str),
+    SetEditFoodCarb(str),
+    SetEditFoodFat(str),
+    SaveEditFoodLog,
+    ToggleCopyDrawer,
+    CopyDrawerPrevDay,
+    CopyDrawerNextDay,
+    ToggleCopyItemSelect(i64),
+    SubmitCopySelected,
+    SubmitCopyAllFromDrawer,
+    SetFoodPickerTab(FoodPickerTab),
+    SelectRecipe(i64),
+    ClearRecipeSelection,
+    SetRecipeLogServings(str),
+    SubmitLogRecipe,
+    DeleteRecipe(i64),
+    ToggleNewRecipe,
+    SetNewRecipeName(str),
+    SetNewRecipeServings(str),
+    AddFoodToRecipeDraft(i64),
+    RemoveRecipeDraftItem(u64),
+    SubmitNewRecipe,
+    ToggleHistory1rm,
+    ToggleBackupRestore,
+    SetBackupRestoreText(str),
+    SubmitBackupRestore,
 }
 
 pub const STORAGE_KEY_SERVER_URL: str = "heem_server_url"
@@ -456,6 +496,32 @@ pub struct AppModel {
     pub nutr_usda_key: str = "",
     pub nutr_vision_status: str = "",
     pub nutr_vision_testing: bool = false,
+    pub food_recipes: Vec<heem.shared.FoodRecipeDto> = [],
+    pub food_picker_tab: FoodPickerTab = .Foods,
+    pub food_selected_recipe: Option<heem.shared.FoodRecipeDto> = .None,
+    pub recipe_log_servings: str = "1",
+    pub recipe_show_new: bool = false,
+    pub recipe_new_name: str = "",
+    pub recipe_new_servings: str = "1",
+    pub recipe_draft_items: Vec<heem.shared.FoodRecipeItemDto> = [],
+    pub food_edit_id: i64 = 0,
+    pub food_edit_food_id: i64 = 0,
+    pub food_edit_time: str = "",
+    pub food_edit_name: str = "",
+    pub food_edit_qty: str = "1",
+    pub food_edit_unit: str = "serving",
+    pub food_edit_kcal: str = "",
+    pub food_edit_prot: str = "",
+    pub food_edit_carb: str = "",
+    pub food_edit_fat: str = "",
+    pub food_copy_open: bool = false,
+    pub food_copy_date: str = "",
+    pub food_copy_entries: Vec<heem.shared.FoodLogEntryDto> = [],
+    pub food_copy_selected_ids: Vec<i64> = [],
+    pub history_show_1rm: bool = true,
+    pub cfg_show_restore: bool = false,
+    pub cfg_restore_text: str = "",
+    pub cfg_restore_status: str = "",
     pub pending_food_day_id: i64 = 0,
     pub pending_food_14d_id: i64 = 0,
     pub pending_foods_id: i64 = 0,
@@ -464,6 +530,9 @@ pub struct AppModel {
     pub pending_scan_label_id: i64 = 0,
     pub pending_nutr_settings_id: i64 = 0,
     pub pending_vision_test_id: i64 = 0,
+    pub pending_recipes_id: i64 = 0,
+    pub pending_copy_src_id: i64 = 0,
+    pub pending_backup_restore_id: i64 = 0,
     pub pending_cmds: Vec<PlatformCmd> = [],
 }
 
@@ -638,10 +707,15 @@ pub fn AppModel.has_back_target(m: AppModel) -> bool {
         || m.swap_cat_open
         || m.sched_cat_open
         || m.show_settings
+        || m.cfg_show_restore
         || m.bw_show_import
         || m.food_show_custom
+        || m.recipe_show_new
         || m.food_selected.is_some()
+        || m.food_selected_recipe.is_some()
         || m.food_picker_open
+        || m.food_edit_id > 0
+        || m.food_copy_open
         || m.food_show_quick
         || m.food_show_goals
         || m.tab == .Cardio
@@ -663,6 +737,10 @@ pub fn AppModel.handle_back(mut m: AppModel) -> bool {
         m.sched_cat_open = false
         return true
     }
+    if m.cfg_show_restore {
+        m.cfg_show_restore = false
+        return true
+    }
     if m.show_settings {
         m.show_settings = false
         return true
@@ -675,12 +753,28 @@ pub fn AppModel.handle_back(mut m: AppModel) -> bool {
         m.food_show_custom = false
         return true
     }
+    if m.recipe_show_new {
+        m.recipe_show_new = false
+        return true
+    }
     if m.food_selected.is_some() {
         m.food_selected = .None
         return true
     }
+    if m.food_selected_recipe.is_some() {
+        m.food_selected_recipe = .None
+        return true
+    }
     if m.food_picker_open {
         m.food_picker_open = false
+        return true
+    }
+    if m.food_edit_id > 0 {
+        m.food_edit_id = 0
+        return true
+    }
+    if m.food_copy_open {
+        m.food_copy_open = false
         return true
     }
     if m.food_show_quick {

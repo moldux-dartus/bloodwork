@@ -24,6 +24,7 @@ pub struct FoodItemDto {
     pub fat_x10_per_100g: i64 = 0,
     pub use_count: i64 = 0,
     pub last_used_at: i64 = 0,
+    pub is_pinned: bool = false,
 }
 
 @derive(Eq, Show, std.Json)
@@ -626,5 +627,183 @@ pub fn parse_nutrition_label_text(raw: str, barcode: str) -> ScanLabelResDto {
         fat_x10,
         mode: "on_device_ocr",
         warning,
+    }
+}
+
+@derive(Eq, Show, std.Json)
+pub struct UpdateFoodLogReqDto {
+    pub logged_time: str = "",
+    pub food_name: str = "",
+    pub quantity_x10: i64 = 0,
+    pub unit_mode: str = "",
+    pub calories: i64 = 0,
+    pub protein_x10: i64 = 0,
+    pub carbs_x10: i64 = 0,
+    pub fat_x10: i64 = 0,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct CopyFoodItemsReqDto {
+    pub mutation_id: str = "",
+    pub from_date: str,
+    pub to_date: str,
+    pub entry_ids: Vec<i64> = [],
+}
+
+@derive(Eq, Show, std.Json)
+pub struct FoodRecipeItemDto {
+    pub id: i64 = 0,
+    pub food_id: i64 = 0,
+    pub food_name: str,
+    pub quantity_x10: i64 = 1000,
+    pub unit_mode: str = "g",
+    pub grams_x10: i64 = 1000,
+    pub calories: i64 = 0,
+    pub protein_x10: i64 = 0,
+    pub carbs_x10: i64 = 0,
+    pub fat_x10: i64 = 0,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct FoodRecipeDto {
+    pub id: i64 = 0,
+    pub name: str,
+    pub servings_x10: i64 = 10,
+    pub total_grams_x10: i64 = 0,
+    pub calories: i64 = 0,
+    pub protein_x10: i64 = 0,
+    pub carbs_x10: i64 = 0,
+    pub fat_x10: i64 = 0,
+    pub items: Vec<FoodRecipeItemDto> = [],
+    pub use_count: i64 = 0,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SaveRecipeItemInput {
+    pub food_id: i64 = 0,
+    pub food_name: str = "",
+    pub quantity_x10: i64 = 1000,
+    pub unit_mode: str = "g",
+    pub calories: i64 = 0,
+    pub protein_x10: i64 = 0,
+    pub carbs_x10: i64 = 0,
+    pub fat_x10: i64 = 0,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SaveRecipeReqDto {
+    pub mutation_id: str = "",
+    pub name: str,
+    pub servings_x10: i64 = 10,
+    pub total_grams_x10: i64 = 0,
+    pub items: Vec<SaveRecipeItemInput> = [],
+}
+
+@derive(Eq, Show, std.Json)
+pub struct LogRecipeReqDto {
+    pub mutation_id: str = "",
+    pub log_date: str,
+    pub logged_time: str = "",
+    pub recipe_id: i64 = 0,
+    pub servings_x10: i64 = 10,
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct TdeeEstimate {
+    pub available: bool = false,
+    pub tdee_kcal: i64 = 0,
+    pub avg_intake_kcal: i64 = 0,
+    pub daily_balance_kcal: i64 = 0,
+    pub weekly_rate_x100: i64 = 0,
+    pub logged_food_days: i64 = 0,
+    pub span_days: i64 = 0,
+    pub confidence_code: i64 = 0, // 0=none, 1=low, 2=med, 3=high
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct RestoreBackupResDto {
+    pub bodyweight_imported: i64 = 0,
+    pub food_logs_imported: i64 = 0,
+    pub goals_restored: bool = false,
+}
+
+priv fn round_signed_i64(x: f64) -> i64 {
+    if x != x { return 0 }
+    if x >= 0.0 { (x + 0.5).to_i64() } else { (x - 0.5).to_i64() }
+}
+
+/// Estimates read-only rolling maintenance expenditure (TDEE) from 7-day trend bodyweight and logged intake.
+pub fn estimate_tdee(bw_pts: [BodyweightPoint], food_days: [FoodDayTotalsDto]) -> TdeeEstimate {
+    let logged_food_days: i64 = 0
+    let sum_kcal: i64 = 0
+    let min_food_ep: i64 = 0
+    let max_food_ep: i64 = 0
+    let have_food = false
+    for d in food_days {
+        if d.entry_count > 0 && d.calories > 0 {
+            if parse_ymd_to_epoch_days(d.log_date) is .Some(ep) {
+                logged_food_days += 1
+                sum_kcal += d.calories
+                if !have_food {
+                    min_food_ep = ep
+                    max_food_ep = ep
+                    have_food = true
+                } else {
+                    if ep < min_food_ep { min_food_ep = ep }
+                    if ep > max_food_ep { max_food_ep = ep }
+                }
+            }
+        }
+    }
+    if logged_food_days < 5 {
+        return TdeeEstimate { available: false, logged_food_days }
+    }
+    let start_opt: Option<BodyweightPoint> = .None
+    let end_opt: Option<BodyweightPoint> = .None
+    let lo_ep = min_food_ep - 3
+    let hi_ep = max_food_ep + 3
+    for pt in bw_pts {
+        if pt.epoch_days >= lo_ep && pt.epoch_days <= hi_ep {
+            if start_opt.is_none() || (start_opt is .Some(s) && pt.epoch_days < s.epoch_days) {
+                start_opt = .Some(pt.clone())
+            }
+            if end_opt.is_none() || (end_opt is .Some(e) && pt.epoch_days > e.epoch_days) {
+                end_opt = .Some(pt.clone())
+            }
+        }
+    }
+    let .Some(start_pt) = start_opt else {
+        return TdeeEstimate { available: false, logged_food_days }
+    }
+    let .Some(end_pt) = end_opt else {
+        return TdeeEstimate { available: false, logged_food_days }
+    }
+    let span = end_pt.epoch_days - start_pt.epoch_days
+    if span < 7 {
+        return TdeeEstimate { available: false, logged_food_days, span_days: span }
+    }
+    let avg_intake = (sum_kcal + logged_food_days / 2) / logged_food_days
+    let delta_lb: f64 = (end_pt.avg7_x100 - start_pt.avg7_x100).to_f64() / 100.0
+    let span_f = span.to_f64()
+    let weekly_rate_x100 = round_signed_i64(delta_lb * 700.0 / span_f)
+    let raw_tdee = round_signed_i64(avg_intake.to_f64() - (delta_lb * 3500.0 / span_f))
+    let tdee_kcal = if raw_tdee < 1000 { 1000 } else if raw_tdee > 6500 { 6500 } else { raw_tdee }
+    let daily_balance = avg_intake - tdee_kcal
+    let confidence_code: i64 = if logged_food_days >= 11 && span >= 12 {
+        3
+    } else if logged_food_days >= 7 && span >= 10 {
+        2
+    } else {
+        1
+    }
+    TdeeEstimate {
+        available: true,
+        tdee_kcal,
+        avg_intake_kcal: avg_intake,
+        daily_balance_kcal: daily_balance,
+        weekly_rate_x100,
+        logged_food_days,
+        span_days: span,
+        confidence_code,
     }
 }

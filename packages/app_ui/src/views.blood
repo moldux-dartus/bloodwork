@@ -383,6 +383,32 @@ priv fn draw_settings_panel(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) 
             v.text("cfg_nstat", m.nutr_vision_status, ver_st)
         }
     }
+
+    serum.components.card(mut v, "cfg_data_card", "Data & Backups", "Export or non-destructively restore JSON backup", p) { mut v =>
+        v.row("cfg_d_btns", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            serum.components.button(mut v, "cfg_exp_j", "Export JSON", serum.components.ButtonSpec { kind: .Secondary, size: .Sm, fill: true }, p, .ExportBackup("/api/export/json"))
+            serum.components.button(mut v, "cfg_exp_d", "Export SQLite", serum.components.ButtonSpec { kind: .Secondary, size: .Sm, fill: true }, p, .ExportBackup("/api/export/db"))
+            serum.components.button(
+                mut v,
+                "cfg_rst_t",
+                if m.cfg_show_restore { "Close" } else { "Restore JSON" },
+                serum.components.ButtonSpec { kind: .Ghost, size: .Sm },
+                p,
+                .ToggleBackupRestore,
+            )
+        }
+        if m.cfg_show_restore {
+            let field_st = v.style(field_style(p, p.border))
+            let rspec = ui.FieldSpec { w: .Fill, h: .Fixed(38.0), font: .Some(font_mono(11.0)), style: field_st }
+            v.field("cfg_rst_inp", "Paste exported JSON...", m.cfg_restore_text, rspec) { move txt =>
+                Msg.SetBackupRestoreText(move txt)
+            }
+            serum.components.button(mut v, "cfg_rst_go", "Restore Backup", serum.components.ButtonSpec { kind: .Primary, size: .Sm, fill: true }, p, .SubmitBackupRestore)
+            if m.cfg_restore_status.len() > 0u64 {
+                v.text("cfg_rst_st", m.cfg_restore_status, ver_st)
+            }
+        }
+    }
 }
 
 priv fn draw_theme_chip(m: AppModel, p: serum.Palette, key: str, label: str, mut v: ui.View<Msg>) {

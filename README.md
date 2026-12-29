@@ -6,7 +6,7 @@ https://github.com/user-attachments/assets/7440ce02-0a55-4a0b-940f-1782275bf87e
 
 
 
-**Heem (`v0.3.0`)** is a self-hosted workout tracker written end-to-end in **Blood v0.0.25** — *heme* is the iron-bearing core of blood — one shared pure-Blood UI codebase (`packages/app_ui`) compiled to both **zero-import Browser WebAssembly** (served at `/`) and a **~1.9 MB native Vulkan 1.1 Android APK** (built automatically in GitHub Actions), backed by a single SQLite database. There is zero HTML/CSS/JS frontend framework, zero cloud lock-in, and full offline support when gym reception drops.
+**Heem (`v0.4.0`)** is a self-hosted workout, bodyweight, and macro/diet tracker written end-to-end in **Blood v0.0.25** — *heme* is the iron-bearing core of blood — one shared pure-Blood UI codebase (`packages/app_ui`) compiled to both **zero-import Browser WebAssembly** (served at `/`) and a **native Vulkan 1.1 Android APK** (built automatically in GitHub Actions), backed by a single SQLite database. There is zero HTML/CSS/JS frontend framework, zero cloud lock-in, and full offline support when gym reception drops.
 
 ## Features
 - **One codebase, two native UI targets:** Shared pure-Blood **SerumUI** interface (with 6 live-switchable theme packs: `Crimson`, `Slate`, `Ember`, `Nord`, `Contrast`, `Light`) compiled to zero-import WebAssembly for browsers and native Vulkan 1.1 for Android.
@@ -16,7 +16,10 @@ https://github.com/user-attachments/assets/7440ce02-0a55-4a0b-940f-1782275bf87e
 - **Relative-day schedules & bad-day context:** Programs count days (`Day 1`, `Day 2`, ...) instead of locking to weekdays. Tag a session (`Sick`, `Fatigued`, etc.) or swap an occupied machine for the day without altering your program or skewing next cycle's targets.
 - **Schedule & exercise editors:** Permanently swap, reorder, add, or remove exercises in any program. Maintain personal cues, load modes (`Weighted`, `Bodyweight`, `Assisted`), and verified YouTube demo links using a single-select category dropdown.
 - **Guided cardio timer:** Dual-ring live LISS/HIIT dial timer (Vulkan canvas on Android, WebGL/canvas WASM in browser) with editable stages, wall-clock tracking, screen wake lock, and manual logging.
-- **Bodyweight tracking & 7-day moving average:** Dedicated **Weight** tab with a live GPU trend graph (dotted daily weigh-ins, solid 7-day moving average, and gently pulsing glow on the latest average point), pre-populated numeric weigh-in entry, offline sync, and bulk CSV/JSON time-series import.
+- **Bodyweight tracking & read-only TDEE:** Dedicated **Weight** tab with a live GPU trend graph (dotted daily weigh-ins, solid 7-day moving average, optical pulsing glow on the latest point), 14-day nutrition calorie chart, **read-only rolling expenditure (TDEE)** estimate with confidence indicator, and bulk CSV/JSON time-series import.
+- **Macro & diet tracking (zero friction):** Chronological **Food** tab with 132 bundled offline USDA whole-food staples (SQLite FTS5 + `bm25()`), pinned favorites (`★`), tap-to-edit entries, selective copy-from-date drawer, **saved recipes & batch meals**, and quick-add macros.
+- **Barcode scanning & AI/OCR label reader:** Live barcode lookup waterfall (local cache → **Open Food Facts v2** → **USDA FoodData Central**), online search, native Android **CameraX + ML Kit** barcode & on-device Nutrition Facts OCR, plus an optional **OpenAI-compatible Vision AI** endpoint (configurable in **History → Settings**) for reading label photos.
+- **Exercise progression & backup restore:** **History → By Exercise** now renders an interactive **`Est. 1RM` / `Top Set`** progression chart above your round history. **Settings → Data & Backups** supports JSON/SQLite export and non-destructive JSON restore.
 - **First-run setup & automatic offline sync:** No hardcoded server URL — native Android prompts for your LAN or Tailscale server URL on first launch. Mutations queue locally with idempotent `mutation_id` keys and auto-flush the moment connectivity returns (`ConnectivityManager.NetworkCallback` on Android, `online` event in browsers).
 
 ## Screenshots
@@ -34,9 +37,10 @@ Captured directly from the native Vulkan 1.1 Android APK (`v0.2.0`) running on A
 ## How to Use
 1. **Connect to your server (Android first run):** On first launch, enter your self-hosted Heem URL (e.g. `http://your-server:8083` over LAN or Tailscale) and tap **Connect & Sync**. You can change it anytime in **History → Settings**.
 2. **Pick or edit a program:** Open **Programs** to start a routine or tap **View / Edit Schedule** to inspect and permanently customize days, sets, reps, and exercises.
-3. **Log your workout:** On **Today**, tap any `wt` box for the numeric keypad, adjust reps with `-`/`+`, and check off sets to trigger the inline rest timer. Use **Swap** for one-day substitutions, **Info** for coaching cues/rest notes, and **Edit** to add/remove sets.
-4. **Wrap up & track cardio:** Tag off-days or add notes at the bottom so you have context next cycle, then tap **Finish Workout → Next Day**. Tap **+ Cardio** anytime for the live LISS/HIIT dial timer.
-5. **History, themes, & backups:** Use **History** to review/edit past workouts, browse cardio logs or per-exercise history, export JSON/SQLite backups, and open **Settings** to switch theme packs or update your server URL.
+3. **Log your workout:** On **Training**, tap any `wt` box for the numeric keypad, adjust reps with `-`/`+`, and check off sets to trigger the inline rest timer. Use **Swap** for one-day substitutions, **Info** for coaching cues/rest notes, and **Edit** to add/remove sets.
+4. **Track food, barcodes, & recipes:** On **Food**, tap **+ Add Food** to search offline USDA staples, star favorites (`★`), query **Open Food Facts / USDA FDC**, scan barcodes or Nutrition Facts labels, or switch to **Recipes** to bundle and log recurring meals. Tap any timeline entry to edit time/quantity in place, or use **Copy** to selectively pull items from a previous day.
+5. **Review weight & TDEE:** On **Weight**, track daily weigh-ins against your 7-day moving average alongside the **14-Day Nutrition** bar chart and **Est. Expenditure (TDEE)**.
+6. **History, progression, themes, & backups:** Use **History** to review/edit past workouts, plot **Est. 1RM / Top Set** exercise progression under **By Exercise**, browse cardio logs, and open **Settings** to switch theme packs, configure Vision AI / USDA FDC keys, or export/restore backups.
 
 ### Included Programs
 - **Generic Bulking Routine (Upper/Lower)** (`generic-bulking-routine`, Lyle McDonald) — 7-day cycle with Lower A, Upper A, Rest, Lower B, Upper B, Rest, Rest.
@@ -138,7 +142,7 @@ Heem is a 5-member **Blood v0.0.25** monorepo (`workspace.blood`) with zero exte
 | `packages/web_wasm` | Zero-import Browser WebAssembly target (`~1.5 MB`) served directly at `/`. |
 | `android/` | Native Android `BloodView` Vulkan 1.1 host + JNI bridge, IME, Back navigation, alarms, and adaptive icon. |
 
-- **Language features used:** `RelDay` refinement types (`1..=366`), `ensures` postcondition contracts, algebraic effects (`needs { sql.Db, std.sys.Clock }` with `Clock.Test` virtual time in tests), typed `ApiError` routing, `pkg/verify` property tests, VM tape fuzzing, and **36 passing tests** across all 5 workspace members.
+- **Language features used:** `RelDay` refinement types (`1..=366`), `ensures` postcondition contracts, algebraic effects (`needs { sql.Db, std.sys.Clock }` with `Clock.Test` virtual time in tests), typed `ApiError` routing, `pkg/verify` property tests, VM tape fuzzing, SQLite FTS5 + `bm25()`, pure-Blood `http.ClientFetch` TLS 1.3 outbound HTTPS/LAN client, and **49 passing tests** across all 5 workspace members (`0` lint findings, `0` dead definitions).
 - **Offline sync architecture:** Both web and Android queue mutations locally with unique `mutation_id` tokens coalesced per exercise/context and deduplicated server-side by `client_mutations`. Retries after losing reception never double-log or double-advance.
 - **Post-import normalization:** `normalize_exercise_catalog()` automatically applies Smart Title Case, infers load modes (`Weighted`, `Bodyweight`, `Assisted`), fixes muscle-group classifications, and scrubs stray URL fragments from coaching notes.
 

@@ -242,6 +242,10 @@ priv fn draw_hist_by_exercise(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>
         )
         return
     }
+    let prog = heem.shared.compute_exercise_progression(m.history_rounds.view_of())
+    if prog.len() >= 1u64 {
+        draw_exercise_progress_card(m, prog.view_of(), p, mut v)
+    }
     for i in 0u64..m.history_rounds.len() {
         let r = m.history_rounds[i]
         let tag_str = ""
@@ -263,6 +267,132 @@ priv fn draw_hist_by_exercise(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>
             }
             if r.notes.len() > 0 {
                 v.text("hrn_$i", r.notes, note_st)
+            }
+        }
+    }
+}
+
+priv fn draw_exercise_progress_card(
+    m: AppModel,
+    pts: [heem.shared.ExerciseProgressPoint],
+    p: serum.Palette,
+    mut v: ui.View<Msg>,
+) {
+    let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
+    let axis_lbl_st = v.style(ui.Style { font: font_mono(9.5), color: .Some(p.faint) })
+    let stat_st = v.style(ui.Style { font: font_mono(18.0), color: .Some(p.text) })
+    let accent_stat_st = v.style(ui.Style { font: font_mono(18.0), color: .Some(p.accent) })
+    let use_1rm = m.history_show_1rm
+    let first_v = if use_1rm { pts[0u64].est_1rm_x100 } else { pts[0u64].top_weight_x100 }
+    let last_v = if use_1rm { pts[pts.len() - 1u64].est_1rm_x100 } else { pts[pts.len() - 1u64].top_weight_x100 }
+    let best_v = first_v
+    let min_v = first_v
+    for pt in pts {
+        let val = if use_1rm { pt.est_1rm_x100 } else { pt.top_weight_x100 }
+        if val > best_v { best_v = val }
+        if val < min_v { min_v = val }
+    }
+    let y_ticks = heem.shared.compute_bw_y_axis(min_v, best_v)
+    let lo = y_ticks[0u64]
+    let hi = y_ticks[y_ticks.len() - 1u64]
+    let span: f32 = if hi > lo { (hi - lo).to_f32() } else { 1.0 }
+    let delta = last_v - first_v
+
+    serum.components.card(mut v, "he_prog_card", "", "", p) { mut v =>
+        v.row("hep_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 6.0 }) { mut v =>
+            v.text("hep_lbl", "PROGRESSION", lbl_st)
+            v.space()
+            serum.components.button(
+                mut v,
+                "hep_mode",
+                if use_1rm { "Est. 1RM" } else { "Top Set" },
+                serum.components.ButtonSpec { kind: .Secondary, size: .Sm },
+                p,
+                .ToggleHistory1rm,
+            )
+        }
+        v.row("hep_stats", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 16.0 }) { mut v =>
+            v.col("hep_best", ui.Box { w: .Hug, h: .Hug, gap: 1.0 }) { mut v =>
+                v.text("hep_bl", "BEST PR", lbl_st)
+                v.text("hep_bv", heem.shared.format_bw_x100(best_v), stat_st)
+            }
+            v.col("hep_cur", ui.Box { w: .Hug, h: .Hug, gap: 1.0 }) { mut v =>
+                v.text("hep_cl", "LATEST", lbl_st)
+                v.text("hep_cv", heem.shared.format_bw_x100(last_v), accent_stat_st)
+            }
+            v.space()
+            if pts.len() >= 2u64 {
+                let tone: serum.components.BadgeTone = if delta > 0 { .Ok } else if delta < 0 { .Warn } else { .Neutral }
+                serum.components.badge(mut v, "hep_dlt", "${heem.shared.format_bw_delta_x100(delta)} lb", tone, p)
+            }
+        }
+
+        let vp_w = v.width()
+        let avail_w: f32 = if vp_w > 324.0 { vp_w - 64.0 } else { 260.0 }
+        let y_w: f32 = 30.0
+        let cw: f32 = avail_w - y_w
+        let ch: f32 = 112.0
+        let pad_l: f32 = 6.0
+        let pad_r: f32 = 12.0
+        let pad_t: f32 = 10.0
+        let pad_b: f32 = 10.0
+        let plot_w = cw - pad_l - pad_r
+        let plot_h = ch - pad_t - pad_b
+        let draw_pts = [pt for pt in pts]
+        let draw_y = y_ticks.clone()
+        let line_col = p.accent
+        let axis_col = p.border.with_alpha(0.8)
+        let grid_col = p.border.with_alpha(0.3)
+
+        v.row("hep_cw", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+            v.col("hep_yc", ui.Box { w: .Fixed(y_w), h: .Fixed(ch), align: .End, pad: ui.Insets { top: pad_t - 5.0, bottom: pad_b - 5.0, left: 0.0, right: 0.0 } }) { mut v =>
+                let yi = y_ticks.len()
+                let first_y = true
+                while yi > 0u64 {
+                    yi -= 1u64
+                    if !first_y { v.space() }
+                    first_y = false
+                    v.text("hepy_$yi", heem.shared.format_bw_tick_x100(y_ticks[yi]), axis_lbl_st)
+                }
+            }
+            v.canvas_static("hep_cv", ui.Size { w: cw, h: ch }) { mut c =>
+                let ax = pad_l
+                let ay = pad_t + plot_h
+                let a_st = ui.canvas.StrokeStyle { width: 1.0, ink: axis_col }
+                let g_st = ui.canvas.StrokeStyle { width: 1.0, ink: grid_col }
+                c.line(ui.canvas.Pt.new(ax, pad_t), ui.canvas.Pt.new(ax, ay), a_st)
+                c.line(ui.canvas.Pt.new(ax, ay), ui.canvas.Pt.new(cw - pad_r, ay), a_st)
+                for tick in draw_y {
+                    let ty = pad_t + (1.0 - (tick - lo).to_f32() / span) * plot_h
+                    if tick > lo {
+                        c.line(ui.canvas.Pt.new(ax, ty), ui.canvas.Pt.new(cw - pad_r, ty), g_st)
+                    }
+                }
+                let n = draw_pts.len()
+                let l_st = ui.canvas.StrokeStyle { width: 2.2, ink: line_col }
+                let prev_x: f32 = 0.0
+                let prev_y: f32 = 0.0
+                for i in 0u64..n {
+                    let val = if use_1rm { draw_pts[i].est_1rm_x100 } else { draw_pts[i].top_weight_x100 }
+                    let fx: f32 = if n == 1u64 { 0.5 } else { i.to_f32() / (n - 1u64).to_f32() }
+                    let px = pad_l + fx * plot_w
+                    let py = pad_t + (1.0 - (val - lo).to_f32() / span) * plot_h
+                    if i > 0u64 {
+                        c.line(ui.canvas.Pt.new(prev_x, prev_y), ui.canvas.Pt.new(px, py), l_st)
+                    }
+                    let rad: f32 = if i + 1u64 == n { 4.2 } else { 2.8 }
+                    c.arc(ui.canvas.Pt.new(px, py), rad * 0.5, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: rad, ink: line_col })
+                    prev_x = px
+                    prev_y = py
+                }
+            }
+        }
+        v.row("hep_xl", ui.Box { w: .Fill, h: .Hug, align: .Center, pad: ui.Insets { left: y_w, right: 0.0, top: 0.0, bottom: 0.0 } }) { mut v =>
+            v.text("hep_x0", "C${pts[0u64].cycle_number}·D${pts[0u64].rel_day}", axis_lbl_st)
+            if pts.len() >= 2u64 {
+                v.space()
+                let last_p = pts[pts.len() - 1u64]
+                v.text("hep_x1", "C${last_p.cycle_number}·D${last_p.rel_day}", axis_lbl_st)
             }
         }
     }

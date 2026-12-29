@@ -939,3 +939,79 @@ test "nutrition settings persist and barcode lookup handles UPC-A and EAN-13 lea
         assert find_food_by_barcode("999999999999")?.is_none()
     }
 }
+
+test "Phase 3 nutrition: pin foods, edit log entry, selective copy, recipes, and backup restore" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+        init_db("seeds")?
+        let foods = search_foods("chicken breast", 5)?
+        assert foods.len() >= 1
+        let fid = foods[0].id
+
+        // Pin food floats it to the top of empty search
+        let pinned_opt = toggle_food_pin(fid)?
+        assert pinned_opt is .Some(pf) && pf.is_pinned
+        let top = search_foods("", 5)?
+        assert top[0].id == fid && top[0].is_pinned
+
+        // Log and edit a food-backed entry -> re-scales macros automatically
+        let entry = add_food_log(heem.shared.AddFoodLogReqDto {
+            mutation_id: "p3-e1",
+            log_date: "2026-12-28",
+            logged_time: "12:00",
+            food_id: fid,
+            quantity_x10: 1000,
+            unit_mode: "g",
+        })?
+        let upd_opt = update_food_log(entry.id, heem.shared.UpdateFoodLogReqDto {
+            logged_time: "13:15",
+            quantity_x10: 2000,
+            unit_mode: "g",
+        })?
+        assert upd_opt is .Some(u) && u.logged_time == "13:15" && u.grams_x10 == 2000 && u.calories >= entry.calories * 2 - 2
+
+        // Log a second quick entry, then selectively copy only entry 1
+        let entry2 = add_food_log(heem.shared.AddFoodLogReqDto {
+            mutation_id: "p3-e2",
+            log_date: "2026-12-28",
+            logged_time: "19:00",
+            food_name: "Evening Snack",
+            calories: 200,
+        })?
+        let _ = entry2
+        let cp_res = copy_food_items(heem.shared.CopyFoodItemsReqDto {
+            mutation_id: "p3-cp1",
+            from_date: "2026-12-28",
+            to_date: "2026-12-29",
+            entry_ids: [entry.id],
+        })?
+        assert cp_res.copied == 1
+        assert get_food_day("2026-12-29")?.entries.len() == 1
+
+        // Create, list, log, and delete recipe
+        let rec = create_food_recipe(heem.shared.SaveRecipeReqDto {
+            mutation_id: "p3-r1",
+            name: "Chicken & Rice",
+            servings_x10: 20,
+            items: [
+                heem.shared.SaveRecipeItemInput { food_id: fid, quantity_x10: 2000, unit_mode: "g" },
+                heem.shared.SaveRecipeItemInput { food_name: "Jasmine Rice", quantity_x10: 3000, unit_mode: "g", calories: 390, protein_x10: 80, carbs_x10: 840, fat_x10: 9 },
+            ],
+        })?
+        assert rec.calories > 500 && rec.items.len() == 2
+        assert list_food_recipes()?.len() == 1
+        let logged_rec = log_food_recipe(rec.id, heem.shared.LogRecipeReqDto {
+            log_date: "2026-12-29",
+            logged_time: "18:00",
+            servings_x10: 10,
+        })?
+        assert logged_rec is .Some(lr) && lr.calories > 250 && lr.calories < rec.calories
+        assert delete_food_recipe(rec.id)?
+        assert list_food_recipes()?.len() == 0
+
+        // Backup export & non-destructive restore
+        let _ = upsert_bodyweight_entry(heem.shared.SaveBodyweightReqDto { measured_date: "2026-12-29", weight_x100: 18250 })?
+        let snap = export_all_json()?
+        let rest_dup = restore_export_backup(snap)?
+        assert rest_dup.bodyweight_imported == 0 && rest_dup.food_logs_imported == 0 && rest_dup.goals_restored
+    }
+}

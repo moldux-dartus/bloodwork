@@ -979,7 +979,9 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         .CloseFoodPicker => {
             m.food_picker_open = false
             m.food_selected = .None
+            m.food_selected_recipe = .None
             m.food_show_custom = false
+            m.recipe_show_new = false
         }
         .SetFoodSearch(t) => {
             m.food_search = t
@@ -1190,6 +1192,253 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             let rid = next_id(mut m)
             m.pending_vision_test_id = rid
             push_http_req(mut m, rid, "POST", "/api/nutrition/vision-test", std.json.encode(req))
+        }
+        .ToggleFoodPin(fid) => {
+            for i in 0u64..m.food_results.len() {
+                if m.food_results[i].id == fid {
+                    m.food_results[i].is_pinned = !m.food_results[i].is_pinned
+                    break
+                }
+            }
+            enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/foods/$fid/pin", body: "{}", reload_after: true })
+        }
+        .OpenEditFoodLog(eid) => {
+            if m.food_edit_id == eid {
+                m.food_edit_id = 0
+                return move cmds
+            }
+            for e in m.food_entries {
+                if e.id == eid {
+                    m.food_edit_id = e.id
+                    m.food_edit_food_id = e.food_id
+                    m.food_edit_time = e.logged_time.clone()
+                    m.food_edit_name = e.food_name.clone()
+                    m.food_edit_qty = heem.shared.format_x10(e.quantity_x10)
+                    m.food_edit_unit = e.unit_mode.clone()
+                    m.food_edit_kcal = "${e.calories}"
+                    m.food_edit_prot = heem.shared.format_x10(e.protein_x10)
+                    m.food_edit_carb = heem.shared.format_x10(e.carbs_x10)
+                    m.food_edit_fat = heem.shared.format_x10(e.fat_x10)
+                    break
+                }
+            }
+        }
+        .CloseEditFoodLog => { m.food_edit_id = 0 }
+        .SetEditFoodTime(t) => { m.food_edit_time = t }
+        .SetEditFoodName(t) => { m.food_edit_name = t }
+        .SetEditFoodQty(t) => { m.food_edit_qty = t }
+        .SetEditFoodUnit(u) => { m.food_edit_unit = u }
+        .SetEditFoodKcal(t) => { m.food_edit_kcal = t }
+        .SetEditFoodProt(t) => { m.food_edit_prot = t }
+        .SetEditFoodCarb(t) => { m.food_edit_carb = t }
+        .SetEditFoodFat(t) => { m.food_edit_fat = t }
+        .SaveEditFoodLog => {
+            let eid = m.food_edit_id
+            if eid <= 0 { return move cmds }
+            let req = heem.shared.UpdateFoodLogReqDto {
+                logged_time: m.food_edit_time.trim(),
+                food_name: m.food_edit_name.trim(),
+                quantity_x10: if m.food_edit_food_id > 0 { heem.shared.parse_x10(m.food_edit_qty) } else { 0 },
+                unit_mode: m.food_edit_unit.clone(),
+                calories: (heem.shared.parse_x10(m.food_edit_kcal) + 5) / 10,
+                protein_x10: heem.shared.parse_x10(m.food_edit_prot),
+                carbs_x10: heem.shared.parse_x10(m.food_edit_carb),
+                fat_x10: heem.shared.parse_x10(m.food_edit_fat),
+            }
+            m.food_edit_id = 0
+            enqueue_mutation(mut m, MutationSpec { method: "PUT", path: "/api/nutrition/logs/$eid", body: std.json.encode(req), reload_after: true })
+        }
+        .ToggleCopyDrawer => {
+            m.food_copy_open = !m.food_copy_open
+            if m.food_copy_open {
+                m.food_show_quick = false
+                m.food_show_goals = false
+                let base_d = if m.food_date.trim().len() > 0u64 { m.food_date.trim() } else { m.bw_today_date.trim() }
+                m.food_copy_date = heem.shared.shift_ymd(base_d, -1)
+                m.food_copy_selected_ids = []
+                enqueue_copy_src_refresh(mut m)
+            }
+        }
+        .CopyDrawerPrevDay => {
+            if m.food_copy_date.trim().len() > 0u64 {
+                m.food_copy_date = heem.shared.shift_ymd(m.food_copy_date, -1)
+                enqueue_copy_src_refresh(mut m)
+            }
+        }
+        .CopyDrawerNextDay => {
+            if m.food_copy_date.trim().len() > 0u64 {
+                m.food_copy_date = heem.shared.shift_ymd(m.food_copy_date, 1)
+                enqueue_copy_src_refresh(mut m)
+            }
+        }
+        .ToggleCopyItemSelect(eid) => {
+            let exists = for x in m.food_copy_selected_ids {
+                if x == eid { break true }
+            } else {
+                false
+            }
+            if exists {
+                m.food_copy_selected_ids = [x for x in m.food_copy_selected_ids if x != eid]
+            } else {
+                m.food_copy_selected_ids.push(eid)
+            }
+        }
+        .SubmitCopySelected => {
+            if m.food_copy_selected_ids.len() == 0u64 {
+                m.status_note = "Select at least one item to copy"
+                return move cmds
+            }
+            let req = heem.shared.CopyFoodItemsReqDto {
+                mutation_id: next_mut_id(mut m),
+                from_date: m.food_copy_date.trim(),
+                to_date: m.food_date.trim(),
+                entry_ids: m.food_copy_selected_ids.clone(),
+            }
+            m.food_copy_open = false
+            m.food_copy_selected_ids = []
+            m.status_note = ""
+            enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/nutrition/copy-items", body: std.json.encode(req), reload_after: true })
+        }
+        .SubmitCopyAllFromDrawer => {
+            let req = heem.shared.CopyFoodItemsReqDto {
+                mutation_id: next_mut_id(mut m),
+                from_date: m.food_copy_date.trim(),
+                to_date: m.food_date.trim(),
+                entry_ids: [],
+            }
+            m.food_copy_open = false
+            m.food_copy_selected_ids = []
+            m.status_note = ""
+            enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/nutrition/copy-items", body: std.json.encode(req), reload_after: true })
+        }
+        .SetFoodPickerTab(tab) => {
+            m.food_picker_tab = tab
+            m.food_selected = .None
+            m.food_selected_recipe = .None
+            if tab == .Recipes {
+                enqueue_food_recipes_refresh(mut m)
+            }
+        }
+        .SelectRecipe(rid) => {
+            for r in m.food_recipes {
+                if r.id == rid {
+                    m.food_selected_recipe = .Some(r.clone())
+                    m.recipe_log_servings = "1"
+                    m.recipe_show_new = false
+                    break
+                }
+            }
+        }
+        .ClearRecipeSelection => { m.food_selected_recipe = .None }
+        .SetRecipeLogServings(t) => { m.recipe_log_servings = t }
+        .SubmitLogRecipe => {
+            if m.food_selected_recipe is .Some(r_ref) {
+                let rec = r_ref.clone()
+                let srv = heem.shared.parse_x10(m.recipe_log_servings)
+                if srv <= 0 {
+                    m.status_note = "Enter positive servings"
+                    return move cmds
+                }
+                let d = if m.food_date.trim().len() > 0u64 { m.food_date.trim() } else { m.bw_today_date.trim() }
+                let req = heem.shared.LogRecipeReqDto {
+                    mutation_id: next_mut_id(mut m),
+                    log_date: d,
+                    logged_time: m.now_time.clone(),
+                    recipe_id: rec.id,
+                    servings_x10: srv,
+                }
+                m.food_selected_recipe = .None
+                m.food_picker_open = false
+                m.status_note = ""
+                enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/nutrition/recipes/${rec.id}/log", body: std.json.encode(req), reload_after: true })
+            }
+        }
+        .DeleteRecipe(rid) => {
+            m.food_recipes = [r.clone() for r in m.food_recipes if r.id != rid]
+            if m.food_selected_recipe is .Some(sr) && sr.id == rid {
+                m.food_selected_recipe = .None
+            }
+            enqueue_mutation(mut m, MutationSpec { method: "DELETE", path: "/api/nutrition/recipes/$rid", reload_after: true })
+        }
+        .ToggleNewRecipe => {
+            m.recipe_show_new = !m.recipe_show_new
+            if m.recipe_show_new {
+                m.food_selected_recipe = .None
+            }
+        }
+        .SetNewRecipeName(t) => { m.recipe_new_name = t }
+        .SetNewRecipeServings(t) => { m.recipe_new_servings = t }
+        .AddFoodToRecipeDraft(fid) => {
+            for f in m.food_results {
+                if f.id == fid {
+                    let (sk, sp, sc, sf) = heem.shared.scale_food_macros(f, f.serving_grams_x10)
+                    m.recipe_draft_items.push(heem.shared.FoodRecipeItemDto {
+                        food_id: f.id,
+                        food_name: f.name.clone(),
+                        quantity_x10: 10,
+                        unit_mode: "serving",
+                        grams_x10: f.serving_grams_x10,
+                        calories: sk,
+                        protein_x10: sp,
+                        carbs_x10: sc,
+                        fat_x10: sf,
+                    })
+                    break
+                }
+            }
+        }
+        .RemoveRecipeDraftItem(idx) => {
+            if idx < m.recipe_draft_items.len() {
+                let _ = try { m.recipe_draft_items.remove(idx)? } catch { std.NotFound => heem.shared.FoodRecipeItemDto { food_name: "" } }
+            }
+        }
+        .SubmitNewRecipe => {
+            let nm = m.recipe_new_name.trim()
+            if nm.len() == 0u64 || m.recipe_draft_items.len() == 0u64 {
+                m.status_note = "Add a recipe name and at least one ingredient"
+                return move cmds
+            }
+            let srv = heem.shared.parse_x10(m.recipe_new_servings)
+            let servings_x10 = if srv > 0 { srv } else { 10 }
+            let inputs: Vec<heem.shared.SaveRecipeItemInput> = [
+                heem.shared.SaveRecipeItemInput {
+                    food_id: it.food_id,
+                    food_name: it.food_name.clone(),
+                    quantity_x10: it.quantity_x10,
+                    unit_mode: it.unit_mode.clone(),
+                    calories: it.calories,
+                    protein_x10: it.protein_x10,
+                    carbs_x10: it.carbs_x10,
+                    fat_x10: it.fat_x10,
+                }
+                for it in m.recipe_draft_items
+            ]
+            let req = heem.shared.SaveRecipeReqDto {
+                mutation_id: next_mut_id(mut m),
+                name: nm,
+                servings_x10,
+                items: inputs,
+            }
+            m.recipe_show_new = false
+            m.recipe_new_name = ""
+            m.recipe_new_servings = "1"
+            m.recipe_draft_items = []
+            m.status_note = ""
+            enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/nutrition/recipes", body: std.json.encode(req), reload_after: true })
+        }
+        .ToggleHistory1rm => { m.history_show_1rm = !m.history_show_1rm }
+        .ToggleBackupRestore => { m.cfg_show_restore = !m.cfg_show_restore }
+        .SetBackupRestoreText(t) => { m.cfg_restore_text = t }
+        .SubmitBackupRestore => {
+            let raw = m.cfg_restore_text.trim()
+            if raw.len() == 0u64 {
+                m.cfg_restore_status = "Paste exported JSON backup first"
+                return move cmds
+            }
+            m.cfg_restore_status = "Restoring..."
+            let rid = next_id(mut m)
+            m.pending_backup_restore_id = rid
+            push_http_req(mut m, rid, "POST", "/api/import/backup", raw)
         }
     }
     move cmds

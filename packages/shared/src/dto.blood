@@ -591,3 +591,51 @@ pub struct ReplaceProgramExerciseReqDto {
 pub struct MovePrescriptionReqDto {
     pub direction: str,
 }
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct ExerciseProgressPoint {
+    pub cycle_number: i64,
+    pub rel_day: i64,
+    pub top_weight_x100: i64,
+    pub est_1rm_x100: i64,
+    pub total_reps: i64,
+    pub completed_sets: i64,
+}
+
+/// Converts newest-first `HistoryRoundDto` entries into chronological progression points using Epley 1RM.
+pub fn compute_exercise_progression(rounds: [HistoryRoundDto]) -> Vec<ExerciseProgressPoint> {
+    let out: Vec<ExerciseProgressPoint> = []
+    let i = rounds.len()
+    while i > 0u64 {
+        i -= 1u64
+        let r = rounds[i]
+        let top_w: i64 = 0
+        let best_1rm: i64 = 0
+        let tot_reps: i64 = 0
+        let done_sets: i64 = 0
+        for s in r.sets {
+            if s.completed && s.reps > 0 {
+                done_sets += 1
+                tot_reps += s.reps
+                if s.weight_x100 > top_w { top_w = s.weight_x100 }
+                let e1rm = if s.reps <= 1 {
+                    s.weight_x100
+                } else {
+                    (s.weight_x100 * (30 + s.reps) + 15) / 30
+                }
+                if e1rm > best_1rm { best_1rm = e1rm }
+            }
+        }
+        if done_sets > 0 {
+            out.push(ExerciseProgressPoint {
+                cycle_number: r.cycle_number,
+                rel_day: r.rel_day,
+                top_weight_x100: top_w,
+                est_1rm_x100: best_1rm,
+                total_reps: tot_reps,
+                completed_sets: done_sets,
+            })
+        }
+    }
+    out
+}

@@ -380,6 +380,39 @@ test "API health, programs, workout save, idempotency, history, and export" {
             assert ocr_resp.status == 200
             let ocr_res = std.json.decode<heem.shared.ScanLabelResDto>(resp_text(ocr_resp)?)?
             assert ocr_res.mode == "on_device_ocr" && ocr_res.calories == 210 && ocr_res.protein_x10 == 200 && ocr_res.serving_grams_x10 == 600
+
+            // Phase 3 API: pin, edit log, copy-items, recipes, backup restore
+            let f_created = std.json.decode<heem.shared.FoodItemDto>(resp_text(cf)?)?
+            let pin_r = http.call(.Post, "/api/foods/${f_created.id}/pin", "", "{}")
+            assert pin_r.status == 200
+            assert std.json.decode<heem.shared.FoodItemDto>(resp_text(pin_r)?)?.is_pinned
+
+            let log_e = http.call(.Post, "/api/nutrition/logs", "", r#"{"mutation_id":"p3a-1","log_date":"2026-12-27","logged_time":"09:00","food_name":"Oats","calories":300,"protein_x10":100,"carbs_x10":540,"fat_x10":50}"#)
+            assert log_e.status == 200
+            let e_dto = std.json.decode<heem.shared.FoodLogEntryDto>(resp_text(log_e)?)?
+            let edit_e = http.call(.Put, "/api/nutrition/logs/${e_dto.id}", "", r#"{"logged_time":"09:30","food_name":"Oats & Whey","calories":420,"protein_x10":350,"carbs_x10":550,"fat_x10":60}"#)
+            assert edit_e.status == 200
+            let edited = std.json.decode<heem.shared.FoodLogEntryDto>(resp_text(edit_e)?)?
+            assert edited.calories == 420 && edited.logged_time == "09:30"
+
+            let cp_i = http.call(.Post, "/api/nutrition/copy-items", "", "{\"mutation_id\":\"p3a-cp\",\"from_date\":\"2026-12-27\",\"to_date\":\"2026-12-26\",\"entry_ids\":[${e_dto.id}]}")
+            assert cp_i.status == 200
+            assert std.json.decode<heem.shared.CopyFoodDayResDto>(resp_text(cp_i)?)?.copied == 1
+
+            let rec_c = http.call(.Post, "/api/nutrition/recipes", "", r#"{"mutation_id":"p3a-rec","name":"Post Shake","servings_x10":10,"items":[{"food_name":"Whey","quantity_x10":300,"unit_mode":"g","calories":120,"protein_x10":240,"carbs_x10":30,"fat_x10":15}]}"#)
+            assert rec_c.status == 200
+            let rec_dto = std.json.decode<heem.shared.FoodRecipeDto>(resp_text(rec_c)?)?
+            let rec_log = http.call(.Post, "/api/nutrition/recipes/${rec_dto.id}/log", "", r#"{"log_date":"2026-12-26","logged_time":"16:00","servings_x10":10}"#)
+            assert rec_log.status == 200
+            assert std.json.decode<heem.shared.FoodLogEntryDto>(resp_text(rec_log)?)?.calories == 120
+            assert http.call(.Get, "/api/nutrition/recipes").status == 200
+            assert http.call(.Delete, "/api/nutrition/recipes/${rec_dto.id}").status == 200
+
+            let exp = http.call(.Get, "/api/export/json")
+            assert exp.status == 200
+            let rst = http.call(.Post, "/api/import/backup", "", resp_text(exp)?)
+            assert rst.status == 200
+            assert std.json.decode<heem.shared.RestoreBackupResDto>(resp_text(rst)?)?.goals_restored
         }
     }
 }

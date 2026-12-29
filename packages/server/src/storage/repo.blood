@@ -160,3 +160,44 @@ pub fn export_all_json() -> ExportPayload needs { sql.Db, std.sys.Clock } fails 
         food_logs,
     }
 }
+
+/// Non-destructively restores bodyweight entries, nutrition goals, and food logs from an ExportPayload JSON backup.
+pub fn restore_export_backup(
+    payload: ExportPayload,
+) -> heem.shared.RestoreBackupResDto needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let ts = now_epoch_sec()
+    sql.tx_write<heem.shared.RestoreBackupResDto>({ mut tx: sql.Tx =>
+        provide { sql.InTx(tx.id()) } {
+            let bw_added: i64 = 0
+            for bw in payload.bodyweight_logs {
+                if heem.shared.parse_ymd_to_epoch_days(bw.measured_date).is_none() || bw.weight_x100 <= 0 { continue }
+                let seen = sql"SELECT id FROM bodyweight_entries WHERE measured_date = ${bw.measured_date}".scalar_opt<i64>()?
+                if seen.is_none() {
+                    let rec = if bw.recorded_at > 0 { bw.recorded_at } else { ts }
+                    let _ = sql"INSERT INTO bodyweight_entries(measured_date, weight_x100, recorded_at, notes) VALUES(${bw.measured_date}, ${bw.weight_x100}, $rec, ${bw.notes})".exec()?
+                    bw_added += 1
+                }
+            }
+            let goals_restored = false
+            if payload.nutrition_goal is .Some(g) && g.calories > 0 {
+                let _ = sql"INSERT INTO nutrition_goals(id, calories, protein_x10, carbs_x10, fat_x10, updated_at) VALUES(1, ${g.calories}, ${g.protein_x10}, ${g.carbs_x10}, ${g.fat_x10}, $ts) ON CONFLICT(id) DO UPDATE SET calories = excluded.calories, protein_x10 = excluded.protein_x10, carbs_x10 = excluded.carbs_x10, fat_x10 = excluded.fat_x10, updated_at = excluded.updated_at".exec()?
+                goals_restored = true
+            }
+            let food_added: i64 = 0
+            for fl in payload.food_logs {
+                if heem.shared.parse_ymd_to_epoch_days(fl.log_date).is_none() { continue }
+                let seen = sql"SELECT id FROM food_log_entries WHERE log_date = ${fl.log_date} AND logged_time = ${fl.logged_time} AND food_name = ${fl.food_name} AND calories = ${fl.calories} LIMIT 1".scalar_opt<i64>()?
+                if seen.is_none() {
+                    let lat = if fl.logged_at > 0 { fl.logged_at } else { ts }
+                    let _ = sql"INSERT INTO food_log_entries(log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at) VALUES(${fl.log_date}, ${fl.logged_time}, 0, ${fl.food_name}, ${fl.brand}, ${fl.quantity_x10}, ${fl.unit_mode}, ${fl.grams_x10}, ${fl.calories}, ${fl.protein_x10}, ${fl.carbs_x10}, ${fl.fat_x10}, ${fl.notes}, $lat)".exec()?
+                    food_added += 1
+                }
+            }
+            heem.shared.RestoreBackupResDto {
+                bodyweight_imported: bw_added,
+                food_logs_imported: food_added,
+                goals_restored,
+            }
+        }
+    })?
+}

@@ -221,6 +221,14 @@ priv fn register_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } 
     b.add(.Put, "/api/nutrition/settings", 53)?
     b.add(.Post, "/api/nutrition/scan-label", 54)?
     b.add(.Post, "/api/nutrition/vision-test", 55)?
+    b.add(.Post, "/api/foods/{id}/pin", 56)?
+    b.add(.Put, "/api/nutrition/logs/{id}", 57)?
+    b.add(.Post, "/api/nutrition/copy-items", 58)?
+    b.add(.Get, "/api/nutrition/recipes", 59)?
+    b.add(.Post, "/api/nutrition/recipes", 60)?
+    b.add(.Delete, "/api/nutrition/recipes/{id}", 61)?
+    b.add(.Post, "/api/nutrition/recipes/{id}/log", 62)?
+    b.add(.Post, "/api/import/backup", 63)?
 
     // Static pure-Blood WASM app & PWA metadata routes
     b.add(.Get, "/", 100)?
@@ -238,7 +246,7 @@ priv fn handle_route(
     paths: ServerPaths,
 ) -> http.Response needs { sql.Db, sql.sqlite.Sqlite, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.Log } fails { ApiError, sql.Error } {
     match req.route_id {
-        1 => http.Response.json(200, HealthResponse { status: "ok", version: "0.3.0" }),
+        1 => http.Response.json(200, HealthResponse { status: "ok", version: "0.4.0" }),
 
         2 => http.Response.json(200, heem.storage.list_programs()?),
 
@@ -643,6 +651,45 @@ priv fn handle_route(
         55 => {
             let body = req_json<heem.shared.VisionTestReqDto>(req)?
             http.Response.json(200, test_vision_endpoint(body)?)
+        },
+        56 => {
+            let fid = req_param_i64(req, 0, "food id")?
+            let item = unwrap_found(heem.storage.toggle_food_pin(fid)?, "food item not found")?
+            http.Response.json(200, item)
+        },
+        57 => {
+            let eid = req_param_i64(req, 0, "food log id")?
+            let body = req_json<heem.shared.UpdateFoodLogReqDto>(req)?
+            let entry = unwrap_found(heem.storage.update_food_log(eid, body)?, "food log entry not found")?
+            http.Response.json(200, entry)
+        },
+        58 => {
+            let body = req_json<heem.shared.CopyFoodItemsReqDto>(req)?
+            http.Response.json(200, heem.storage.copy_food_items(body)?)
+        },
+        59 => {
+            http.Response.json(200, heem.storage.list_food_recipes()?)
+        },
+        60 => {
+            let body = req_json<heem.shared.SaveRecipeReqDto>(req)?
+            http.Response.json(200, heem.storage.create_food_recipe(body)?)
+        },
+        61 => {
+            let rid = req_param_i64(req, 0, "recipe id")?
+            if !heem.storage.delete_food_recipe(rid)? {
+                fail ApiError.NotFound("recipe not found")
+            }
+            http.Response.json(200, DeleteResult { deleted: true })
+        },
+        62 => {
+            let rid = req_param_i64(req, 0, "recipe id")?
+            let body = req_json<heem.shared.LogRecipeReqDto>(req)?
+            let entry = unwrap_found(heem.storage.log_food_recipe(rid, body)?, "recipe not found")?
+            http.Response.json(200, entry)
+        },
+        63 => {
+            let body = req_json<heem.storage.ExportPayload>(req)?
+            http.Response.json(200, heem.storage.restore_export_backup(body)?)
         },
 
         // Static pure-Blood WASM frontend & PWA metadata

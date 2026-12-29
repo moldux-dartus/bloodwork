@@ -24,6 +24,24 @@ pub fn enqueue_initial_sync(mut m: AppModel) {
     enqueue_food_14d_refresh(mut m)
     enqueue_food_search(mut m)
     enqueue_nutr_settings_refresh(mut m)
+    enqueue_food_recipes_refresh(mut m)
+}
+
+priv fn enqueue_food_recipes_refresh(mut m: AppModel) {
+    let id = next_id(mut m)
+    m.pending_recipes_id = id
+    push_http_get(mut m, id, "/api/nutrition/recipes")
+}
+
+priv fn enqueue_copy_src_refresh(mut m: AppModel) {
+    let id = next_id(mut m)
+    m.pending_copy_src_id = id
+    let path = if m.food_copy_date.trim().len() > 0u64 {
+        "/api/nutrition/day?date=${m.food_copy_date.trim()}"
+    } else {
+        "/api/nutrition/day"
+    }
+    push_http_get(mut m, id, path)
 }
 
 priv fn enqueue_nutr_settings_refresh(mut m: AppModel) {
@@ -409,6 +427,7 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
                 enqueue_food_day_refresh(mut m)
                 enqueue_food_14d_refresh(mut m)
                 enqueue_food_search(mut m)
+                enqueue_food_recipes_refresh(mut m)
                 let e_id = next_id(mut m)
                 m.pending_exercises_id = e_id
                 push_http_get(mut m, e_id, "/api/exercises")
@@ -740,6 +759,49 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
             m.nutr_vision_status = res.message
         } catch {
             std.json.Bad { .. } => { m.nutr_vision_status = "Invalid test response" },
+        }
+        return
+    }
+    if m.pending_recipes_id != 0 && req_id == m.pending_recipes_id {
+        m.pending_recipes_id = 0
+        if ok && status >= 200 && status < 300 {
+            try {
+                let items = std.json.decode<Vec<heem.shared.FoodRecipeDto>>(body)?
+                m.food_recipes = items
+            } catch {
+                std.json.Bad { .. } => { m.status_note = "Could not parse recipes" },
+            }
+        }
+        return
+    }
+    if m.pending_copy_src_id != 0 && req_id == m.pending_copy_src_id {
+        m.pending_copy_src_id = 0
+        if ok && status >= 200 && status < 300 {
+            try {
+                let fd = std.json.decode<heem.shared.FoodDayResDto>(body)?
+                m.food_copy_entries = fd.entries
+                m.food_copy_selected_ids = []
+            } catch {
+                std.json.Bad { .. } => { m.status_note = "Could not parse previous day log" },
+            }
+        }
+        return
+    }
+    if m.pending_backup_restore_id != 0 && req_id == m.pending_backup_restore_id {
+        m.pending_backup_restore_id = 0
+        if !ok || status < 200 || status >= 300 {
+            m.cfg_restore_status = "Restore failed (HTTP $status)"
+            return
+        }
+        try {
+            let res = std.json.decode<heem.shared.RestoreBackupResDto>(body)?
+            m.cfg_restore_status = "Restored ${res.bodyweight_imported} weight · ${res.food_logs_imported} food logs"
+            m.cfg_restore_text = ""
+            enqueue_bw_refresh(mut m)
+            enqueue_food_day_refresh(mut m)
+            enqueue_food_14d_refresh(mut m)
+        } catch {
+            std.json.Bad { .. } => { m.cfg_restore_status = "Could not parse restore response" },
         }
         return
     }

@@ -1,6 +1,6 @@
 Package {
     name: "heem_server"
-    version: "0.3.0"
+    version: "0.4.0"
     entry: "heem.main"
     deps: [
         Dep { name: "heem_shared", source: .Path { path: "../shared" } }

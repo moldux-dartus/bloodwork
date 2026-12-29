@@ -363,3 +363,58 @@ test "normalize_barcode and parse_nutrition_label_text handle single-line, split
     let r3 = parse_nutrition_label_text("", "")
     assert r3.calories == 0 && r3.warning.len() > 0u64
 }
+
+test "estimate_tdee computes deficit/surplus expenditure and gates on data sufficiency" {
+    let d0 = parse_ymd_to_epoch_days("2026-12-16") ?? 0
+    let bw: Vec<BodyweightPoint> = [
+        BodyweightPoint { id: 1, measured_date: "2026-12-16", epoch_days: d0, weight_x100: 18500, avg7_x100: 18500, notes: "" },
+        BodyweightPoint { id: 2, measured_date: "2026-12-29", epoch_days: d0 + 13, weight_x100: 18370, avg7_x100: 18370, notes: "" }, // -1.3 lb in 13d -> -350 kcal/d
+    ]
+    let food: Vec<FoodDayTotalsDto> = []
+    for i in 0..12 {
+        let day_s = epoch_days_to_ymd(d0 + i.to_i64())
+        food.push(FoodDayTotalsDto { log_date: day_s, calories: 2200, entry_count: 3 })
+    }
+    let est = estimate_tdee(bw.view_of(), food.view_of())
+    assert est.available
+    assert est.avg_intake_kcal == 2200
+    assert est.tdee_kcal == 2550
+    assert est.daily_balance_kcal == -350
+    assert est.weekly_rate_x100 == -70
+    assert est.confidence_code == 3
+
+    // Too few food days (< 5) -> unavailable
+    let few_food: Vec<FoodDayTotalsDto> = [
+        FoodDayTotalsDto { log_date: "2026-12-28", calories: 2200, entry_count: 3 },
+        FoodDayTotalsDto { log_date: "2026-12-29", calories: 2200, entry_count: 3 },
+    ]
+    assert !estimate_tdee(bw.view_of(), few_food.view_of()).available
+
+    // Insufficient weight span (< 7d) -> unavailable
+    let short_bw: Vec<BodyweightPoint> = [
+        BodyweightPoint { id: 1, measured_date: "2026-12-26", epoch_days: d0 + 10, weight_x100: 18400, avg7_x100: 18400, notes: "" },
+        BodyweightPoint { id: 2, measured_date: "2026-12-29", epoch_days: d0 + 13, weight_x100: 18370, avg7_x100: 18370, notes: "" },
+    ]
+    assert !estimate_tdee(short_bw.view_of(), food.view_of()).available
+}
+
+test "compute_exercise_progression reverses chronologically and calculates Epley 1RM" {
+    let rounds: Vec<HistoryRoundDto> = [
+        HistoryRoundDto {
+            session_id: 3, workout_log_id: 3, exercise_id: 1, exercise_name: "Squat", rel_day: 1, cycle_number: 3, round_index: 1, completed_at: 300, notes: "", summary: "1 @ 265",
+            sets: [SetEntry { reps: 1, weight_x100: 26500, completed: true }],
+        },
+        HistoryRoundDto {
+            session_id: 2, workout_log_id: 2, exercise_id: 1, exercise_name: "Squat", rel_day: 1, cycle_number: 2, round_index: 1, completed_at: 200, notes: "", summary: "",
+            sets: [SetEntry { reps: 5, weight_x100: 20000, completed: false }], // skipped (incomplete)
+        },
+        HistoryRoundDto {
+            session_id: 1, workout_log_id: 1, exercise_id: 1, exercise_name: "Squat", rel_day: 1, cycle_number: 1, round_index: 1, completed_at: 100, notes: "", summary: "6 @ 200",
+            sets: [SetEntry { reps: 6, weight_x100: 20000, completed: true }],
+        },
+    ]
+    let pts = compute_exercise_progression(rounds.view_of())
+    assert pts.len() == 2
+    assert pts[0].cycle_number == 1 && pts[0].top_weight_x100 == 20000 && pts[0].est_1rm_x100 == 24000
+    assert pts[1].cycle_number == 3 && pts[1].top_weight_x100 == 26500 && pts[1].est_1rm_x100 == 26500
+}

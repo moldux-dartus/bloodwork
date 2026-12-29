@@ -6,7 +6,7 @@ priv fn sample_today_json() -> str {
 
 test "AppModel full Milestone 1 logging, offline queue, swap, settings, and headless render" {
     let m = AppModel.new("")
-    assert m.pending_cmds.len() == 10
+    assert m.pending_cmds.len() == 11
 
     // Hydrate cached Today + show_info via apply_init_state
     m.apply_init_state(InitStateDto {
@@ -660,5 +660,53 @@ test "Food tab: goals, quick add, search/select/log food, copy prev, back stack,
     assert !m.nutr_vision_testing && m.nutr_vision_status == "Connected (inkling-2-mini)"
 
     m.show_settings = true
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    // Phase 3: pinned food, tap-to-edit entry, selective copy drawer, recipes, exercise progression, backup restore
+    m.show_settings = false
+    m.tab = .Food
+    let _ = app_on(mut m, .OpenFoodPicker, ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .ToggleFoodPin(1), ui.Cmds.new<Msg>())
+    let pinned_1 = for f in m.food_results {
+        if f.id == 1 { break f.is_pinned }
+    } else {
+        false
+    }
+    assert pinned_1
+    let _ = app_on(mut m, .SetFoodPickerTab(.Recipes), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .ToggleNewRecipe, ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .AddFoodToRecipeDraft(1), ui.Cmds.new<Msg>())
+    assert m.recipe_draft_items.len() == 1
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+    let _ = app_on(mut m, .CloseFoodPicker, ui.Cmds.new<Msg>())
+
+    let _ = app_on(mut m, .ToggleCopyDrawer, ui.Cmds.new<Msg>())
+    assert m.food_copy_open
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+    assert m.handle_back()
+    assert !m.food_copy_open
+
+    m.tab = .History
+    m.history_mode = .ByExercise
+    m.history_exercise_id = 1
+    m.history_exercise_name = "Barbell Back Squat"
+    m.history_rounds = [
+        heem.shared.HistoryRoundDto {
+            session_id: 2, workout_log_id: 2, exercise_id: 1, exercise_name: "Barbell Back Squat", rel_day: 1, cycle_number: 2, round_index: 1, completed_at: 200, notes: "", summary: "6 @ 225",
+            sets: [heem.shared.SetEntry { reps: 6, weight_x100: 22500, completed: true }],
+        },
+        heem.shared.HistoryRoundDto {
+            session_id: 1, workout_log_id: 1, exercise_id: 1, exercise_name: "Barbell Back Squat", rel_day: 1, cycle_number: 1, round_index: 1, completed_at: 100, notes: "", summary: "6 @ 205",
+            sets: [heem.shared.SetEntry { reps: 6, weight_x100: 20500, completed: true }],
+        },
+    ]
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+    let _ = app_on(mut m, .ToggleHistory1rm, ui.Cmds.new<Msg>())
+    assert !m.history_show_1rm
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    m.show_settings = true
+    let _ = app_on(mut m, .ToggleBackupRestore, ui.Cmds.new<Msg>())
+    assert m.cfg_show_restore
     let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
 }

@@ -81,8 +81,8 @@ pub fn draw_bodyweight(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     // --- Top: Bodyweight Graph (Raw Dotted + 7-Day Moving Avg Solid + Pulsing Glow Dot) ---
     draw_bw_graph_card(m, all_pts.view_of(), p, mut v)
 
-    // --- 14-Day Nutrition Review (Calories & Macros alongside Bodyweight Trend) ---
-    draw_nutrition_14d_card(m, p, mut v)
+    // --- 14-Day Nutrition Review & Read-Only TDEE alongside Bodyweight Trend ---
+    draw_nutrition_14d_card(m, all_pts.view_of(), p, mut v)
 
     // --- Middle: Entry Dialogue (prepopulated with last weight & today's date) ---
     let (step_hv, step_pr) = serum.hover_pair(p.surface, p.text)
@@ -550,7 +550,7 @@ priv fn draw_bw_graph_card(
     }
 }
 
-priv fn draw_nutrition_14d_card(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
+priv fn draw_nutrition_14d_card(m: AppModel, bw_pts: [heem.shared.BodyweightPoint], p: serum.Palette, mut v: ui.View<Msg>) {
     let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
     let stat_st = v.style(ui.Style { font: font_mono(18.0), color: .Some(p.text) })
     let avg_st = v.style(ui.Style { font: font_mono(12.5), color: .Some(p.muted) })
@@ -644,6 +644,36 @@ priv fn draw_nutrition_14d_card(m: AppModel, p: serum.Palette, mut v: ui.View<Ms
             v.text("bw_n14_gl", "⋯ Goal: ${heem.shared.format_kcal(goal_kcal)} kcal", lbl_st)
             v.space()
             v.text("bw_n14_tot", "${heem.shared.format_kcal(s14.total_calories)} total", lbl_st)
+        }
+
+        // --- Read-Only Estimated Expenditure (TDEE) ---
+        serum.hairline(mut v, "bw_tdee_hr", p)
+        let est = heem.shared.estimate_tdee(bw_pts, s14.days.view_of())
+        if est.available {
+            let (conf_lbl, conf_tone): (str, serum.components.BadgeTone) = match est.confidence_code {
+                3 => ("High", .Ok),
+                2 => ("Med", .Warn),
+                _ => ("Low", .Neutral),
+            }
+            let bal_txt = if est.daily_balance_kcal > 0 { "+${est.daily_balance_kcal}/d" } else { "${est.daily_balance_kcal}/d" }
+            let rate_txt = "${heem.shared.format_bw_delta_x100(est.weekly_rate_x100)} lb/wk"
+            v.row("bw_tdee_h", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 6.0 }) { mut v =>
+                v.text("bw_tdee_l", "EST. EXPENDITURE (TDEE)", lbl_st)
+                v.space()
+                serum.components.badge(mut v, "bw_tdee_cb", conf_lbl, conf_tone, p)
+            }
+            v.row("bw_tdee_s", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 16.0 }) { mut v =>
+                v.col("bw_tdee_kc", ui.Box { w: .Hug, h: .Hug, gap: 1.0 }) { mut v =>
+                    v.text("bw_tdee_kl", "EST. KCAL/D", lbl_st)
+                    v.text("bw_tdee_kv", heem.shared.format_kcal(est.tdee_kcal), stat_st)
+                }
+                v.col("bw_tdee_rc", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+                    v.text("bw_tdee_rl", "TREND · BALANCE", lbl_st)
+                    v.text("bw_tdee_rv", "$rate_txt · $bal_txt", avg_st)
+                }
+            }
+        } else {
+            v.text("bw_tdee_na", "Log 5+ food days & 7d+ trend weight to estimate TDEE (${est.logged_food_days} food days).", lbl_st)
         }
     }
 }

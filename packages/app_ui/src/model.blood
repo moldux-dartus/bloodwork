@@ -76,11 +76,21 @@ pub struct CardDraft {
 
 @derive(Eq, Show, std.Json)
 pub struct PlatformCmd {
-    pub kind: str,           // "http_req", "open_url", "save_storage"
+    pub kind: str,           // "http_req", "open_url", "save_storage", "scan_barcode", "scan_label"
     pub req_id: i64 = 0,
     pub method: str = "GET",
     pub target: str = "",
     pub body: str = "",
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ScanResultDto {
+    pub kind: str = "",      // "barcode", "label", "cancel", "error"
+    pub barcode: str = "",
+    pub ocr_text: str = "",
+    pub image_base64: str = "",
+    pub mime_type: str = "image/jpeg",
+    pub message: str = "",
 }
 
 @derive(Eq, Show, std.Json)
@@ -256,7 +266,18 @@ pub enum Msg {
     SetCustomFoodProt(str),
     SetCustomFoodCarb(str),
     SetCustomFoodFat(str),
+    SetCustomFoodBarcode(str),
     SubmitCustomFood,
+    ScanBarcode,
+    ScanNutritionLabel,
+    SearchFoodsOnline,
+    SelectOnlineFoodItem(i64),
+    SetNutrVisionUrl(str),
+    SetNutrVisionModel(str),
+    SetNutrVisionKey(str),
+    SetNutrUsdaKey(str),
+    SaveNutrSettings,
+    TestVisionEndpoint,
 }
 
 pub const STORAGE_KEY_SERVER_URL: str = "heem_server_url"
@@ -424,9 +445,25 @@ pub struct AppModel {
     pub custom_food_prot: str = "",
     pub custom_food_carb: str = "",
     pub custom_food_fat: str = "",
+    pub custom_food_barcode: str = "",
+    pub food_online_results: Vec<heem.shared.FoodItemDto> = [],
+    pub food_online_busy: bool = false,
+    pub food_scan_busy: bool = false,
+    pub food_scan_note: str = "",
+    pub nutr_vision_url: str = "",
+    pub nutr_vision_model: str = "",
+    pub nutr_vision_key: str = "",
+    pub nutr_usda_key: str = "",
+    pub nutr_vision_status: str = "",
+    pub nutr_vision_testing: bool = false,
     pub pending_food_day_id: i64 = 0,
     pub pending_food_14d_id: i64 = 0,
     pub pending_foods_id: i64 = 0,
+    pub pending_barcode_id: i64 = 0,
+    pub pending_online_search_id: i64 = 0,
+    pub pending_scan_label_id: i64 = 0,
+    pub pending_nutr_settings_id: i64 = 0,
+    pub pending_vision_test_id: i64 = 0,
     pub pending_cmds: Vec<PlatformCmd> = [],
 }
 

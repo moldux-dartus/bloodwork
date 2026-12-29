@@ -18,6 +18,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.Base64;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.WindowManager;
@@ -26,6 +27,8 @@ import org.bloodlang.ui.BloodView;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -54,7 +57,9 @@ public final class MainActivity extends Activity {
     private static final int EV_HTTP_RESP = 1001;
     private static final int EV_INIT_STATE = 1003;
     private static final int EV_ONLINE = 1004;
+    private static final int EV_SCAN_RESULT = 1005;
     private static final int REQ_NOTIF_PERM = 7101;
+    private static final int REQ_SCAN_FOOD = 7102;
     private static final long POLL_INTERVAL_MS = 32L;
 
     public static volatile boolean isForeground = false;
@@ -222,9 +227,87 @@ public final class MainActivity extends Activity {
                     if (secs > 0L) scheduleRestNotification(secs, body);
                 } else if ("cancel_rest_notif".equals(kind)) {
                     cancelRestNotification();
+                } else if ("scan_barcode".equals(kind)) {
+                    launchFoodScanner(FoodScannerActivity.MODE_BARCODE);
+                } else if ("scan_label".equals(kind)) {
+                    launchFoodScanner(FoodScannerActivity.MODE_LABEL);
                 }
             } catch (Exception ignored) {
             }
+        }
+    }
+
+    private void launchFoodScanner(String mode) {
+        try {
+            Intent intent = new Intent(this, FoodScannerActivity.class);
+            intent.putExtra(FoodScannerActivity.EXTRA_MODE, mode);
+            startActivityForResult(intent, REQ_SCAN_FOOD);
+        } catch (Exception e) {
+            deliverScanJson("{\"kind\":\"error\",\"message\":\"Could not launch scanner\"}");
+        }
+    }
+
+    private void deliverScanJson(String json) {
+        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        mainHandler.post(() -> {
+            if (bloodView != null) {
+                bloodView.postEvent(EV_SCAN_RESULT, bytes);
+                bloodView.requestFrame();
+            }
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_SCAN_FOOD) return;
+        if (resultCode != RESULT_OK || data == null) {
+            deliverScanJson("{\"kind\":\"cancel\"}");
+            return;
+        }
+        String kind = data.getStringExtra(FoodScannerActivity.RES_KIND);
+        if ("label".equals(kind)) {
+            String imgPath = data.getStringExtra(FoodScannerActivity.RES_IMAGE_FILE);
+            String ocr = data.getStringExtra(FoodScannerActivity.RES_OCR_TEXT);
+            httpExecutor.execute(() -> {
+                String b64 = "";
+                if (imgPath != null && !imgPath.isEmpty()) {
+                    File f = new File(imgPath);
+                    try (FileInputStream fis = new FileInputStream(f);
+                         ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+                        byte[] buf = new byte[4096];
+                        int n;
+                        while ((n = fis.read(buf)) != -1) bos.write(buf, 0, n);
+                        b64 = Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
+                    } catch (Exception ignored) {
+                    } finally {
+                        //noinspection ResultOfMethodCallIgnored
+                        f.delete();
+                    }
+                }
+                try {
+                    JSONObject obj = new JSONObject();
+                    obj.put("kind", "label");
+                    obj.put("ocr_text", ocr != null ? ocr : "");
+                    obj.put("image_base64", b64);
+                    obj.put("mime_type", "image/jpeg");
+                    deliverScanJson(obj.toString());
+                } catch (Exception ignored) {
+                    deliverScanJson("{\"kind\":\"error\",\"message\":\"Failed to pack label data\"}");
+                }
+            });
+            return;
+        }
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("kind", kind != null ? kind : "error");
+            String bc = data.getStringExtra(FoodScannerActivity.RES_BARCODE);
+            String msg = data.getStringExtra(FoodScannerActivity.RES_MESSAGE);
+            if (bc != null) obj.put("barcode", bc);
+            if (msg != null) obj.put("message", msg);
+            deliverScanJson(obj.toString());
+        } catch (Exception ignored) {
+            deliverScanJson("{\"kind\":\"error\",\"message\":\"Failed to read scan result\"}");
         }
     }
 
@@ -307,7 +390,7 @@ public final class MainActivity extends Activity {
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod(verb);
                 conn.setConnectTimeout(8000);
-                conn.setReadTimeout(12000);
+                conn.setReadTimeout(urlStr.contains("/scan-label") ? 125000 : 12000);
                 if (!"GET".equals(verb) && !"HEAD".equals(verb)) {
                     conn.setRequestProperty("Content-Type", "application/json");
                     if (reqBody != null && !reqBody.isEmpty()) {

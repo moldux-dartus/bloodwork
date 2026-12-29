@@ -9,6 +9,7 @@ extern service Bridge {
 priv const EV_HTTP_RESP: i32 = 1001i32
 priv const EV_INIT_STATE: i32 = 1003i32
 priv const EV_ONLINE: i32 = 1004i32
+priv const EV_SCAN_RESULT: i32 = 1005i32
 
 struct Slot {
     surface: ui.android.Surface<heem.ui.Msg>,
@@ -209,6 +210,11 @@ pub fn blood_android_event(
         } else if a == EV_ONLINE {
             slot.model.on_network_online()
             slot.surface.inner.window.invalidate()
+        } else if a == EV_SCAN_RESULT {
+            if decode_utf8_opt(text) is .Some(payload) && payload.len() > 0 {
+                heem.ui.apply_scan_result(mut slot.model, payload)
+                slot.surface.inner.window.invalidate()
+            }
         } else if a == EV_INIT_STATE {
             if decode_utf8_opt(text) is .Some(payload) && payload.len() > 0 {
                 try {

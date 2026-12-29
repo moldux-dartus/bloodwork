@@ -266,4 +266,15 @@ pub fn heem_set_insets(handle: u64, top: f32, bottom: f32) -> u32 {
     1u32
 }
 
+@export("heem_deliver_scan")
+pub fn heem_deliver_scan(handle: u64, payload: [u8]) -> u32 {
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    if decode_utf8_opt(payload) is .Some(text) && text.len() > 0 {
+        heem.ui.apply_scan_result(mut slot.model, text)
+        slot.surface.win.invalidate()
+    }
+    std.hot.box_put<Slot>(handle, move slot)
+    1u32
+}
+
 pub fn main() -> u8 { 0u8 }

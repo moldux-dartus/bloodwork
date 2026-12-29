@@ -893,3 +893,49 @@ test "nutrition USDA seeding, FTS5 search, goals, chronological logs, copy-day, 
         assert export_all_json()?.food_logs.len() == 3
     }
 }
+
+test "nutrition settings persist and barcode lookup handles UPC-A and EAN-13 leading zeros" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+        init_db("seeds")?
+
+        let def_s = get_nutrition_settings()?
+        assert def_s.vision_url == "" && def_s.usda_api_key == ""
+
+        let saved = save_nutrition_settings(heem.shared.NutritionSettingsDto {
+            vision_url: " http://192.168.8.179:8080/v1 ",
+            vision_model: "inkling-2-mini",
+            vision_api_key: "",
+            usda_api_key: "demo",
+        })?
+        assert saved.vision_url == "http://192.168.8.179:8080/v1"
+        let reloaded = get_nutrition_settings()?
+        assert reloaded == saved
+
+        let ext1 = upsert_external_food(ExternalFoodSpec {
+            name: "Fairlife 2% Milk",
+            brand: "Fairlife",
+            barcode: "0081162002141",
+            source: "openfoodfacts",
+            serving_label: "1 cup",
+            serving_grams_x10: 2400,
+            kcal_per_100g: 50,
+            protein_x10_per_100g: 54,
+            carbs_x10_per_100g: 25,
+            fat_x10_per_100g: 21,
+        })?
+        // Deduplicates on barcode even with 12-digit UPC-A form
+        let ext2 = upsert_external_food(ExternalFoodSpec {
+            name: "Fairlife Duplicate",
+            brand: "Other",
+            barcode: "081162002141",
+            source: "usda_fdc",
+        })?
+        assert ext2.id == ext1.id
+
+        let hit12 = find_food_by_barcode("081162002141")?
+        assert hit12 is .Some(f12) && f12.id == ext1.id
+        let hit13 = find_food_by_barcode("0081162002141")?
+        assert hit13 is .Some(f13) && f13.id == ext1.id
+        assert find_food_by_barcode("999999999999")?.is_none()
+    }
+}

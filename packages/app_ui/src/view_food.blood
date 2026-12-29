@@ -271,12 +271,44 @@ priv fn draw_food_picker(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         )
     }
 
+    // --- Barcode & Nutrition Label Scanner Row ---
+    v.row("fp_scan_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        serum.components.button(
+            mut v,
+            "fp_scan_bc",
+            "Scan Barcode",
+            serum.components.ButtonSpec { kind: .Secondary, size: .Sm, fill: true },
+            p,
+            .ScanBarcode,
+        )
+        serum.components.button(
+            mut v,
+            "fp_scan_lbl",
+            "Scan Label",
+            serum.components.ButtonSpec { kind: .Secondary, size: .Sm, fill: true },
+            p,
+            .ScanNutritionLabel,
+        )
+    }
+
+    if m.food_scan_note.len() > 0u64 {
+        let note_st = v.style(ui.Style { font: font_mono(10.5), color: .Some(if m.food_scan_busy { p.muted } else { p.accent }) })
+        v.text("fp_scan_note", m.food_scan_note, note_st)
+    }
+
     if m.food_show_custom {
         serum.components.card(mut v, "fp_ccard", "Create Custom Food", "Macros per serving (stored locally).", p) { mut v =>
             let nspec = ui.FieldSpec { w: .Fill, h: .Fixed(36.0), font: .Some(font_body(13.0)), style: f_st }
             let mspec = ui.FieldSpec { w: .Fill, h: .Fixed(36.0), font: .Some(font_mono(13.0)), style: f_st }
             v.field("cf_name", "Food name", m.custom_food_name, nspec) { move t => Msg.SetCustomFoodName(move t) }
             v.field("cf_brand", "Brand (optional)", m.custom_food_brand, nspec) { move t => Msg.SetCustomFoodBrand(move t) }
+            v.row("cf_bcr", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .End }) { mut v =>
+                v.col("cf_bcc", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("cf_bcl", "BARCODE (OPTIONAL)", lbl_st)
+                    v.field("cf_bc", "UPC / EAN", m.custom_food_barcode, mspec) { move t => Msg.SetCustomFoodBarcode(move t) }
+                }
+                serum.components.button(mut v, "cf_scan_lbl", "Scan Label", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .ScanNutritionLabel)
+            }
             v.row("cf_sr", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
                 v.col("cf_slc", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
                     v.text("cf_sll", "SERVING LABEL", lbl_st)
@@ -315,7 +347,14 @@ priv fn draw_food_picker(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         let grams = heem.shared.compute_grams_x10(f, qty, m.food_unit_mode)
         let (sk, sp, sc, sf) = heem.shared.scale_food_macros(f, grams)
 
-        serum.components.card(mut v, "fp_sel_card", f.name, "${f.serving_label} · ${heem.shared.format_x10(f.serving_grams_x10)} g", p) { mut v =>
+        let g_str = heem.shared.format_x10(f.serving_grams_x10)
+        let g_lbl = "$g_str g"
+        let sub_lbl = if f.serving_label == g_lbl || f.serving_label.contains("${g_str}g") {
+            f.serving_label.clone()
+        } else {
+            "${f.serving_label} · $g_lbl"
+        }
+        serum.components.card(mut v, "fp_sel_card", f.name, sub_lbl, p) { mut v =>
             v.row("fp_units", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
                 draw_unit_chip("fpu_srv", "Serving", "serving", m.food_unit_mode == "serving", p, mut v)
                 draw_unit_chip("fpu_g", "Grams", "g", m.food_unit_mode == "g", p, mut v)
@@ -337,15 +376,46 @@ priv fn draw_food_picker(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         serum.components.button(mut v, "fp_sgo", "Go", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .SearchFoodsNow)
     }
 
+    if m.food_search.trim().len() >= 2u64 {
+        serum.components.button(
+            mut v,
+            "fp_online_btn",
+            if m.food_online_busy { "Searching..." } else { "Search Online (OFF & USDA)" },
+            serum.components.ButtonSpec { kind: .Ghost, size: .Sm, fill: true },
+            p,
+            .SearchFoodsOnline,
+        )
+    }
+
     if m.status_note.len() > 0u64 {
         v.text("fp_err", m.status_note, err_st)
     }
 
-    v.text("fp_rlbl", if m.food_search.trim().len() > 0u64 { "RESULTS" } else { "RECENT & STAPLES" }, lbl_st)
+    if m.food_online_results.len() > 0u64 {
+        v.text("fp_olbl", "ONLINE RESULTS", lbl_st)
+        for i in 0u64..m.food_online_results.len() {
+            let f = m.food_online_results[i]
+            let fid = f.id
+            let src_tag = if f.source == "openfoodfacts" { "OFF" } else if f.source == "usda_fdc" { "USDA" } else { "WEB" }
+            let (sk, sp, sc, sf) = heem.shared.scale_food_macros(f, f.serving_grams_x10)
+            let row_st = v.style(serum.interactive_surface_style(p, p.raised, p.text, 9.0, 10.0))
+            let sub = "$src_tag · $sk kcal · P ${heem.shared.format_x10(sp)} · C ${heem.shared.format_x10(sc)} · F ${heem.shared.format_x10(sf)} / ${f.serving_label}"
+            v.row("fpo_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
+                v.on_click(.SelectOnlineFoodItem(fid))
+                v.col("fpoc_$i", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                    v.text("fpon_$i", f.name, val_st)
+                    v.text("fpos_$i", sub, lbl_st)
+                }
+                v.text("fpop_$i", "+", accent_st)
+            }
+        }
+    }
+
+    v.text("fp_rlbl", if m.food_search.trim().len() > 0u64 { "LOCAL RESULTS" } else { "RECENT & STAPLES" }, lbl_st)
 
     if m.food_results.len() == 0u64 {
         serum.components.card(mut v, "fp_none", "", "", p) { mut v =>
-            v.text("fp_nt", "No matching foods. Try another search or tap + Custom to add it.", muted_st)
+            v.text("fp_nt", "No local matches. Try Search Online, Scan Barcode, or + Custom.", muted_st)
         }
         return
     }

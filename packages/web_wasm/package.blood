@@ -33,6 +33,7 @@ Package {
             "heem_init_state",
             "heem_online",
             "heem_set_insets",
+            "heem_deliver_scan",
         ]
         common: Link { ld_flags: ["--export-memory"] }
     }

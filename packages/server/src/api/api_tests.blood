@@ -360,6 +360,47 @@ test "API health, programs, workout save, idempotency, history, and export" {
             let del_resp = http.call(.Delete, "/api/nutrition/logs/${fl.id}")
             assert del_resp.status == 200
             assert std.json.decode<heem.shared.FoodDayResDto>(resp_text(http.call(.Get, "/api/nutrition/day?date=2026-12-29"))?)?.entries.len() == 0
+
+            // Nutrition Phase 2 settings, local barcode lookup, and offline OCR scan-label
+            let s_get = http.call(.Get, "/api/nutrition/settings")
+            assert s_get.status == 200
+            let s_put = http.call(.Put, "/api/nutrition/settings", "", r#"{"vision_url":"","vision_model":"inkling-2-mini","vision_api_key":"","usda_api_key":""}"#)
+            assert s_put.status == 200
+            let s_dec = std.json.decode<heem.shared.NutritionSettingsDto>(resp_text(s_put)?)?
+            assert s_dec.vision_model == "inkling-2-mini"
+
+            let cf = http.call(.Post, "/api/foods", "", r#"{"name":"Test Bar","brand":"Heem","barcode":"012345678905","serving_label":"1 bar","serving_grams_x10":600,"calories":210,"protein_x10":200,"carbs_x10":220,"fat_x10":70,"per_serving":true}"#)
+            assert cf.status == 200
+            let bc = http.call(.Get, "/api/foods/barcode/0012345678905")
+            assert bc.status == 200
+            let bc_res = std.json.decode<heem.shared.BarcodeLookupResDto>(resp_text(bc)?)?
+            assert bc_res.found && bc_res.source == "local"
+
+            let ocr_resp = http.call(.Post, "/api/nutrition/scan-label", "", r#"{"ocr_text":"Serving size 1 bar (60g)\nCalories 210\nTotal Fat 7g\nTotal Carbohydrate 22g\nProtein 20g","barcode":"012345678905"}"#)
+            assert ocr_resp.status == 200
+            let ocr_res = std.json.decode<heem.shared.ScanLabelResDto>(resp_text(ocr_resp)?)?
+            assert ocr_res.mode == "on_device_ocr" && ocr_res.calories == 210 && ocr_res.protein_x10 == 200 && ocr_res.serving_grams_x10 == 600
         }
     }
+}
+
+test "online food JSON parsers handle Open Food Facts, USDA FDC, models, and fenced Vision AI output" {
+    let off_prod = r#"{"product":{"product_name":"Coca-Cola","brands":"Coca-Cola, TCCC","code":"0049000006346","serving_size":"355 ml","serving_quantity":355,"nutriments":{"energy-kcal_100g":39.4,"proteins_100g":0,"carbohydrates_100g":11.0,"fat_100g":0}}}"#
+    let p_opt = parse_off_product(off_prod, "")
+    assert p_opt is .Some(p) && p.name == "Coca-Cola" && p.brand == "Coca-Cola" && p.serving_grams_x10 == 3550 && p.kcal_per_100g == 39 && p.carbs_x10_per_100g == 110
+
+    let off_search = r#"{"products":[{"product_name":"Fairlife Whole Milk","brands":"fairlife","code":"0811620021951","nutriments":{"energy-kj_100g":260,"proteins_100g":5.4,"carbohydrates_100g":2.5,"fat_100g":3.3}}]}"#
+    let off_list = parse_off_search(off_search)
+    assert off_list.len() == 1 && off_list[0].kcal_per_100g == 62 && off_list[0].protein_x10_per_100g == 54
+
+    let usda = r#"{"foods":[{"description":"Fairlife Milk","brandName":"fairlife","gtinUpc":"00811620021418","servingSize":240,"servingSizeUnit":"g","foodNutrients":[{"nutrientId":1008,"value":41.7},{"nutrientId":1003,"value":5.42},{"nutrientId":1004,"value":1.04},{"nutrientId":1005,"value":2.5}]}]}"#
+    let u_list = parse_usda_search(usda)
+    assert u_list.len() == 1 && u_list[0].source == "usda_fdc" && u_list[0].kcal_per_100g == 42 && u_list[0].protein_x10_per_100g == 54 && u_list[0].serving_grams_x10 == 2400
+
+    assert parse_models_first_id(r#"{"data":[{"id":"inkling-2-mini"}]}"#) is .Some(m1) && m1 == "inkling-2-mini"
+    assert parse_models_first_id(r#"{"models":[{"name":"llama-vision"}]}"#) is .Some(m2) && m2 == "llama-vision"
+
+    let fenced = "Here you go:\n```json\n{\"name\":\"Protein Milk\",\"brand\":\"Fairlife\",\"serving_label\":\"1 cup\",\"serving_grams\":240,\"calories\":150,\"protein_g\":13,\"carbs_g\":6,\"fat_g\":2.5}\n```"
+    let v_opt = parse_vision_label_json(fenced, "081162002141")
+    assert v_opt is .Some(v) && v.mode == "vision_ai" && v.name == "Protein Milk" && v.calories == 150 && v.protein_x10 == 130 && v.fat_x10 == 25 && v.serving_grams_x10 == 2400
 }

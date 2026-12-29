@@ -442,3 +442,109 @@ pub fn get_food_summary_14d(
     }
     heem.shared.compute_14d_summary(end_date, daily.view_of())
 }
+
+pub struct ExternalFoodSpec {
+    pub name: str,
+    pub brand: str = "",
+    pub barcode: str = "",
+    pub source: str = "openfoodfacts",
+    pub serving_label: str = "100 g",
+    pub serving_grams_x10: i64 = 1000,
+    pub kcal_per_100g: i64 = 0,
+    pub protein_x10_per_100g: i64 = 0,
+    pub carbs_x10_per_100g: i64 = 0,
+    pub fat_x10_per_100g: i64 = 0,
+}
+
+priv fn read_setting_val(key: str) -> str needs { sql.Db } fails { sql.Error } {
+    sql"SELECT value FROM app_settings WHERE key = $key".scalar_opt<str>()? ?? ""
+}
+
+priv fn write_setting_val(key: str, val: str, ts: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO app_settings(key, value, updated_at) VALUES($key, $val, $ts) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at".exec()?
+    ()
+}
+
+pub fn get_nutrition_settings() -> heem.shared.NutritionSettingsDto needs { sql.Db } fails { sql.Error } {
+    heem.shared.NutritionSettingsDto {
+        vision_url: read_setting_val("nutrition_vision_url")?,
+        vision_model: read_setting_val("nutrition_vision_model")?,
+        vision_api_key: read_setting_val("nutrition_vision_api_key")?,
+        usda_api_key: read_setting_val("nutrition_usda_api_key")?,
+    }
+}
+
+pub fn save_nutrition_settings(
+    req: heem.shared.NutritionSettingsDto,
+) -> heem.shared.NutritionSettingsDto needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let ts = now_epoch_sec()
+    let clean = heem.shared.NutritionSettingsDto {
+        vision_url: req.vision_url.trim(),
+        vision_model: req.vision_model.trim(),
+        vision_api_key: req.vision_api_key.trim(),
+        usda_api_key: req.usda_api_key.trim(),
+    }
+    sql.tx_write<i64>({ mut tx: sql.Tx =>
+        provide { sql.InTx(tx.id()) } {
+            write_setting_val("nutrition_vision_url", clean.vision_url, ts)?
+            write_setting_val("nutrition_vision_model", clean.vision_model, ts)?
+            write_setting_val("nutrition_vision_api_key", clean.vision_api_key, ts)?
+            write_setting_val("nutrition_usda_api_key", clean.usda_api_key, ts)?
+            0
+        }
+    })?
+    clean
+}
+
+/// Finds a food by normalized barcode, handling UPC-A (12-digit) <-> EAN-13 (13-digit leading zero).
+pub fn find_food_by_barcode(raw_code: str) -> Option<heem.shared.FoodItemDto> needs { sql.Db } fails { sql.Error } {
+    let code = heem.shared.normalize_barcode(raw_code)
+    if code.len() == 0u64 { return .None }
+    let alt = if code.len() == 12u64 {
+        "0$code"
+    } else if code.len() == 13u64 && code.byte(0u64) == 48u8 {
+        code[1u64..13u64].clone()
+    } else {
+        ""
+    }
+    let exact = sql"SELECT id, name, brand, barcode, source, serving_label, serving_grams_x10, kcal_per_100g, protein_x10_per_100g, carbs_x10_per_100g, fat_x10_per_100g, use_count, last_used_at FROM food_items WHERE barcode = $code AND barcode != '' ORDER BY id DESC LIMIT 1".query_opt<FoodItemRow>()?
+    if exact is .Some(r) { return .Some(r.to_dto()) }
+    if alt.len() > 0u64 {
+        let alt_row = sql"SELECT id, name, brand, barcode, source, serving_label, serving_grams_x10, kcal_per_100g, protein_x10_per_100g, carbs_x10_per_100g, fat_x10_per_100g, use_count, last_used_at FROM food_items WHERE barcode = $alt AND barcode != '' ORDER BY id DESC LIMIT 1".query_opt<FoodItemRow>()?
+        if alt_row is .Some(r) { return .Some(r.to_dto()) }
+    }
+    .None
+}
+
+/// Caches an external food item (Open Food Facts / USDA FDC) into SQLite without creating duplicates.
+pub fn upsert_external_food(spec: ExternalFoodSpec) -> heem.shared.FoodItemDto needs { sql.Db } fails { sql.Error } {
+    let name = spec.name.trim()
+    if name.len() == 0u64 { fail sql.Error.Usage }
+    let brand = spec.brand.trim()
+    let barcode = heem.shared.normalize_barcode(spec.barcode)
+    if barcode.len() > 0u64 {
+        if find_food_by_barcode(barcode)? is .Some(existing) {
+            return existing
+        }
+    }
+    let source = if spec.source.trim().len() > 0u64 { spec.source.trim() } else { "openfoodfacts" }
+    let by_name = sql"SELECT id, name, brand, barcode, source, serving_label, serving_grams_x10, kcal_per_100g, protein_x10_per_100g, carbs_x10_per_100g, fat_x10_per_100g, use_count, last_used_at FROM food_items WHERE name = $name AND brand = $brand AND source = $source LIMIT 1".query_opt<FoodItemRow>()?
+    if by_name is .Some(r) {
+        return r.to_dto()
+    }
+    let sg = if spec.serving_grams_x10 > 0 { spec.serving_grams_x10 } else { 1000 }
+    let sl = if spec.serving_label.trim().len() > 0u64 { spec.serving_label.trim() } else { "100 g" }
+    let row = insert_food_row(InsertFoodSpec {
+        name,
+        brand,
+        barcode,
+        source,
+        serving_label: sl,
+        serving_grams_x10: sg,
+        kcal_per_100g: spec.kcal_per_100g,
+        protein_x10_per_100g: spec.protein_x10_per_100g,
+        carbs_x10_per_100g: spec.carbs_x10_per_100g,
+        fat_x10_per_100g: spec.fat_x10_per_100g,
+    })?
+    row.to_dto()
+}

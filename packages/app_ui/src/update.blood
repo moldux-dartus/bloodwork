@@ -1094,6 +1094,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         .SetCustomFoodProt(t) => { m.custom_food_prot = t }
         .SetCustomFoodCarb(t) => { m.custom_food_carb = t }
         .SetCustomFoodFat(t) => { m.custom_food_fat = t }
+        .SetCustomFoodBarcode(t) => { m.custom_food_barcode = t }
         .SubmitCustomFood => {
             let name = m.custom_food_name.trim()
             if name.len() == 0u64 {
@@ -1111,6 +1112,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 mutation_id: next_mut_id(mut m),
                 name: name.clone(),
                 brand: m.custom_food_brand.trim(),
+                barcode: heem.shared.normalize_barcode(m.custom_food_barcode),
                 serving_label: serv_lbl,
                 serving_grams_x10: serv_g,
                 calories: kcal,
@@ -1123,12 +1125,71 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.food_show_custom = false
             m.custom_food_name = ""
             m.custom_food_brand = ""
+            m.custom_food_barcode = ""
             m.custom_food_kcal = ""
             m.custom_food_prot = ""
             m.custom_food_carb = ""
             m.custom_food_fat = ""
+            m.food_scan_note = ""
             m.status_note = ""
             enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/foods", body: std.json.encode(req), reload_after: true })
+        }
+        .ScanBarcode => {
+            m.food_scan_note = ""
+            push_scan_cmd(mut m, "scan_barcode")
+        }
+        .ScanNutritionLabel => {
+            m.food_scan_note = ""
+            push_scan_cmd(mut m, "scan_label")
+        }
+        .SearchFoodsOnline => {
+            let q = url_encode_q(m.food_search)
+            if m.food_search.trim().len() < 2u64 {
+                m.food_scan_note = "Enter at least 2 characters to search online."
+                return move cmds
+            }
+            m.food_online_busy = true
+            m.food_scan_note = "Searching Open Food Facts & USDA..."
+            let rid = next_id(mut m)
+            m.pending_online_search_id = rid
+            push_http_get(mut m, rid, "/api/foods/search-online?q=$q")
+        }
+        .SelectOnlineFoodItem(fid) => {
+            for f in m.food_online_results {
+                if f.id == fid {
+                    m.food_selected = .Some(f.clone())
+                    m.food_unit_mode = "serving"
+                    m.food_qty_text = "1"
+                    m.food_show_custom = false
+                    break
+                }
+            }
+        }
+        .SetNutrVisionUrl(t) => { m.nutr_vision_url = t }
+        .SetNutrVisionModel(t) => { m.nutr_vision_model = t }
+        .SetNutrVisionKey(t) => { m.nutr_vision_key = t }
+        .SetNutrUsdaKey(t) => { m.nutr_usda_key = t }
+        .SaveNutrSettings => {
+            let req = heem.shared.NutritionSettingsDto {
+                vision_url: m.nutr_vision_url.trim(),
+                vision_model: m.nutr_vision_model.trim(),
+                vision_api_key: m.nutr_vision_key.trim(),
+                usda_api_key: m.nutr_usda_key.trim(),
+            }
+            m.nutr_vision_status = "Saved"
+            enqueue_mutation(mut m, MutationSpec { method: "PUT", path: "/api/nutrition/settings", body: std.json.encode(req), reload_after: false })
+        }
+        .TestVisionEndpoint => {
+            let req = heem.shared.VisionTestReqDto {
+                vision_url: m.nutr_vision_url.trim(),
+                vision_model: m.nutr_vision_model.trim(),
+                vision_api_key: m.nutr_vision_key.trim(),
+            }
+            m.nutr_vision_testing = true
+            m.nutr_vision_status = "Testing..."
+            let rid = next_id(mut m)
+            m.pending_vision_test_id = rid
+            push_http_req(mut m, rid, "POST", "/api/nutrition/vision-test", std.json.encode(req))
         }
     }
     move cmds

@@ -1,0 +1,703 @@
+namespace heem.api
+
+priv fn json_field(obj: std.json.Value, key: str) -> Option<std.json.Value> {
+    try {
+        .Some(obj.get(key)?)
+    } catch {
+        std.NotFound => .None,
+    }
+}
+
+priv fn json_str_field(obj: std.json.Value, key: str) -> str {
+    if json_field(obj, key) is .Some(v) {
+        v.as_str() ?? ""
+    } else {
+        ""
+    }
+}
+
+priv fn json_num_f64(v: std.json.Value) -> Option<f64> {
+    match v {
+        .Number { .. } => v.as_f64(),
+        .Str { value } => try {
+            .Some(std.json.decode<f64>(value.trim())?)
+        } catch {
+            std.json.Bad { .. } => .None,
+        },
+        _ => .None,
+    }
+}
+
+priv fn json_f64_field(obj: std.json.Value, key: str) -> Option<f64> {
+    if json_field(obj, key) is .Some(v) {
+        json_num_f64(v)
+    } else {
+        .None
+    }
+}
+
+priv fn json_decode_val(raw: str) -> Option<std.json.Value> {
+    try {
+        .Some(std.json.decode<std.json.Value>(raw)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+}
+
+priv fn round_nonneg_i64(x: f64) -> i64 {
+    if x <= 0.0 || x != x { return 0 }
+    if x > 200000.0 { return 200000 }
+    (x + 0.5).to_i64()
+}
+
+priv fn round_nonneg_x10(x: f64) -> i64 {
+    if x <= 0.0 || x != x { return 0 }
+    if x > 20000.0 { return 200000 }
+    (x * 10.0 + 0.5).to_i64()
+}
+
+priv fn extract_serving_grams_x10(serving_size: str, serving_qty: Option<f64>) -> i64 {
+    if serving_qty is .Some(q) && q > 0.0 && q < 10000.0 {
+        return round_nonneg_x10(q)
+    }
+    let parsed = heem.shared.parse_nutrition_label_text("Serving size $serving_size", "")
+    if parsed.serving_grams_x10 > 0 && parsed.serving_grams_x10 != 1000 {
+        return parsed.serving_grams_x10
+    }
+    1000
+}
+
+priv fn first_brand(raw: str) -> str {
+    let t = raw.trim()
+    if t.len() == 0u64 { return "" }
+    for part in t.split(",") {
+        let p = part.trim()
+        if p.len() > 0u64 { return p }
+    }
+    t
+}
+
+priv fn parse_off_product_obj(prod: std.json.Value, fallback_barcode: str) -> Option<heem.storage.ExternalFoodSpec> {
+    let name = json_str_field(prod, "product_name").trim()
+    if name.len() == 0u64 { return .None }
+    let brand = first_brand(json_str_field(prod, "brands"))
+    let code_raw = json_str_field(prod, "code")
+    let barcode = heem.shared.normalize_barcode(if code_raw.len() > 0u64 { code_raw } else { fallback_barcode })
+    let serving_size = json_str_field(prod, "serving_size").trim()
+    let serving_qty = json_f64_field(prod, "serving_quantity")
+    let sg_x10 = extract_serving_grams_x10(serving_size, serving_qty)
+    let sl = if serving_size.len() > 0u64 { serving_size } else if sg_x10 != 1000 { "${heem.shared.format_x10(sg_x10)} g" } else { "100 g" }
+
+    let kcal: i64 = 0
+    let prot: i64 = 0
+    let carb: i64 = 0
+    let fat: i64 = 0
+    if json_field(prod, "nutriments") is .Some(nutr) {
+        if json_f64_field(nutr, "energy-kcal_100g") is .Some(k) {
+            kcal = round_nonneg_i64(k)
+        } else if json_f64_field(nutr, "energy-kcal") is .Some(k2) {
+            kcal = round_nonneg_i64(k2)
+        } else if json_f64_field(nutr, "energy-kj_100g") is .Some(kj) {
+            kcal = round_nonneg_i64(kj / 4.184)
+        }
+        if json_f64_field(nutr, "proteins_100g") is .Some(p) {
+            prot = round_nonneg_x10(p)
+        }
+        if json_f64_field(nutr, "carbohydrates_100g") is .Some(c) {
+            carb = round_nonneg_x10(c)
+        }
+        if json_f64_field(nutr, "fat_100g") is .Some(f) {
+            fat = round_nonneg_x10(f)
+        }
+    }
+    if kcal == 0 && (prot > 0 || carb > 0 || fat > 0) {
+        kcal = (prot * 4 + carb * 4 + fat * 9 + 5) / 10
+    }
+    .Some(heem.storage.ExternalFoodSpec {
+        name,
+        brand,
+        barcode,
+        source: "openfoodfacts",
+        serving_label: sl,
+        serving_grams_x10: sg_x10,
+        kcal_per_100g: kcal,
+        protein_x10_per_100g: prot,
+        carbs_x10_per_100g: carb,
+        fat_x10_per_100g: fat,
+    })
+}
+
+pub fn parse_off_product(raw_json: str, fallback_barcode: str) -> Option<heem.storage.ExternalFoodSpec> {
+    let root = json_decode_val(raw_json)?
+    let prod = json_field(root, "product")?
+    parse_off_product_obj(prod, fallback_barcode)
+}
+
+pub fn parse_off_search(raw_json: str) -> Vec<heem.storage.ExternalFoodSpec> {
+    let out: Vec<heem.storage.ExternalFoodSpec> = []
+    let .Some(root) = json_decode_val(raw_json) else { return out }
+    let .Some(prods) = json_field(root, "products") else { return out }
+    match prods {
+        .List { items } => {
+            for i in 0u64..items.len() {
+                if out.len() >= 10u64 { break }
+                if parse_off_product_obj(items.get(i), "") is .Some(spec) {
+                    out.push(spec)
+                }
+            }
+        },
+        _ => {},
+    }
+    out
+}
+
+pub fn parse_usda_search(raw_json: str) -> Vec<heem.storage.ExternalFoodSpec> {
+    let out: Vec<heem.storage.ExternalFoodSpec> = []
+    let .Some(root) = json_decode_val(raw_json) else { return out }
+    let .Some(foods) = json_field(root, "foods") else { return out }
+    match foods {
+        .List { items } => {
+            for i in 0u64..items.len() {
+                if out.len() >= 10u64 { break }
+                let f = items.get(i)
+                let desc = json_str_field(f, "description").trim()
+                if desc.len() == 0u64 { continue }
+                let b1 = json_str_field(f, "brandName").trim()
+                let b2 = json_str_field(f, "brandOwner").trim()
+                let brand = if b1.len() > 0u64 { b1 } else { b2 }
+                let barcode = heem.shared.normalize_barcode(json_str_field(f, "gtinUpc"))
+                let s_size = json_f64_field(f, "servingSize")
+                let s_unit = json_str_field(f, "servingSizeUnit").trim()
+                let hh = json_str_field(f, "householdServingFullText").trim()
+                let sg_x10 = if s_size is .Some(sz) && sz > 0.0 && sz < 10000.0 {
+                    round_nonneg_x10(sz)
+                } else {
+                    1000
+                }
+                let sl = if hh.len() > 0u64 {
+                    hh
+                } else if s_size is .Some(sz) && sz > 0.0 {
+                    let u = if s_unit.len() > 0u64 { s_unit } else { "g" }
+                    "${heem.shared.format_x10(round_nonneg_x10(sz))} $u"
+                } else {
+                    "100 g"
+                }
+
+                let kcal: i64 = 0
+                let prot: i64 = 0
+                let carb: i64 = 0
+                let fat: i64 = 0
+                if json_field(f, "foodNutrients") is .Some(nutrs) {
+                    match nutrs {
+                        .List { items: n_items } => {
+                            for j in 0u64..n_items.len() {
+                                let n = n_items.get(j)
+                                let nid = if json_field(n, "nutrientId") is .Some(v) { v.as_i64() ?? 0 } else { 0 }
+                                let val = json_f64_field(n, "value") ?? 0.0
+                                if nid == 1008 { kcal = round_nonneg_i64(val) }
+                                else if nid == 1003 { prot = round_nonneg_x10(val) }
+                                else if nid == 1005 { carb = round_nonneg_x10(val) }
+                                else if nid == 1004 { fat = round_nonneg_x10(val) }
+                            }
+                        },
+                        _ => {},
+                    }
+                }
+                if kcal == 0 && (prot > 0 || carb > 0 || fat > 0) {
+                    kcal = (prot * 4 + carb * 4 + fat * 9 + 5) / 10
+                }
+                out.push(heem.storage.ExternalFoodSpec {
+                    name: desc,
+                    brand,
+                    barcode,
+                    source: "usda_fdc",
+                    serving_label: sl,
+                    serving_grams_x10: sg_x10,
+                    kcal_per_100g: kcal,
+                    protein_x10_per_100g: prot,
+                    carbs_x10_per_100g: carb,
+                    fat_x10_per_100g: fat,
+                })
+            }
+        },
+        _ => {},
+    }
+    out
+}
+
+pub fn parse_models_first_id(raw_json: str) -> Option<str> {
+    let root = json_decode_val(raw_json)?
+    if json_field(root, "data") is .Some(d) {
+        match d {
+            .List { items } => {
+                if items.len() > 0u64 {
+                    let id = json_str_field(items.get(0u64), "id").trim()
+                    if id.len() > 0u64 { return .Some(id) }
+                }
+            },
+            _ => {},
+        }
+    }
+    if json_field(root, "models") is .Some(ms) {
+        match ms {
+            .List { items } => {
+                if items.len() > 0u64 {
+                    let nm = json_str_field(items.get(0u64), "name").trim()
+                    if nm.len() > 0u64 { return .Some(nm) }
+                    let md = json_str_field(items.get(0u64), "model").trim()
+                    if md.len() > 0u64 { return .Some(md) }
+                }
+            },
+            _ => {},
+        }
+    }
+    .None
+}
+
+priv fn extract_json_object_slice(raw: str) -> str {
+    let bytes: [u8] = raw
+    let start: Option<u64> = .None
+    let end: Option<u64> = .None
+    for i in 0u64..bytes.len() {
+        if bytes[i] == 123u8 && start.is_none() {
+            start = .Some(i)
+        }
+        if bytes[i] == 125u8 {
+            end = .Some(i)
+        }
+    }
+    if start is .Some(s) && end is .Some(e) && e > s {
+        raw[s..e + 1u64].clone()
+    } else {
+        raw.trim()
+    }
+}
+
+pub fn parse_vision_label_json(raw_content: str, fallback_barcode: str) -> Option<heem.shared.ScanLabelResDto> {
+    let slice = extract_json_object_slice(raw_content)
+    let obj = json_decode_val(slice)?
+    let name = json_str_field(obj, "name").trim()
+    let brand = json_str_field(obj, "brand").trim()
+    let serving_label = json_str_field(obj, "serving_label").trim()
+    let serving_grams = json_f64_field(obj, "serving_grams") ?? 100.0
+    let calories = round_nonneg_i64(json_f64_field(obj, "calories") ?? 0.0)
+    let protein_x10 = round_nonneg_x10(json_f64_field(obj, "protein_g") ?? 0.0)
+    let carbs_x10 = round_nonneg_x10(json_f64_field(obj, "carbs_g") ?? 0.0)
+    let fat_x10 = round_nonneg_x10(json_f64_field(obj, "fat_g") ?? 0.0)
+    let sg_x10 = if serving_grams > 0.0 && serving_grams < 10000.0 {
+        round_nonneg_x10(serving_grams)
+    } else {
+        1000
+    }
+    let sl = if serving_label.len() > 0u64 { serving_label } else { "1 serving" }
+    if calories == 0 && protein_x10 == 0 && carbs_x10 == 0 && fat_x10 == 0 && name.len() == 0u64 {
+        return .None
+    }
+    .Some(heem.shared.ScanLabelResDto {
+        name,
+        brand,
+        barcode: heem.shared.normalize_barcode(fallback_barcode),
+        serving_label: sl,
+        serving_grams_x10: sg_x10,
+        calories,
+        protein_x10,
+        carbs_x10,
+        fat_x10,
+        mode: "vision_ai",
+        warning: "",
+    })
+}
+
+priv fn hex_digit_upper(n: u8) -> u8 {
+    if n < 10u8 { 48u8 + n } else { 55u8 + n }
+}
+
+priv fn url_encode_component(raw: str) -> str {
+    let bytes: [u8] = raw.trim()
+    let buf = std.bytes.Bytes.with_capacity(bytes.len() * 2u64 + 8u64)
+    for b in bytes {
+        let is_safe = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 45u8 || b == 95u8 || b == 46u8
+        if is_safe {
+            buf.push_byte(b)
+        } else {
+            buf.push_byte(37u8)
+            buf.push_byte(hex_digit_upper(b / 16u8))
+            buf.push_byte(hex_digit_upper(b % 16u8))
+        }
+    }
+    buf.to_str() ?? ""
+}
+
+priv fn trim_trailing_slash(raw: str) -> str {
+    let t = raw.trim()
+    while t.len() > 0u64 && t.byte(t.len() - 1u64) == 47u8 {
+        t = t[0u64..t.len() - 1u64].clone()
+    }
+    t
+}
+
+priv fn decode_resp_utf8(bytes: [u8]) -> Option<str> {
+    try {
+        .Some(std.text.from_utf8_slice(bytes)?)
+    } catch {
+        std.Malformed { .. } => .None,
+    }
+}
+
+priv fn fetch_public_https(
+    url: str,
+    timeout_ms: u64,
+) -> Option<str> needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.Log } {
+    let cfg = http.ClientFetchConfig { allow_http: false, allow_private_ips: false }
+    let timeout = http.ClientTimeout { connect_ms: 6000, headers_ms: timeout_ms, total_ms: timeout_ms, idle_ms: timeout_ms }
+    let cur_url = url.clone()
+    for hop in 0u64..2u64 {
+        let req = try {
+            http.ClientRequest.get(cur_url)
+                .with_header("User-Agent", "Heem/0.4 (https://github.com/moldux-dartus/heem)")?
+                .with_header("Accept", "application/json")?
+                .with_timeout(timeout)
+                .with_max_response_bytes(2_097_152)
+        } catch {
+            e => {
+                std.Log.warn("invalid header for external food fetch: $e")
+                return .None
+            },
+        }
+        let resp = provide { http.DnsLookup, http.ClientFetch(cfg) } {
+            try {
+                http.Client.execute(req)?
+            } catch {
+                http.ClientError.Request { .. } => {
+                    std.Log.warn("external food fetch failed: $cur_url")
+                    return .None
+                },
+                http.ClientError.Response { .. } => {
+                    std.Log.warn("external food response error: $cur_url")
+                    return .None
+                },
+            }
+        }
+        if resp.status >= 200u16 && resp.status < 300u16 {
+            return decode_resp_utf8(resp.body.view_of())
+        }
+        if hop == 0u64 && (resp.status == 301u16 || resp.status == 302u16 || resp.status == 307u16 || resp.status == 308u16) {
+            if resp.headers.get("Location") is .Some(loc) && loc.starts_with("https://") {
+                cur_url = loc
+                continue
+            }
+        }
+        return .None
+    }
+    .None
+}
+
+priv struct AiFetchReq {
+    is_post: bool,
+    url: str,
+    api_key: str,
+    json_body: str = "",
+    timeout_ms: u64 = 10_000,
+}
+
+priv fn fetch_ai_http(
+    spec: AiFetchReq,
+) -> Result<(u16, str), str> needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns } {
+    let cfg = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
+    let timeout = http.ClientTimeout { connect_ms: 8000, headers_ms: spec.timeout_ms, total_ms: spec.timeout_ms, idle_ms: spec.timeout_ms }
+    let req = if spec.is_post {
+        http.ClientRequest.post(spec.url).with_json_body(spec.json_body)
+    } else {
+        http.ClientRequest.get(spec.url)
+    }
+    req = req.with_timeout(timeout).with_max_response_bytes(4_194_304)
+    req = try {
+        let r1 = req.with_header("Accept", "application/json")?
+        let key = spec.api_key.trim()
+        if key.len() > 0u64 {
+            r1.with_header("Authorization", "Bearer $key")?
+        } else {
+            r1
+        }
+    } catch {
+        _ => return .Err("Invalid URL or API key header"),
+    }
+    provide { http.DnsLookup, http.ClientFetch(cfg) } {
+        try {
+            let resp = http.Client.execute(req)?
+            let body = decode_resp_utf8(resp.body.view_of()) ?? ""
+            .Ok((resp.status, body))
+        } catch {
+            http.ClientError.Request { .. } => .Err("Could not reach Vision AI endpoint"),
+            http.ClientError.Response { status, .. } => .Err("Vision AI HTTP $status error"),
+        }
+    }
+}
+
+priv fn usda_api_key_or_demo() -> str needs { sql.Db } fails { sql.Error } {
+    let settings = heem.storage.get_nutrition_settings()?
+    let k = settings.usda_api_key.trim()
+    if k.len() > 0u64 { k } else { "DEMO_KEY" }
+}
+
+pub fn lookup_barcode_waterfall(
+    raw_code: str,
+) -> heem.shared.BarcodeLookupResDto needs { sql.Db, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.Log } fails { sql.Error } {
+    let code = heem.shared.normalize_barcode(raw_code)
+    if code.len() == 0u64 {
+        return heem.shared.BarcodeLookupResDto { found: false, message: "Enter or scan a valid numeric barcode." }
+    }
+    // 1. Local SQLite cache
+    if heem.storage.find_food_by_barcode(code)? is .Some(local_item) {
+        return heem.shared.BarcodeLookupResDto {
+            found: true,
+            source: "local",
+            item: .Some(local_item),
+            message: "Found in local database",
+        }
+    }
+    // 2. Open Food Facts v2
+    let off_url = "https://world.openfoodfacts.org/api/v2/product/$code.json?fields=code,product_name,brands,serving_size,serving_quantity,nutriments"
+    if fetch_public_https(off_url, 8000) is .Some(body) {
+        if parse_off_product(body, code) is .Some(spec) {
+            let saved = heem.storage.upsert_external_food(spec)?
+            return heem.shared.BarcodeLookupResDto {
+                found: true,
+                source: "openfoodfacts",
+                item: .Some(saved),
+                message: "Found via Open Food Facts",
+            }
+        }
+    }
+    // 3. USDA FoodData Central
+    let key = url_encode_component(usda_api_key_or_demo()?)
+    let usda_url = "https://api.nal.usda.gov/fdc/v1/foods/search?api_key=$key&query=$code&pageSize=3"
+    if fetch_public_https(usda_url, 8000) is .Some(body) {
+        let items = parse_usda_search(body)
+        if items.len() > 0u64 {
+            let chosen = for it in items {
+                if it.barcode == code || it.barcode == "0$code" || (code.len() == 13u64 && code.byte(0u64) == 48u8 && it.barcode == code[1u64..13u64]) {
+                    break it.clone()
+                }
+            } else {
+                items[0u64].clone()
+            }
+            let fixed = if chosen.barcode.len() == 0u64 {
+                heem.storage.ExternalFoodSpec {
+                    name: chosen.name,
+                    brand: chosen.brand,
+                    barcode: code.clone(),
+                    source: chosen.source,
+                    serving_label: chosen.serving_label,
+                    serving_grams_x10: chosen.serving_grams_x10,
+                    kcal_per_100g: chosen.kcal_per_100g,
+                    protein_x10_per_100g: chosen.protein_x10_per_100g,
+                    carbs_x10_per_100g: chosen.carbs_x10_per_100g,
+                    fat_x10_per_100g: chosen.fat_x10_per_100g,
+                }
+            } else {
+                chosen
+            }
+            let saved = heem.storage.upsert_external_food(fixed)?
+            return heem.shared.BarcodeLookupResDto {
+                found: true,
+                source: "usda_fdc",
+                item: .Some(saved),
+                message: "Found via USDA FDC",
+            }
+        }
+    }
+    heem.shared.BarcodeLookupResDto {
+        found: false,
+        source: "",
+        item: .None,
+        message: "Barcode not found online — scan the Nutrition Facts label or add manually.",
+    }
+}
+
+priv fn has_dto_id(items: [heem.shared.FoodItemDto], target_id: i64) -> bool {
+    for it in items {
+        if it.id == target_id { return true }
+    }
+    false
+}
+
+pub fn search_foods_online(
+    raw_query: str,
+) -> heem.shared.OnlineFoodSearchResDto needs { sql.Db, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.Log } fails { sql.Error } {
+    let q = raw_query.trim()
+    if q.len() < 2u64 {
+        return heem.shared.OnlineFoodSearchResDto { warning: "Enter at least 2 characters to search online." }
+    }
+    let enc_q = url_encode_component(q)
+    let saved: Vec<heem.shared.FoodItemDto> = []
+    let used_off = false
+    let used_usda = false
+
+    let off_url = "https://world.openfoodfacts.org/cgi/search.pl?search_terms=$enc_q&search_simple=1&action=process&json=1&page_size=8&fields=code,product_name,brands,serving_size,serving_quantity,nutriments"
+    if fetch_public_https(off_url, 10000) is .Some(body) {
+        let specs = parse_off_search(body)
+        if specs.len() > 0u64 { used_off = true }
+        for s in specs {
+            if saved.len() >= 10u64 { break }
+            let dto = heem.storage.upsert_external_food(s)?
+            if !has_dto_id(saved.view_of(), dto.id) {
+                saved.push(dto)
+            }
+        }
+    }
+
+    if saved.len() < 5u64 {
+        let key = url_encode_component(usda_api_key_or_demo()?)
+        let usda_url = "https://api.nal.usda.gov/fdc/v1/foods/search?api_key=$key&query=$enc_q&pageSize=8"
+        if fetch_public_https(usda_url, 10000) is .Some(body) {
+            let specs = parse_usda_search(body)
+            if specs.len() > 0u64 { used_usda = true }
+            for s in specs {
+                if saved.len() >= 10u64 { break }
+                let dto = heem.storage.upsert_external_food(s)?
+                if !has_dto_id(saved.view_of(), dto.id) {
+                    saved.push(dto)
+                }
+            }
+        }
+    }
+
+    let source = if used_off && used_usda {
+        "openfoodfacts+usda"
+    } else if used_off {
+        "openfoodfacts"
+    } else if used_usda {
+        "usda_fdc"
+    } else {
+        ""
+    }
+    let warning = if saved.len() == 0u64 {
+        "No online results found for \"$q\""
+    } else {
+        ""
+    }
+    heem.shared.OnlineFoodSearchResDto { items: saved, source, warning }
+}
+
+pub fn test_vision_endpoint(
+    req: heem.shared.VisionTestReqDto,
+) -> heem.shared.VisionTestResDto needs { sql.Db, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns } fails { sql.Error } {
+    let saved = heem.storage.get_nutrition_settings()?
+    let raw_url = if req.vision_url.trim().len() > 0u64 { req.vision_url } else { saved.vision_url }
+    let base = trim_trailing_slash(raw_url)
+    if base.len() == 0u64 {
+        return heem.shared.VisionTestResDto { ok: false, message: "Enter a Vision AI endpoint URL first." }
+    }
+    let api_key = if req.vision_api_key.trim().len() > 0u64 { req.vision_api_key } else { saved.vision_api_key }
+    let res = fetch_ai_http(AiFetchReq { is_post: false, url: "$base/models", api_key, timeout_ms: 8000 })
+    match res {
+        .Ok((status, body)) => {
+            if status >= 200u16 && status < 300u16 {
+                let picked = if req.vision_model.trim().len() > 0u64 {
+                    req.vision_model.trim()
+                } else {
+                    parse_models_first_id(body) ?? "auto"
+                }
+                heem.shared.VisionTestResDto { ok: true, model: picked.clone(), message: "Connected ($picked)" }
+            } else {
+                heem.shared.VisionTestResDto { ok: false, message: "Endpoint returned HTTP $status" }
+            }
+        },
+        .Err(msg) => heem.shared.VisionTestResDto { ok: false, message: msg },
+    }
+}
+
+priv fn extract_chat_content(resp_json: str) -> Option<str> {
+    let root = json_decode_val(resp_json)?
+    let choices = json_field(root, "choices")?
+    match choices {
+        .List { items } => {
+            if items.len() == 0u64 { return .None }
+            let msg = json_field(items.get(0u64), "message")?
+            let c = json_str_field(msg, "content").trim()
+            if c.len() > 0u64 { return .Some(c) }
+            let rc = json_str_field(msg, "reasoning_content").trim()
+            if rc.len() > 0u64 { return .Some(rc) }
+            .None
+        },
+        _ => .None,
+    }
+}
+
+pub fn scan_nutrition_label(
+    req: heem.shared.ScanLabelReqDto,
+) -> heem.shared.ScanLabelResDto needs { sql.Db, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns } fails { sql.Error } {
+    let settings = heem.storage.get_nutrition_settings()?
+    let base = trim_trailing_slash(settings.vision_url)
+    let img_b64 = req.image_base64.trim()
+    let has_ocr = req.ocr_text.trim().len() > 0u64
+
+    if base.len() > 0u64 && img_b64.len() > 0u64 {
+        let model = settings.vision_model.trim()
+        if model.len() == 0u64 {
+            match fetch_ai_http(AiFetchReq { is_post: false, url: "$base/models", api_key: settings.vision_api_key.clone(), timeout_ms: 8000 }) {
+                .Ok((status, body)) => {
+                    if status >= 200u16 && status < 300u16 {
+                        model = parse_models_first_id(body) ?? "default"
+                    } else {
+                        model = "default"
+                    }
+                },
+                .Err(_) => { model = "default" },
+            }
+        }
+        let mime = if req.mime_type.trim().len() > 0u64 { req.mime_type.trim() } else { "image/jpeg" }
+        let data_url = if img_b64.starts_with("data:") { img_b64 } else { "data:$mime;base64,$img_b64" }
+        let prompt = "Extract the Nutrition Facts from this image. Reply ONLY with a single valid JSON object and no other text: {\"name\":\"\",\"brand\":\"\",\"serving_label\":\"<e.g. 1 cup>\",\"serving_grams\":100,\"calories\":0,\"protein_g\":0,\"carbs_g\":0,\"fat_g\":0}. Use numeric values (grams as decimals where shown, serving_grams in g or ml). Leave name and brand empty if not visible."
+        let m_j = std.json.encode(model)
+        let p_j = std.json.encode(prompt)
+        let u_j = std.json.encode(data_url)
+        let payload = "{\"model\":$m_j,\"temperature\":0,\"max_tokens\":1500,\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":$p_j},{\"type\":\"image_url\",\"image_url\":{\"url\":$u_j}}]}]}"
+        let ai_res = fetch_ai_http(AiFetchReq {
+            is_post: true,
+            url: "$base/chat/completions",
+            api_key: settings.vision_api_key,
+            json_body: payload,
+            timeout_ms: 120_000,
+        })
+        match ai_res {
+            .Ok((status, body)) => {
+                if status >= 200u16 && status < 300u16 {
+                    if extract_chat_content(body) is .Some(content) {
+                        if parse_vision_label_json(content, req.barcode) is .Some(parsed) {
+                            return parsed
+                        }
+                    }
+                    if has_ocr {
+                        let fallback = heem.shared.parse_nutrition_label_text(req.ocr_text, req.barcode)
+                        fallback.warning = "Vision AI returned unreadable JSON — used on-device OCR"
+                        return fallback
+                    }
+                    return heem.shared.ScanLabelResDto { warning: "Vision AI could not extract nutrition facts from this image." }
+                }
+                if has_ocr {
+                    let fallback = heem.shared.parse_nutrition_label_text(req.ocr_text, req.barcode)
+                    fallback.warning = "Vision AI HTTP $status — used on-device OCR"
+                    return fallback
+                }
+                return heem.shared.ScanLabelResDto { warning: "Vision AI returned HTTP $status" }
+            },
+            .Err(err_msg) => {
+                if has_ocr {
+                    let fallback = heem.shared.parse_nutrition_label_text(req.ocr_text, req.barcode)
+                    fallback.warning = "Vision AI unavailable — used on-device OCR"
+                    return fallback
+                }
+                return heem.shared.ScanLabelResDto { warning: "Vision AI failed: $err_msg" }
+            },
+        }
+    }
+
+    if has_ocr {
+        return heem.shared.parse_nutrition_label_text(req.ocr_text, req.barcode)
+    }
+    heem.shared.ScanLabelResDto {
+        warning: "Configure a Vision AI endpoint in Settings (or use Android on-device OCR) to scan labels.",
+    }
+}

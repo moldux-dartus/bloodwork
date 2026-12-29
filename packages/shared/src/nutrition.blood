@@ -301,3 +301,330 @@ pub fn shift_ymd(ymd: str, delta_days: i64) -> str {
         ymd.trim()
     }
 }
+
+@derive(Eq, Show, std.Json)
+pub struct NutritionSettingsDto {
+    pub vision_url: str = "",
+    pub vision_model: str = "",
+    pub vision_api_key: str = "",
+    pub usda_api_key: str = "",
+}
+
+@derive(Eq, Show, std.Json)
+pub struct BarcodeLookupResDto {
+    pub found: bool = false,
+    pub source: str = "",
+    pub item: Option<FoodItemDto> = .None,
+    pub message: str = "",
+}
+
+@derive(Eq, Show, std.Json)
+pub struct OnlineFoodSearchResDto {
+    pub items: Vec<FoodItemDto> = [],
+    pub source: str = "",
+    pub warning: str = "",
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ScanLabelReqDto {
+    pub image_base64: str = "",
+    pub mime_type: str = "image/jpeg",
+    pub ocr_text: str = "",
+    pub barcode: str = "",
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ScanLabelResDto {
+    pub name: str = "",
+    pub brand: str = "",
+    pub barcode: str = "",
+    pub serving_label: str = "1 serving",
+    pub serving_grams_x10: i64 = 1000,
+    pub calories: i64 = 0,
+    pub protein_x10: i64 = 0,
+    pub carbs_x10: i64 = 0,
+    pub fat_x10: i64 = 0,
+    pub mode: str = "",
+    pub warning: str = "",
+}
+
+@derive(Eq, Show, std.Json)
+pub struct VisionTestReqDto {
+    pub vision_url: str = "",
+    pub vision_model: str = "",
+    pub vision_api_key: str = "",
+}
+
+@derive(Eq, Show, std.Json)
+pub struct VisionTestResDto {
+    pub ok: bool = false,
+    pub model: str = "",
+    pub message: str = "",
+}
+
+/// Keeps ASCII digits only from a barcode string (stripping spaces/hyphens).
+pub fn normalize_barcode(raw: str) -> str {
+    let bytes: [u8] = raw
+    let buf = std.bytes.Bytes.with_capacity(bytes.len())
+    for b in bytes {
+        if b >= 48u8 && b <= 57u8 {
+            buf.push_byte(b)
+        }
+    }
+    buf.to_str() ?? ""
+}
+
+priv fn ascii_lower_str(raw: str) -> str {
+    let bytes: [u8] = raw
+    let buf = std.bytes.Bytes.with_capacity(bytes.len())
+    for b in bytes {
+        let low = if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+        buf.push_byte(low)
+    }
+    buf.to_str() ?? raw.clone()
+}
+
+priv fn extract_first_number_str(raw: str) -> str {
+    let bytes: [u8] = raw
+    let i: u64 = 0u64
+    let n = bytes.len()
+    while i < n {
+        let b = bytes[i]
+        if b >= 48u8 && b <= 57u8 {
+            let start = i
+            let saw_dot = false
+            i += 1u64
+            while i < n {
+                let c = bytes[i]
+                if c >= 48u8 && c <= 57u8 {
+                    i += 1u64
+                } else if c == 46u8 && !saw_dot && i + 1u64 < n && bytes[i + 1u64] >= 48u8 && bytes[i + 1u64] <= 57u8 {
+                    saw_dot = true
+                    i += 1u64
+                } else {
+                    break
+                }
+            }
+            return raw[start..i].clone()
+        }
+        i += 1u64
+    }
+    ""
+}
+
+priv fn extract_grams_x10(raw: str) -> Option<i64> {
+    let low = ascii_lower_str(raw)
+    let bytes: [u8] = low
+    let n = bytes.len()
+    let i: u64 = 0u64
+    while i < n {
+        let b = bytes[i]
+        if b >= 48u8 && b <= 57u8 {
+            let start = i
+            let saw_dot = false
+            i += 1u64
+            while i < n {
+                let c = bytes[i]
+                if c >= 48u8 && c <= 57u8 {
+                    i += 1u64
+                } else if c == 46u8 && !saw_dot && i + 1u64 < n && bytes[i + 1u64] >= 48u8 && bytes[i + 1u64] <= 57u8 {
+                    saw_dot = true
+                    i += 1u64
+                } else {
+                    break
+                }
+            }
+            let num_s = low[start..i].clone()
+            let j = i
+            while j < n && bytes[j] == 32u8 {
+                j += 1u64
+            }
+            let is_g = j < n && bytes[j] == 103u8 && (j + 1u64 >= n || !(bytes[j + 1u64] >= 97u8 && bytes[j + 1u64] <= 122u8))
+            let is_ml = j + 1u64 < n && bytes[j] == 109u8 && bytes[j + 1u64] == 108u8 && (j + 2u64 >= n || !(bytes[j + 2u64] >= 97u8 && bytes[j + 2u64] <= 122u8))
+            if is_g || is_ml {
+                let val = parse_x10(num_s)
+                if val >= 0 {
+                    return .Some(val)
+                }
+            }
+        } else {
+            i += 1u64
+        }
+    }
+    .None
+}
+
+priv fn parse_serving_line(raw_line: str) -> (str, i64) {
+    let line = raw_line.trim()
+    let low = ascii_lower_str(line)
+    let after = if low.contains("serving size") {
+        let bytes: [u8] = low
+        let pos: u64 = 0u64
+        while pos + 12u64 <= bytes.len() {
+            if low[pos..pos + 12u64] == "serving size" {
+                pos += 12u64
+                break
+            }
+            pos += 1u64
+        }
+        while pos < bytes.len() && (bytes[pos] == 58u8 || bytes[pos] == 32u8 || bytes[pos] == 45u8) {
+            pos += 1u64
+        }
+        if pos < line.len() { line[pos..line.len()].trim() } else { line }
+    } else {
+        line
+    }
+
+    let grams_x10: i64 = 0
+    let label = after.clone()
+    let bytes: [u8] = after
+    let lparen: Option<u64> = .None
+    let rparen: Option<u64> = .None
+    for i in 0u64..bytes.len() {
+        if bytes[i] == 40u8 && lparen.is_none() { lparen = .Some(i) }
+        else if bytes[i] == 41u8 && lparen.is_some() && rparen.is_none() { rparen = .Some(i) }
+    }
+    if lparen is .Some(lp) && rparen is .Some(rp) && rp > lp + 1u64 {
+        let inside = after[lp + 1u64..rp]
+        if extract_grams_x10(inside) is .Some(gx) && gx > 0 {
+            grams_x10 = gx
+            let prefix = after[0u64..lp].trim()
+            if prefix.len() > 0u64 {
+                label = prefix
+            }
+        }
+    }
+    if grams_x10 <= 0 {
+        if extract_grams_x10(after) is .Some(gx) && gx > 0 {
+            grams_x10 = gx
+        }
+    }
+    if label.len() == 0u64 { label = "1 serving" }
+    (label, grams_x10)
+}
+
+priv fn parse_kcal_from_str(s: str) -> Option<i64> {
+    let ns = extract_first_number_str(s)
+    if ns.len() == 0u64 { return .None }
+    let x10 = parse_x10(ns)
+    let k = (x10 + 5) / 10
+    if k > 0 && k <= 20000 { .Some(k) } else { .None }
+}
+
+priv fn parse_macro_from_line_or_next(line: str, next_line: str) -> Option<i64> {
+    if extract_grams_x10(line) is .Some(gx) {
+        return .Some(gx)
+    }
+    let ns = extract_first_number_str(line)
+    if ns.len() > 0u64 {
+        return .Some(parse_x10(ns))
+    }
+    if next_line.len() > 0u64 {
+        if extract_grams_x10(next_line) is .Some(gx) {
+            return .Some(gx)
+        }
+        let n2 = extract_first_number_str(next_line)
+        if n2.len() > 0u64 {
+            return .Some(parse_x10(n2))
+        }
+    }
+    .None
+}
+
+/// Parses Nutrition Facts OCR text (single-line or split-line ML Kit output) into macros per serving.
+pub fn parse_nutrition_label_text(raw: str, barcode: str) -> ScanLabelResDto {
+    let clean_bc = normalize_barcode(barcode)
+    let lines: Vec<str> = []
+    for part in raw.split("\n") {
+        let t = part.trim()
+        if t.len() > 0u64 {
+            lines.push(t)
+        }
+    }
+
+    let serving_label = "1 serving"
+    let serving_grams_x10: i64 = 1000
+    let have_serving = false
+    let calories: i64 = 0
+    let have_kcal = false
+    let fat_x10: i64 = 0
+    let have_fat = false
+    let carbs_x10: i64 = 0
+    let have_carbs = false
+    let prot_x10: i64 = 0
+    let have_prot = false
+
+    for i in 0u64..lines.len() {
+        let line = lines[i]
+        let next_line = if i + 1u64 < lines.len() { lines[i + 1u64] } else { "" }
+        let low = ascii_lower_str(line)
+
+        if !have_serving && (low.contains("serving size") || (low.contains("serving") && !low.contains("servings per") && !low.contains("amount per"))) {
+            let (lbl, gx) = parse_serving_line(line)
+            if gx > 0 {
+                serving_label = lbl
+                serving_grams_x10 = gx
+                have_serving = true
+            } else if next_line.len() > 0u64 {
+                let (lbl2, gx2) = parse_serving_line(next_line)
+                if gx2 > 0 {
+                    serving_label = lbl2
+                    serving_grams_x10 = gx2
+                    have_serving = true
+                }
+            }
+        }
+
+        if !have_kcal && low.contains("calories") && !low.contains("from fat") && !low.contains("daily") {
+            if parse_kcal_from_str(line) is .Some(k) {
+                calories = k
+                have_kcal = true
+            } else if next_line.len() > 0u64 {
+                if parse_kcal_from_str(next_line) is .Some(k2) {
+                    calories = k2
+                    have_kcal = true
+                }
+            }
+        }
+
+        if !have_fat && (low.contains("total fat") || (low.starts_with("fat") && !low.contains("saturated") && !low.contains("trans") && !low.contains("poly") && !low.contains("mono") && !low.contains("calories"))) {
+            if parse_macro_from_line_or_next(line, next_line) is .Some(v) {
+                fat_x10 = v
+                have_fat = true
+            }
+        }
+
+        if !have_carbs && (low.contains("total carb") || low.contains("carbohydrate")) {
+            if parse_macro_from_line_or_next(line, next_line) is .Some(v) {
+                carbs_x10 = v
+                have_carbs = true
+            }
+        }
+
+        if !have_prot && low.contains("protein") {
+            if parse_macro_from_line_or_next(line, next_line) is .Some(v) {
+                prot_x10 = v
+                have_prot = true
+            }
+        }
+    }
+
+    let warning = if !have_kcal && !have_prot && !have_carbs && !have_fat {
+        "No nutrition facts found in label text"
+    } else {
+        ""
+    }
+    ScanLabelResDto {
+        name: "",
+        brand: "",
+        barcode: clean_bc,
+        serving_label,
+        serving_grams_x10,
+        calories,
+        protein_x10: prot_x10,
+        carbs_x10,
+        fat_x10,
+        mode: "on_device_ocr",
+        warning,
+    }
+}

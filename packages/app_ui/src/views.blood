@@ -329,6 +329,60 @@ priv fn draw_settings_panel(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) 
             v.text("cfg_hint", if m.server_url.len() > 0 { "Tailscale ready" } else { "Same origin" }, ver_st)
         }
     }
+
+    serum.components.card(mut v, "cfg_nutr_card", "Nutrition & Label AI", "Optional Vision AI + USDA FDC key", p) { mut v =>
+        let field_st = v.style(field_style(p, p.border))
+        let uspec = ui.FieldSpec {
+            w: .Fill,
+            h: .Fixed(34.0),
+            font: .Some(font_mono(11.5)),
+            style: field_st,
+        }
+        v.text("cfg_nv_lbl", "VISION AI ENDPOINT", lbl_st)
+        v.field("cfg_nv_inp", "http://192.168.8.179:8080/v1", m.nutr_vision_url, uspec) { move txt =>
+            Msg.SetNutrVisionUrl(move txt)
+        }
+        v.row("cfg_nm_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            v.col("cfg_nm_col", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                v.text("cfg_nm_lbl", "MODEL (BLANK = AUTO)", lbl_st)
+                v.field("cfg_nm_inp", "auto-detect", m.nutr_vision_model, uspec) { move txt =>
+                    Msg.SetNutrVisionModel(move txt)
+                }
+            }
+            v.col("cfg_nk_col", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                v.text("cfg_nk_lbl", "API KEY (OPTIONAL)", lbl_st)
+                v.field("cfg_nk_inp", "optional", m.nutr_vision_key, uspec) { move txt =>
+                    Msg.SetNutrVisionKey(move txt)
+                }
+            }
+        }
+        v.text("cfg_usda_lbl", "USDA FDC KEY (OPTIONAL)", lbl_st)
+        v.field("cfg_usda_inp", "DEMO_KEY", m.nutr_usda_key, uspec) { move txt =>
+            Msg.SetNutrUsdaKey(move txt)
+        }
+        v.row("cfg_nbtns", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            serum.components.button(
+                mut v,
+                "cfg_nsave",
+                "Save",
+                serum.components.ButtonSpec { kind: .Primary, size: .Sm },
+                p,
+                .SaveNutrSettings,
+            )
+            serum.components.button(
+                mut v,
+                "cfg_ntest",
+                if m.nutr_vision_testing { "Testing..." } else { "Test Connection" },
+                serum.components.ButtonSpec { kind: .Secondary, size: .Sm },
+                p,
+                .TestVisionEndpoint,
+            )
+            v.space()
+        }
+        if m.nutr_vision_status.len() > 0u64 {
+            v.text("cfg_nstat", m.nutr_vision_status, ver_st)
+        }
+    }
 }
 
 priv fn draw_theme_chip(m: AppModel, p: serum.Palette, key: str, label: str, mut v: ui.View<Msg>) {

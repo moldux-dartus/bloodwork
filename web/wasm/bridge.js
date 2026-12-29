@@ -177,6 +177,10 @@ function drainCommands(ui, triggerRender) {
         writeStorage(cmd.target, typeof cmd.body === 'string' ? cmd.body : '')
       } else if (cmd.kind === 'open_url' && typeof cmd.target === 'string') {
         window.open(resolveTarget(cmd.target), '_blank', 'noopener')
+      } else if (cmd.kind === 'scan_barcode') {
+        openBarcodeScanner(ui, triggerRender)
+      } else if (cmd.kind === 'scan_label') {
+        openLabelCapture(ui, triggerRender)
       }
     }
   } finally {
@@ -185,6 +189,173 @@ function drainCommands(ui, triggerRender) {
       drainAgain = false
       drainCommands(ui, triggerRender)
     }
+  }
+}
+
+function deliverScan(ui, obj, triggerRender) {
+  if (ui.dead || typeof ui.exports.heem_deliver_scan !== 'function') return
+  const bytes = encoder.encode(JSON.stringify(obj))
+  const allocLen = Math.max(bytes.length, 1)
+  const ptr = ui.alloc(allocLen)
+  try {
+    if (bytes.length > 0) {
+      new Uint8Array(ui.exports.memory.buffer, ptr, bytes.length).set(bytes)
+    }
+    ui.exports.heem_deliver_scan(ui.handle, ptr, bytes.length)
+  } finally {
+    if (!ui.dead) ui.free(ptr, allocLen)
+  }
+  if (!ui.dead) {
+    triggerRender()
+    drainCommands(ui, triggerRender)
+  }
+}
+
+function openLabelCapture(ui, triggerRender) {
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.accept = 'image/*'
+  input.setAttribute('capture', 'environment')
+  input.onchange = () => {
+    const file = input.files?.[0]
+    if (!file) {
+      deliverScan(ui, { kind: 'cancel' }, triggerRender)
+      return
+    }
+    const reader = new FileReader()
+    reader.onerror = () => deliverScan(ui, { kind: 'error', message: 'Could not read image file' }, triggerRender)
+    reader.onload = () => {
+      const img = new Image()
+      img.onerror = () => deliverScan(ui, { kind: 'error', message: 'Invalid image format' }, triggerRender)
+      img.onload = () => {
+        const maxSide = 1024
+        let w = img.naturalWidth || img.width
+        let h = img.naturalHeight || img.height
+        if (w > maxSide || h > maxSide) {
+          const s = maxSide / Math.max(w, h)
+          w = Math.max(1, Math.round(w * s))
+          h = Math.max(1, Math.round(h * s))
+        }
+        const canvas = document.createElement('canvas')
+        canvas.width = w
+        canvas.height = h
+        const ctx = canvas.getContext('2d')
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(0, 0, w, h)
+        ctx.drawImage(img, 0, 0, w, h)
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.82)
+        const b64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl
+        deliverScan(ui, { kind: 'label', image_base64: b64, mime_type: 'image/jpeg', ocr_text: '' }, triggerRender)
+      }
+      img.src = String(reader.result || '')
+    }
+    reader.readAsDataURL(file)
+  }
+  input.click()
+}
+
+function openBarcodeScanner(ui, triggerRender) {
+  const existing = document.getElementById('heem-scan-overlay')
+  if (existing) existing.remove()
+
+  let stream = null
+  let timer = null
+  const cleanup = () => {
+    if (timer) clearInterval(timer)
+    timer = null
+    if (stream) {
+      stream.getTracks().forEach((t) => t.stop())
+      stream = null
+    }
+    overlay.remove()
+  }
+
+  const overlay = document.createElement('div')
+  overlay.id = 'heem-scan-overlay'
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(11,13,16,0.92);display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,sans-serif;color:#eef1f4;'
+
+  const card = document.createElement('div')
+  card.style.cssText = 'width:100%;max-width:380px;background:#16191f;border:1px solid #2b303a;border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;'
+
+  const hdr = document.createElement('div')
+  hdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;'
+  const title = document.createElement('div')
+  title.textContent = 'Scan Barcode'
+  title.style.cssText = 'font-weight:600;font-size:15px;'
+  const closeBtn = document.createElement('button')
+  closeBtn.textContent = 'Close'
+  closeBtn.style.cssText = 'background:#242933;color:#eef1f4;border:1px solid #353b47;border-radius:8px;padding:6px 12px;cursor:pointer;'
+  closeBtn.onclick = () => { cleanup(); deliverScan(ui, { kind: 'cancel' }, triggerRender) }
+  hdr.append(title, closeBtn)
+
+  const videoWrap = document.createElement('div')
+  videoWrap.style.cssText = 'position:relative;width:100%;aspect-ratio:4/3;background:#0b0d10;border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:12px;color:#8e96a3;text-align:center;padding:8px;'
+  const video = document.createElement('video')
+  video.setAttribute('playsinline', '')
+  video.muted = true
+  video.style.cssText = 'width:100%;height:100%;object-fit:cover;display:none;'
+  const statusEl = document.createElement('div')
+  statusEl.textContent = 'Enter a UPC/EAN barcode below, or allow camera access if supported.'
+  videoWrap.append(video, statusEl)
+
+  const form = document.createElement('form')
+  form.style.cssText = 'display:flex;gap:8px;'
+  const inp = document.createElement('input')
+  inp.type = 'text'
+  inp.inputMode = 'numeric'
+  inp.placeholder = 'e.g. 0049000006346'
+  inp.style.cssText = 'flex:1;background:#0d1015;color:#eef1f4;border:1px solid #353b47;border-radius:8px;padding:8px 10px;font-size:14px;'
+  const goBtn = document.createElement('button')
+  goBtn.type = 'submit'
+  goBtn.textContent = 'Lookup'
+  goBtn.style.cssText = 'background:#e05252;color:#ffffff;border:none;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer;'
+  form.append(inp, goBtn)
+  form.onsubmit = (e) => {
+    e.preventDefault()
+    const code = inp.value.replace(/\D+/g, '')
+    if (!code) return
+    cleanup()
+    deliverScan(ui, { kind: 'barcode', barcode: code }, triggerRender)
+  }
+
+  card.append(hdr, videoWrap, form)
+  overlay.append(card)
+  document.body.append(overlay)
+  inp.focus()
+
+  if ('BarcodeDetector' in window && navigator.mediaDevices?.getUserMedia) {
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }).then((s) => {
+      if (!document.body.contains(overlay)) {
+        s.getTracks().forEach((t) => t.stop())
+        return
+      }
+      stream = s
+      video.srcObject = s
+      video.style.display = 'block'
+      statusEl.style.display = 'none'
+      video.play().catch(() => {})
+      const detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] })
+      let busy = false
+      timer = setInterval(async () => {
+        if (busy || !video.videoWidth) return
+        busy = true
+        try {
+          const hits = await detector.detect(video)
+          if (hits && hits.length > 0 && hits[0].rawValue) {
+            const val = String(hits[0].rawValue).replace(/\D+/g, '')
+            if (val) {
+              cleanup()
+              deliverScan(ui, { kind: 'barcode', barcode: val }, triggerRender)
+            }
+          }
+        } catch {
+        } finally {
+          busy = false
+        }
+      }, 220)
+    }).catch(() => {
+      statusEl.textContent = 'Camera unavailable — enter the barcode manually below.'
+    })
   }
 }
 

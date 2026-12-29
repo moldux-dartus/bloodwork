@@ -23,6 +23,89 @@ pub fn enqueue_initial_sync(mut m: AppModel) {
     enqueue_food_day_refresh(mut m)
     enqueue_food_14d_refresh(mut m)
     enqueue_food_search(mut m)
+    enqueue_nutr_settings_refresh(mut m)
+}
+
+priv fn enqueue_nutr_settings_refresh(mut m: AppModel) {
+    let id = next_id(mut m)
+    m.pending_nutr_settings_id = id
+    push_http_get(mut m, id, "/api/nutrition/settings")
+}
+
+priv fn push_scan_cmd(mut m: AppModel, kind: str) {
+    m.pending_cmds.push(PlatformCmd {
+        kind: kind.clone(),
+        req_id: 0,
+        method: "",
+        target: "",
+        body: "",
+    })
+}
+
+priv fn push_http_req(mut m: AppModel, req_id: i64, method: str, target: str, body: str) {
+    m.pending_cmds.push(PlatformCmd {
+        kind: "http_req",
+        req_id,
+        method: method.clone(),
+        target: target.clone(),
+        body: body.clone(),
+    })
+}
+
+pub fn apply_scan_result(mut m: AppModel, payload_json: str) {
+    let .Some(res) = decode_json_opt<ScanResultDto>(payload_json) else {
+        m.food_scan_busy = false
+        m.food_scan_note = "Could not read scan result"
+        return
+    }
+    match res.kind {
+        "cancel" => {
+            m.food_scan_busy = false
+        },
+        "error" => {
+            m.food_scan_busy = false
+            m.food_scan_note = if res.message.len() > 0u64 { res.message } else { "Scan failed" }
+        },
+        "barcode" => {
+            let code = heem.shared.normalize_barcode(res.barcode)
+            if code.len() == 0u64 {
+                m.food_scan_busy = false
+                m.food_scan_note = "No valid barcode detected"
+                return
+            }
+            m.tab = .Food
+            m.food_picker_open = true
+            m.food_selected = .None
+            m.food_show_custom = false
+            m.food_search = code.clone()
+            m.custom_food_barcode = code.clone()
+            m.food_scan_busy = true
+            m.food_scan_note = "Looking up $code..."
+            let rid = next_id(mut m)
+            m.pending_barcode_id = rid
+            push_http_get(mut m, rid, "/api/foods/barcode/$code")
+        },
+        "label" => {
+            m.tab = .Food
+            m.food_picker_open = true
+            m.food_selected = .None
+            m.food_scan_busy = true
+            m.food_scan_note = "Reading nutrition label..."
+            let bc = if res.barcode.trim().len() > 0u64 { res.barcode.trim() } else { m.custom_food_barcode.trim() }
+            let req = heem.shared.ScanLabelReqDto {
+                image_base64: res.image_base64,
+                mime_type: if res.mime_type.trim().len() > 0u64 { res.mime_type.trim() } else { "image/jpeg" },
+                ocr_text: res.ocr_text,
+                barcode: bc,
+            }
+            let rid = next_id(mut m)
+            m.pending_scan_label_id = rid
+            push_http_req(mut m, rid, "POST", "/api/nutrition/scan-label", std.json.encode(req))
+        },
+        _ => {
+            m.food_scan_busy = false
+        },
+    }
 }
 
 priv fn url_encode_q(raw: str) -> str {
@@ -538,6 +621,125 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
             m.food_results = items
         } catch {
             std.json.Bad { .. } => { m.status_note = "Could not parse food search results" },
+        }
+        return
+    }
+    if m.pending_barcode_id != 0 && req_id == m.pending_barcode_id {
+        m.pending_barcode_id = 0
+        m.food_scan_busy = false
+        if !ok || status < 200 || status >= 300 {
+            m.food_scan_note = "Barcode lookup failed (server unreachable)"
+            return
+        }
+        try {
+            let res = std.json.decode<heem.shared.BarcodeLookupResDto>(body)?
+            if res.found && res.item is .Some(f) {
+                let seen = for existing in m.food_results {
+                    if existing.id == f.id { break true }
+                } else {
+                    false
+                }
+                if !seen {
+                    let next: Vec<heem.shared.FoodItemDto> = [f.clone()]
+                    for ex in m.food_results {
+                        next.push(ex.clone())
+                    }
+                    m.food_results = next
+                }
+                m.food_selected = .Some(f)
+                m.food_unit_mode = "serving"
+                m.food_qty_text = "1"
+                m.food_show_custom = false
+                m.food_scan_note = "Found via ${res.source}"
+            } else {
+                m.food_show_custom = true
+                m.food_selected = .None
+                m.food_scan_note = if res.message.len() > 0u64 { res.message } else { "Barcode not found — scan label or add manually" }
+            }
+        } catch {
+            std.json.Bad { .. } => { m.food_scan_note = "Could not parse barcode response" },
+        }
+        return
+    }
+    if m.pending_online_search_id != 0 && req_id == m.pending_online_search_id {
+        m.pending_online_search_id = 0
+        m.food_online_busy = false
+        if !ok || status < 200 || status >= 300 {
+            m.food_scan_note = "Online food search failed"
+            return
+        }
+        try {
+            let res = std.json.decode<heem.shared.OnlineFoodSearchResDto>(body)?
+            m.food_online_results = res.items
+            if m.food_online_results.len() == 0u64 {
+                m.food_scan_note = if res.warning.len() > 0u64 { res.warning } else { "No online results found" }
+            } else {
+                m.food_scan_note = "Loaded ${m.food_online_results.len()} online matches (${res.source})"
+            }
+        } catch {
+            std.json.Bad { .. } => { m.food_scan_note = "Could not parse online search response" },
+        }
+        return
+    }
+    if m.pending_scan_label_id != 0 && req_id == m.pending_scan_label_id {
+        m.pending_scan_label_id = 0
+        m.food_scan_busy = false
+        if !ok || status < 200 || status >= 300 {
+            m.food_scan_note = "Label scan failed (HTTP $status)"
+            return
+        }
+        try {
+            let res = std.json.decode<heem.shared.ScanLabelResDto>(body)?
+            let has_data = res.calories > 0 || res.protein_x10 > 0 || res.carbs_x10 > 0 || res.fat_x10 > 0 || res.name.len() > 0u64
+            if has_data {
+                m.food_show_custom = true
+                m.food_selected = .None
+                if res.name.len() > 0u64 { m.custom_food_name = res.name }
+                if res.brand.len() > 0u64 { m.custom_food_brand = res.brand }
+                if res.barcode.len() > 0u64 { m.custom_food_barcode = res.barcode }
+                if res.serving_label.len() > 0u64 { m.custom_food_serv_lbl = res.serving_label }
+                if res.serving_grams_x10 > 0 { m.custom_food_serv_g = heem.shared.format_x10(res.serving_grams_x10) }
+                m.custom_food_kcal = if res.calories > 0 { "${res.calories}" } else { "" }
+                m.custom_food_prot = heem.shared.format_x10(res.protein_x10)
+                m.custom_food_carb = heem.shared.format_x10(res.carbs_x10)
+                m.custom_food_fat = heem.shared.format_x10(res.fat_x10)
+                let src_lbl = if res.mode == "vision_ai" { "Vision AI" } else { "on-device OCR" }
+                m.food_scan_note = if res.warning.len() > 0u64 { res.warning } else { "Parsed via $src_lbl — review & save" }
+            } else {
+                m.food_scan_note = if res.warning.len() > 0u64 { res.warning } else { "Could not read nutrition facts from label" }
+            }
+        } catch {
+            std.json.Bad { .. } => { m.food_scan_note = "Could not parse label scan response" },
+        }
+        return
+    }
+    if m.pending_nutr_settings_id != 0 && req_id == m.pending_nutr_settings_id {
+        m.pending_nutr_settings_id = 0
+        if ok && status >= 200 && status < 300 {
+            try {
+                let s = std.json.decode<heem.shared.NutritionSettingsDto>(body)?
+                m.nutr_vision_url = s.vision_url
+                m.nutr_vision_model = s.vision_model
+                m.nutr_vision_key = s.vision_api_key
+                m.nutr_usda_key = s.usda_api_key
+            } catch {
+                std.json.Bad { .. } => { m.nutr_vision_status = "Could not parse saved settings" },
+            }
+        }
+        return
+    }
+    if m.pending_vision_test_id != 0 && req_id == m.pending_vision_test_id {
+        m.pending_vision_test_id = 0
+        m.nutr_vision_testing = false
+        if !ok || status < 200 || status >= 300 {
+            m.nutr_vision_status = "Connection test failed (HTTP $status)"
+            return
+        }
+        try {
+            let res = std.json.decode<heem.shared.VisionTestResDto>(body)?
+            m.nutr_vision_status = res.message
+        } catch {
+            std.json.Bad { .. } => { m.nutr_vision_status = "Invalid test response" },
         }
         return
     }

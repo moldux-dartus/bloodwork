@@ -215,6 +215,12 @@ priv fn register_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } 
     b.add(.Post, "/api/nutrition/logs", 47)?
     b.add(.Delete, "/api/nutrition/logs/{id}", 48)?
     b.add(.Post, "/api/nutrition/copy-day", 49)?
+    b.add(.Get, "/api/foods/barcode/{code}", 50)?
+    b.add(.Get, "/api/foods/search-online", 51)?
+    b.add(.Get, "/api/nutrition/settings", 52)?
+    b.add(.Put, "/api/nutrition/settings", 53)?
+    b.add(.Post, "/api/nutrition/scan-label", 54)?
+    b.add(.Post, "/api/nutrition/vision-test", 55)?
 
     // Static pure-Blood WASM app & PWA metadata routes
     b.add(.Get, "/", 100)?
@@ -230,7 +236,7 @@ priv fn register_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } 
 priv fn handle_route(
     req: http.Request,
     paths: ServerPaths,
-) -> http.Response needs { sql.Db, sql.sqlite.Sqlite, std.sys.Fs, std.sys.Clock, std.Log } fails { ApiError, sql.Error } {
+) -> http.Response needs { sql.Db, sql.sqlite.Sqlite, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.Log } fails { ApiError, sql.Error } {
     match req.route_id {
         1 => http.Response.json(200, HealthResponse { status: "ok", version: "0.3.0" }),
 
@@ -613,6 +619,31 @@ priv fn handle_route(
             let res = heem.storage.copy_food_day(body)?
             http.Response.json(200, res)
         },
+        50 => {
+            let code = req_param_str(req, 0, "barcode")?
+            let res = lookup_barcode_waterfall(code)?
+            http.Response.json(200, res)
+        },
+        51 => {
+            let q = query_param_str(req, "q")
+            let res = search_foods_online(q)?
+            http.Response.json(200, res)
+        },
+        52 => {
+            http.Response.json(200, heem.storage.get_nutrition_settings()?)
+        },
+        53 => {
+            let body = req_json<heem.shared.NutritionSettingsDto>(req)?
+            http.Response.json(200, heem.storage.save_nutrition_settings(body)?)
+        },
+        54 => {
+            let body = req_json<heem.shared.ScanLabelReqDto>(req)?
+            http.Response.json(200, scan_nutrition_label(body)?)
+        },
+        55 => {
+            let body = req_json<heem.shared.VisionTestReqDto>(req)?
+            http.Response.json(200, test_vision_endpoint(body)?)
+        },
 
         // Static pure-Blood WASM frontend & PWA metadata
         100 | 101 | 108 | 109 => serve_static_asset(paths.web_dir, "wasm/index.html"),
@@ -641,7 +672,7 @@ priv fn handle_route(
 priv fn dispatch_route(
     req: http.Request,
     paths: ServerPaths,
-) -> http.Response needs { sql.Db, sql.sqlite.Sqlite, std.sys.Fs, std.sys.Clock, std.Log } {
+) -> http.Response needs { sql.Db, sql.sqlite.Sqlite, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.Log } {
     if http.unmatched_response(req) is .Some(answer) {
         return answer
     }
@@ -662,7 +693,7 @@ priv fn dispatch_route(
     }
 }
 
-pub layer GymApp(paths: ServerPaths): http.App needs { sql.Db, sql.sqlite.Sqlite, std.sys.Fs, std.sys.Clock, std.Log } {
+pub layer GymApp(paths: ServerPaths): http.App needs { sql.Db, sql.sqlite.Sqlite, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.Log } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         register_routes(mut b)?
     }

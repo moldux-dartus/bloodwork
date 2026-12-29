@@ -1,6 +1,10 @@
 # Heem
 
-https://github.com/user-attachments/assets/dc60a55d-f2ee-455a-942e-a7cb7c51b6e6
+
+
+https://github.com/user-attachments/assets/7440ce02-0a55-4a0b-940f-1782275bf87e
+
+
 
 **Heem (`v0.2.0`)** is a self-hosted workout tracker written end-to-end in **Blood v0.0.25** — *heme* is the iron-bearing core of blood — one shared pure-Blood UI codebase (`packages/app_ui`) compiled to both **zero-import Browser WebAssembly** (served at `/`) and a **~1.9 MB native Vulkan 1.1 Android APK** (built automatically in GitHub Actions), backed by a single SQLite database. There is zero HTML/CSS/JS frontend framework, zero cloud lock-in, and full offline support when gym reception drops.
 

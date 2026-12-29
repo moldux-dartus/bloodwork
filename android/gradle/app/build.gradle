@@ -3,11 +3,11 @@ plugins {
 }
 
 android {
-    namespace = "io.bloodwork.app"
+    namespace = "io.heem.app"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "io.bloodwork.app"
+        applicationId = "io.heem.app"
         minSdk = 28
         targetSdk = 35
         versionCode = 20
@@ -18,14 +18,14 @@ android {
         }
     }
 
-    def releaseStorePath = System.getenv("BLOODWORK_KEYSTORE_PATH")
+    def releaseStorePath = System.getenv("HEEM_KEYSTORE_PATH")
     signingConfigs {
         if (releaseStorePath != null && !releaseStorePath.isEmpty()) {
             release {
                 storeFile file(releaseStorePath)
-                storePassword System.getenv("BLOODWORK_KEYSTORE_PASSWORD")
-                keyAlias System.getenv("BLOODWORK_KEY_ALIAS")
-                keyPassword System.getenv("BLOODWORK_KEY_PASSWORD")
+                storePassword System.getenv("HEEM_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("HEEM_KEY_ALIAS")
+                keyPassword System.getenv("HEEM_KEY_PASSWORD")
             }
         }
     }

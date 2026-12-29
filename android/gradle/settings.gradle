@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Bloodwork"
+rootProject.name = "Heem"
 include(":app")

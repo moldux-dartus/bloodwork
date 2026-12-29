@@ -1,4 +1,4 @@
-namespace bloodwork.ui
+namespace heem.ui
 
 priv fn str_contains_ci(haystack: str, needle: str) -> bool {
     let q = needle.trim()
@@ -128,7 +128,7 @@ pub fn draw_today(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
             v.col("rest_bar", ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: rest_st }) { mut v =>
                 v.row("rest_top", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
                     v.text("rest_tag", "REST", rest_lbl_st)
-                    v.text("rest_clk", bloodwork.shared.format_clock_mmss(m.rest_rem_sec), rest_clk_st)
+                    v.text("rest_clk", heem.shared.format_clock_mmss(m.rest_rem_sec), rest_clk_st)
                     if short_ex.len() > 0 {
                         v.text("rest_ex", short_ex, rest_ex_st)
                     }
@@ -180,7 +180,7 @@ pub fn draw_today(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         let empty_msg = if m.is_rest_day {
             "Rest day — log recovery notes below or skip ahead when ready."
         } else {
-            "Tap Refresh to load today's workout from your Bloodwork server."
+            "Tap Refresh to load today's workout from your Heem server."
         }
         serum.components.empty_state(
             mut v,

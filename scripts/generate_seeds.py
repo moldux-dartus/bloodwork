@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate clean, public-domain/publicly documented seed JSON files for Bloodwork:
+"""Generate clean, public-domain/publicly documented seed JSON files for Heem:
   seeds/gbr.json  - Lyle McDonald's Generic Bulking Routine (Upper/Lower)
   seeds/phat.json - Layne Norton's PHAT (Power Hypertrophy Adaptive Training)
 """

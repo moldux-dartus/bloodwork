@@ -1,4 +1,4 @@
-namespace gym_tracker.storage
+namespace heem.storage
 
 @derive(Eq, Show, std.Json)
 pub struct CreateCardioProtocolRequest {

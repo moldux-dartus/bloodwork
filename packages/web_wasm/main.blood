@@ -1,15 +1,15 @@
-namespace bloodwork_web
+namespace heem_web
 
 struct Slot {
-    surface: ui.web.Surface<bloodwork.ui.Msg>,
-    model: bloodwork.ui.AppModel,
+    surface: ui.web.Surface<heem.ui.Msg>,
+    model: heem.ui.AppModel,
 }
 
 @export("open_surface")
 pub fn open_surface(width: f32, height: f32, reduced: u32) -> u64 {
     let slot = Slot {
-        surface: ui.web.Surface.open<bloodwork.ui.Msg>(width, height, reduced != 0u32),
-        model: bloodwork.ui.AppModel.new(""),
+        surface: ui.web.Surface.open<heem.ui.Msg>(width, height, reduced != 0u32),
+        model: heem.ui.AppModel.new(""),
     }
     std.hot.box_new<Slot>(move slot)
 }
@@ -42,8 +42,8 @@ pub fn step_surface(
         mods,
         a,
         b,
-        bloodwork.ui.app_draw,
-        bloodwork.ui.app_on,
+        heem.ui.app_draw,
+        heem.ui.app_on,
     )
     std.hot.box_put<Slot>(handle, move slot)
     let out: [u32; 32] = [0u32; 32]
@@ -80,8 +80,8 @@ pub fn edit_surface(
         anchor,
         caret,
         data,
-        bloodwork.ui.app_draw,
-        bloodwork.ui.app_on,
+        heem.ui.app_draw,
+        heem.ui.app_on,
     )
     std.hot.box_put<Slot>(handle, move slot)
     if ok { 1u32 } else { 0u32 }
@@ -185,8 +185,8 @@ pub fn read_surface_surfaces(handle: u64, mut out: [ui.web.SurfaceWire]) -> u32 
 
 /// Pops the next queued PlatformCmd JSON into `out`.
 /// Returns required byte length (if > out.len(), caller resizes and retries), or 0 when empty.
-@export("bloodwork_poll_cmd")
-pub fn bloodwork_poll_cmd(handle: u64, mut out: [u8]) -> u32 {
+@export("heem_poll_cmd")
+pub fn heem_poll_cmd(handle: u64, mut out: [u8]) -> u32 {
     let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
     let ret: u32 = if slot.model.pending_cmds.len() == 0 {
         0u32
@@ -196,7 +196,7 @@ pub fn bloodwork_poll_cmd(handle: u64, mut out: [u8]) -> u32 {
         if n > out.len() {
             n.to_u32()
         } else {
-            let _ = try { slot.model.pending_cmds.remove(0)? } catch { std.NotFound => bloodwork.ui.PlatformCmd { kind: "" } }
+            let _ = try { slot.model.pending_cmds.remove(0)? } catch { std.NotFound => heem.ui.PlatformCmd { kind: "" } }
             for i in 0u64..n {
                 out[i] = json.byte(i)
             }
@@ -208,23 +208,23 @@ pub fn bloodwork_poll_cmd(handle: u64, mut out: [u8]) -> u32 {
 }
 
 /// Delivers an HTTP response from JS `fetch()` back into AppModel.
-@export("bloodwork_deliver_http")
-pub fn bloodwork_deliver_http(handle: u64, req_id: u64, ok: u32, status: u32, body: [u8]) -> u32 {
+@export("heem_deliver_http")
+pub fn heem_deliver_http(handle: u64, req_id: u64, ok: u32, status: u32, body: [u8]) -> u32 {
     let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
     let text = try { std.text.from_utf8_slice(body)? } catch { std.Malformed => "" }
-    bloodwork.ui.apply_http_response(mut slot.model, req_id.to_i64(), ok != 0u32, status.to_i64(), text)
+    heem.ui.apply_http_response(mut slot.model, req_id.to_i64(), ok != 0u32, status.to_i64(), text)
     slot.surface.win.invalidate()
     std.hot.box_put<Slot>(handle, move slot)
     1u32
 }
 
-@export("bloodwork_init_state")
-pub fn bloodwork_init_state(handle: u64, payload: [u8]) -> u32 {
+@export("heem_init_state")
+pub fn heem_init_state(handle: u64, payload: [u8]) -> u32 {
     let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
     let text = try { std.text.from_utf8_slice(payload)? } catch { std.Malformed => "" }
     if text.len() > 0 {
         try {
-            let init = std.json.decode<bloodwork.ui.InitStateDto>(text)?
+            let init = std.json.decode<heem.ui.InitStateDto>(text)?
             slot.model.apply_init_state(
                 init.seed,
                 init.server_url,
@@ -243,8 +243,8 @@ pub fn bloodwork_init_state(handle: u64, payload: [u8]) -> u32 {
     1u32
 }
 
-@export("bloodwork_online")
-pub fn bloodwork_online(handle: u64) -> u32 {
+@export("heem_online")
+pub fn heem_online(handle: u64) -> u32 {
     let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
     slot.model.on_network_online()
     slot.surface.win.invalidate()
@@ -252,8 +252,8 @@ pub fn bloodwork_online(handle: u64) -> u32 {
     1u32
 }
 
-@export("bloodwork_set_insets")
-pub fn bloodwork_set_insets(handle: u64, top: f32, bottom: f32) -> u32 {
+@export("heem_set_insets")
+pub fn heem_set_insets(handle: u64, top: f32, bottom: f32) -> u32 {
     let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
     slot.model.set_insets(top, bottom)
     slot.surface.win.invalidate()

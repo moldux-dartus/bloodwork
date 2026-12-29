@@ -1,4 +1,4 @@
-namespace bloodwork.shared
+namespace heem.shared
 
 // --- Refinement types ---
 pub type RelDay = i64 where self >= 1 && self <= 366

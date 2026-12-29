@@ -1,4 +1,4 @@
-namespace gym_tracker
+namespace heem
 
 priv fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
     std.sys.Env.var(name) ?? fallback
@@ -22,7 +22,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host } {
         provide { std.Log.Null, log.Stderr(log.Stderr.Config { format: .Auto, min_level: .Info }) } {
             let port = env_u16_or("GYM_PORT", 8080u16)
-            let db_path = env_or("GYM_DB_PATH", "data/gym_tracker.db")
+            let db_path = env_or("GYM_DB_PATH", "data/heem.db")
             let seeds_dir = env_or("GYM_SEEDS_DIR", "seeds")
             let default_extra = try {
                 let p = std.path.parent(db_path)?
@@ -35,13 +35,13 @@ pub fn main() -> u8 {
             }
             let extra_seeds_dir = env_or("GYM_EXTRA_SEEDS_DIR", default_extra)
             let web_dir = env_or("GYM_WEB_DIR", "web")
-            let paths = gym_tracker.api.ServerPaths { db_path: db_path.clone(), web_dir, seeds_dir: seeds_dir.clone() }
+            let paths = heem.api.ServerPaths { db_path: db_path.clone(), web_dir, seeds_dir: seeds_dir.clone() }
 
             try {
                 provide { sql.sqlite.Open(db_path, .{}) } {
-                    gym_tracker.storage.init_db(seeds_dir, extra_seeds_dir)?
-                    provide { gym_tracker.api.GymApp(paths) } {
-                        std.Log.info("gym_tracker listening on http://0.0.0.0:$port (db: $db_path)")
+                    heem.storage.init_db(seeds_dir, extra_seeds_dir)?
+                    provide { heem.api.GymApp(paths) } {
+                        std.Log.info("heem listening on http://0.0.0.0:$port (db: $db_path)")
                         let listener = http.listen_on(http.ANY_ADDR, port)?
                         defer { std.sys.Net.close(move listener) ?? () }
                         let signals = std.sys.Signals.open([.Int, .Term])?
@@ -52,15 +52,15 @@ pub fn main() -> u8 {
                 0u8
             } catch {
                 std.sys.IoError { .. } => {
-                    std.Log.error("gym_tracker fatal: io error")
+                    std.Log.error("heem fatal: io error")
                     1u8
                 },
                 std.Malformed { .. } => {
-                    std.Log.error("gym_tracker fatal: malformed seed utf-8")
+                    std.Log.error("heem fatal: malformed seed utf-8")
                     1u8
                 },
                 std.json.Bad { .. } => {
-                    std.Log.error("gym_tracker fatal: invalid seed json")
+                    std.Log.error("heem fatal: invalid seed json")
                     1u8
                 },
                 http.RouteConflict.Duplicate { .. }
@@ -69,11 +69,11 @@ pub fn main() -> u8 {
                     | http.RouteConflict.DuplicateRouteId { .. }
                     | http.RouteConflict.InvalidPattern { .. }
                     | http.RouteConflict.BacktrackLimitExceeded { .. } => {
-                    std.Log.error("gym_tracker fatal: route conflict")
+                    std.Log.error("heem fatal: route conflict")
                     1u8
                 },
                 e => {
-                    std.Log.error("gym_tracker fatal: sql error: $e")
+                    std.Log.error("heem fatal: sql error: $e")
                     1u8
                 },
             }

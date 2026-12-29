@@ -1,8 +1,8 @@
-# Bloodwork
+# Heem
 
 https://github.com/user-attachments/assets/dc60a55d-f2ee-455a-942e-a7cb7c51b6e6
 
-**Bloodwork (`v0.2.0`)** is a self-hosted workout tracker written end-to-end in **Blood v0.0.25** — one shared pure-Blood UI codebase (`packages/app_ui`) compiled to both **zero-import Browser WebAssembly** (served at `/`) and a **~1.9 MB native Vulkan 1.1 Android APK** (built automatically in GitHub Actions), backed by a single SQLite database. There is zero HTML/CSS/JS frontend framework, zero cloud lock-in, and full offline support when gym reception drops.
+**Heem (`v0.2.0`)** is a self-hosted workout tracker written end-to-end in **Blood v0.0.25** — *heme* is the iron-bearing core of blood — one shared pure-Blood UI codebase (`packages/app_ui`) compiled to both **zero-import Browser WebAssembly** (served at `/`) and a **~1.9 MB native Vulkan 1.1 Android APK** (built automatically in GitHub Actions), backed by a single SQLite database. There is zero HTML/CSS/JS frontend framework, zero cloud lock-in, and full offline support when gym reception drops.
 
 ## Features
 - **One codebase, two native UI targets:** Shared pure-Blood **SerumUI** interface (with 6 live-switchable theme packs: `Crimson`, `Slate`, `Ember`, `Nord`, `Contrast`, `Light`) compiled to zero-import WebAssembly for browsers and native Vulkan 1.1 for Android.
@@ -27,7 +27,7 @@ Captured directly from the native Vulkan 1.1 Android APK (`v0.2.0`) running on A
 | <img src="docs/screenshots/schedule.png" width="260" alt="Program schedule view with relative days, sets, reps, and edit controls" /> | <img src="docs/screenshots/exercises.png" width="260" alt="Exercises library showing clean list cards, single-select Category dropdown, Notes toggle, and New button" /> |
 
 ## How to Use
-1. **Connect to your server (Android first run):** On first launch, enter your self-hosted Bloodwork URL (e.g. `http://your-server:8083` over LAN or Tailscale) and tap **Connect & Sync**. You can change it anytime in **History → Settings**.
+1. **Connect to your server (Android first run):** On first launch, enter your self-hosted Heem URL (e.g. `http://your-server:8083` over LAN or Tailscale) and tap **Connect & Sync**. You can change it anytime in **History → Settings**.
 2. **Pick or edit a program:** Open **Programs** to start a routine or tap **View / Edit Schedule** to inspect and permanently customize days, sets, reps, and exercises.
 3. **Log your workout:** On **Today**, tap any `wt` box for the numeric keypad, adjust reps with `-`/`+`, and check off sets to trigger the inline rest timer. Use **Swap** for one-day substitutions, **Info** for coaching cues/rest notes, and **Edit** to add/remove sets.
 4. **Wrap up & track cardio:** Tag off-days or add notes at the bottom so you have context next cycle, then tap **Finish Workout → Next Day**. Tap **+ Cardio** anytime for the live LISS/HIIT dial timer.
@@ -58,9 +58,9 @@ Pre-built images are published to GitHub Container Registry on every push to `ma
 
 ```yaml
 services:
-  bloodwork:
-    image: ghcr.io/moldux-dartus/bloodwork:latest
-    container_name: bloodwork
+  heem:
+    image: ghcr.io/moldux-dartus/heem:latest
+    container_name: heem
     restart: unless-stopped
     ports:
       - "8083:8080"
@@ -70,7 +70,7 @@ services:
       PUID: "1000"
       PGID: "1000"
       GYM_PORT: "8080"
-      GYM_DB_PATH: /data/bloodwork.db
+      GYM_DB_PATH: /data/heem.db
       GYM_SEEDS_DIR: /app/seeds
       GYM_WEB_DIR: /app/web
       TZ: America/Chicago
@@ -79,17 +79,17 @@ services:
 Start with `docker compose up -d`, or build locally with `docker compose up -d --build`.
 
 ### Native Android App (`arm64-v8a`)
-Every push to `main` builds a fresh APK artifact (`bloodwork-android-arm64`) in GitHub Actions (**Actions → Build Android APK**). Download and sideload it onto your phone — on first launch it prompts for your server URL (LAN or Tailscale).
+Every push to `main` builds a fresh APK artifact (`heem-android-arm64`) in GitHub Actions (**Actions → Build Android APK**). Download and sideload it onto your phone — on first launch it prompts for your server URL (LAN or Tailscale).
 
 To build a **signed release APK** locally (so future updates upgrade cleanly in place without wiping local prefs/outbox), set these environment variables before running Gradle:
 ```sh
-export BLOODWORK_KEYSTORE_PATH=/path/to/bloodwork.jks
-export BLOODWORK_KEYSTORE_PASSWORD=...
-export BLOODWORK_KEY_ALIAS=...
-export BLOODWORK_KEY_PASSWORD=...
+export HEEM_KEYSTORE_PATH=/path/to/heem.jks
+export HEEM_KEYSTORE_PASSWORD=...
+export HEEM_KEY_ALIAS=...
+export HEEM_KEY_PASSWORD=...
 
-blood build bloodwork_android.main --emit cdylib --target android-arm64 \
-  -o android/gradle/app/src/main/jniLibs/arm64-v8a/libbloodwork.so
+blood build heem_android.main --emit cdylib --target android-arm64 \
+  -o android/gradle/app/src/main/jniLibs/arm64-v8a/libheem.so
 cd android/gradle && gradle :app:assembleRelease --no-daemon
 ```
 
@@ -98,7 +98,7 @@ cd android/gradle && gradle :app:assembleRelease --no-daemon
 | Variable | Default | Description |
 | --- | --- | --- |
 | `GYM_PORT` | `8080` | HTTP port the server listens on inside the container or host. |
-| `GYM_DB_PATH` | `data/gym_tracker.db` | Path to the SQLite database file (`/data/bloodwork.db` in Docker). |
+| `GYM_DB_PATH` | `data/heem.db` | Path to the SQLite database file (`/data/heem.db` in Docker). |
 | `GYM_SEEDS_DIR` | `seeds` | Directory containing bundled public program JSON files. |
 | `GYM_EXTRA_SEEDS_DIR` | `<dir-of-db>/seeds` | Optional folder scanned on startup for custom `*.json` programs (`/data/seeds` in Docker). |
 | `GYM_WEB_DIR` | `web` | Directory serving the WASM frontend assets. |
@@ -106,12 +106,12 @@ cd android/gradle && gradle :app:assembleRelease --no-daemon
 | `TZ` | system default | Time zone for container logs and date boundaries (e.g., `America/Chicago`). |
 
 ### Backups & Migration
-All workout history lives in a single SQLite file (`bloodwork.db` in Docker, `data/gym_tracker.db` locally). Export anytime from **History → Off-Device Backups**:
+All workout history lives in a single SQLite file (`heem.db` in Docker, `data/heem.db` locally). Export anytime from **History → Off-Device Backups**:
 - `GET /api/export/json` — full JSON backup of runs, workouts, grouped rounds, sets, and cardio logs.
 - `GET /api/export/db` — WAL-checkpointed SQLite `.db` snapshot download.
 
 ## Technical Overview
-Bloodwork is a 5-member **Blood v0.0.25** monorepo (`workspace.blood`) with zero external frontend frameworks:
+Heem is a 5-member **Blood v0.0.25** monorepo (`workspace.blood`) with zero external frontend frameworks:
 
 | Member | Purpose |
 | --- | --- |
@@ -121,7 +121,7 @@ Bloodwork is a 5-member **Blood v0.0.25** monorepo (`workspace.blood`) with zero
 | `packages/web_wasm` | Zero-import Browser WebAssembly target (`~1.5 MB`) served directly at `/`. |
 | `android/` | Native Android `BloodView` Vulkan 1.1 host + JNI bridge, IME, Back navigation, alarms, and adaptive icon. |
 
-- **Language features used:** `RelDay` refinement types (`1..=366`), `ensures` postcondition contracts, algebraic effects (`needs { sql.Db, std.sys.Clock }` with `Clock.Test` virtual time in tests), typed `ApiError` routing, `pkg/verify` property tests, VM tape fuzzing, and **35 passing tests** across all 5 workspace members.
+- **Language features used:** `RelDay` refinement types (`1..=366`), `ensures` postcondition contracts, algebraic effects (`needs { sql.Db, std.sys.Clock }` with `Clock.Test` virtual time in tests), typed `ApiError` routing, `pkg/verify` property tests, VM tape fuzzing, and **36 passing tests** across all 5 workspace members.
 - **Offline sync architecture:** Both web and Android queue mutations locally with unique `mutation_id` tokens coalesced per exercise/context and deduplicated server-side by `client_mutations`. Retries after losing reception never double-log or double-advance.
 - **Post-import normalization:** `normalize_exercise_catalog()` automatically applies Smart Title Case, infers load modes (`Weighted`, `Bodyweight`, `Assisted`), fixes muscle-group classifications, and scrubs stray URL fragments from coaching notes.
 
@@ -130,18 +130,18 @@ Bloodwork is a 5-member **Blood v0.0.25** monorepo (`workspace.blood`) with zero
 blood pkg fetch
 blood check
 blood test
-blood build gym_tracker.main --release -o ./bloodwork
-blood build bloodwork_web.main --emit cdylib --target wasm32-unknown-unknown -o web/wasm/bloodwork.wasm
-./bloodwork
+blood build heem.main --release -o ./heem
+blood build heem_web.main --emit cdylib --target wasm32-unknown-unknown -o web/wasm/heem.wasm
+./heem
 ```
 Open `http://localhost:8080`. To regenerate the bundled public seed files in `seeds/` (with verified YouTube demo links), run `python3 scripts/generate_seeds.py`.
 
 ### Showcase Videos
-- `video_bloodshot/bloodwork_epic.bloodshot` — 37.5s 8-act 3D OpenPBR + crimson-halation hero film rendered with Bloodshot (1080p60) to `video/out/bloodwork_epic.mp4`.
-- `video/` — standalone 15s Blood SVG + dark techno synthesizer showcase (`video/render.sh` → `video/out/bloodwork_showcase.mp4`).
+- `video_bloodshot/heem_epic.bloodshot` — 37.5s 8-act 3D OpenPBR + crimson-halation hero film rendered with Bloodshot (1080p30) to `video/out/heem_epic.mp4`.
+- `video/` — standalone 15s Blood SVG + dark techno synthesizer showcase (`video/render.sh` → `video/out/heem_showcase.mp4`).
 
 ## AI Agent Program Authoring Spec
-Use this section when asking an AI agent or script to convert a routine PDF, spreadsheet, or text write-up into a Bloodwork-compatible JSON file.
+Use this section when asking an AI agent or script to convert a routine PDF, spreadsheet, or text write-up into a Heem-compatible JSON file.
 
 - **Canonical schema:** [`packages/shared/src/program.blood`](packages/shared/src/program.blood)
 - **Full working examples:** [`seeds/gbr.json`](seeds/gbr.json) and [`seeds/phat.json`](seeds/phat.json)

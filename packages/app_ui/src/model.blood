@@ -1,4 +1,4 @@
-namespace bloodwork.ui
+namespace heem.ui
 
 @derive(Copy, Eq, Show)
 pub enum Tab {
@@ -61,8 +61,8 @@ pub struct CardDraft {
     pub benchmark_sub_note: str,
     pub benchmark_tags: Vec<str>,
     pub video_url: str,
-    pub alternatives: Vec<bloodwork.shared.ExerciseDto>,
-    pub recent_swaps: Vec<bloodwork.shared.ExerciseDto>,
+    pub alternatives: Vec<heem.shared.ExerciseDto>,
+    pub recent_swaps: Vec<heem.shared.ExerciseDto>,
     pub editing_sets: bool,
     pub sets: Vec<SetDraft>,
 }
@@ -190,11 +190,11 @@ pub enum Msg {
     PickSchedExercise(i64),
 }
 
-pub const STORAGE_KEY_SERVER_URL: str = "bloodwork_server_url"
-pub const STORAGE_KEY_OUTBOX: str = "bloodwork_outbox"
-pub const STORAGE_KEY_CACHED_TODAY: str = "bloodwork_cached_today"
-pub const STORAGE_KEY_SHOW_INFO: str = "bloodwork_show_info"
-pub const STORAGE_KEY_THEME_PACK: str = "bloodwork_theme_pack"
+pub const STORAGE_KEY_SERVER_URL: str = "heem_server_url"
+pub const STORAGE_KEY_OUTBOX: str = "heem_outbox"
+pub const STORAGE_KEY_CACHED_TODAY: str = "heem_cached_today"
+pub const STORAGE_KEY_SHOW_INFO: str = "heem_show_info"
+pub const STORAGE_KEY_THEME_PACK: str = "heem_theme_pack"
 
 @derive(Eq)
 pub struct AppModel {
@@ -206,7 +206,7 @@ pub struct AppModel {
     pub health_version: str = "",
     pub run_id: i64 = 0,
     pub active_program_slug: str = "",
-    pub program_name: str = "BLOODWORK",
+    pub program_name: str = "HEEM",
     pub cycle_label: str = "CONNECTING...",
     pub day_slot_id: i64 = 0,
     pub logical_rel_day: i64 = 1,
@@ -230,8 +230,8 @@ pub struct AppModel {
     pub swap_muscle: str = "All",
     pub swap_cat_open: bool = false,
     pub cards: Vec<CardDraft> = [],
-    pub programs: Vec<bloodwork.shared.ProgramSummaryDto> = [],
-    pub exercises: Vec<bloodwork.shared.ExerciseCatalogDto> = [],
+    pub programs: Vec<heem.shared.ProgramSummaryDto> = [],
+    pub exercises: Vec<heem.shared.ExerciseCatalogDto> = [],
     pub status_note: str = "",
     pub inset_top: f32 = 0.0,
     pub inset_bottom: f32 = 0.0,
@@ -247,14 +247,14 @@ pub struct AppModel {
     pub pending_swap_bm_req_id: i64 = 0,
     pub pending_swap_bm_card_idx: u64 = 0,
     pub editing_workout_id: i64 = 0,
-    pub today_cardio_logs: Vec<bloodwork.shared.CardioLogDto> = [],
-    pub cardio_protocols: Vec<bloodwork.shared.CardioProtocolDto> = [],
+    pub today_cardio_logs: Vec<heem.shared.CardioLogDto> = [],
+    pub cardio_protocols: Vec<heem.shared.CardioProtocolDto> = [],
     pub cardio_protocol_id: i64 = 0,
     pub cardio_protocol_name: str = "LISS (Steady State)",
     pub cardio_kind: str = "liss",
     pub cardio_modality: str = "Incline Walk",
     pub cardio_notes: str = "",
-    pub cardio_phases: Vec<bloodwork.shared.CardioPhaseSpec> = [],
+    pub cardio_phases: Vec<heem.shared.CardioPhaseSpec> = [],
     pub cardio_running: bool = false,
     pub cardio_elapsed_sec: i64 = 0,
     pub cardio_timer_gen: u64 = 0,
@@ -269,14 +269,14 @@ pub struct AppModel {
     pub rest_timer_gen: u64 = 0u64,
     pub cardio_return_tab: Tab = .Today,
     pub history_mode: HistoryMode = .Workouts,
-    pub recent_workouts: Vec<bloodwork.shared.RecentWorkoutSummary> = [],
-    pub cardio_logs: Vec<bloodwork.shared.CardioLogDto> = [],
+    pub recent_workouts: Vec<heem.shared.RecentWorkoutSummary> = [],
+    pub cardio_logs: Vec<heem.shared.CardioLogDto> = [],
     pub history_search: str = "",
     pub history_muscle: str = "All",
     pub history_cat_open: bool = false,
     pub history_exercise_id: i64 = 0,
     pub history_exercise_name: str = "",
-    pub history_rounds: Vec<bloodwork.shared.HistoryRoundDto> = [],
+    pub history_rounds: Vec<heem.shared.HistoryRoundDto> = [],
     pub pending_cardio_protos_id: i64 = 0,
     pub pending_recent_workouts_id: i64 = 0,
     pub pending_cardio_logs_id: i64 = 0,
@@ -290,14 +290,14 @@ pub struct AppModel {
     pub new_ex_name: str = "",
     pub new_ex_muscle: str = "Chest",
     pub new_ex_load_mode: i64 = 0,
-    pub editing_exercise: Option<bloodwork.shared.ExerciseDetailDto> = .None,
+    pub editing_exercise: Option<heem.shared.ExerciseDetailDto> = .None,
     pub edit_ex_name: str = "",
     pub edit_ex_muscle: str = "Chest",
     pub edit_ex_load_mode: i64 = 0,
     pub edit_ex_notes: str = "",
     pub edit_ex_video_url: str = "",
     pub pending_ex_detail_id: i64 = 0,
-    pub schedule: Option<bloodwork.shared.ProgramScheduleDto> = .None,
+    pub schedule: Option<heem.shared.ProgramScheduleDto> = .None,
     pub schedule_slug: str = "",
     pub schedule_edit_mode: bool = false,
     pub schedule_block_id: i64 = 0,
@@ -357,7 +357,7 @@ pub fn AppModel.apply_init_state(
     }
     if cached_today_json.len() > 0 {
         try {
-            let day = std.json.decode<bloodwork.shared.ActiveDayDto>(cached_today_json)?
+            let day = std.json.decode<heem.shared.ActiveDayDto>(cached_today_json)?
             apply_active_day(mut m, day)
         } catch {
             std.json.Bad { .. } => {},
@@ -366,7 +366,7 @@ pub fn AppModel.apply_init_state(
 
     if m.needs_server_setup() {
         m.sync_status = .Offline
-        m.program_name = "BLOODWORK"
+        m.program_name = "HEEM"
         m.cycle_label = "SERVER SETUP"
         return
     }
@@ -420,8 +420,8 @@ priv fn enqueue_history_refresh(mut m: AppModel) {
     push_http_get(mut m, cl_id, "/api/cardio/logs?limit=50")
 }
 
-priv fn default_liss_phases() -> Vec<bloodwork.shared.CardioPhaseSpec> {
-    [bloodwork.shared.CardioPhaseSpec {
+priv fn default_liss_phases() -> Vec<heem.shared.CardioPhaseSpec> {
+    [heem.shared.CardioPhaseSpec {
         kind: "steady",
         label: "Steady State",
         duration_sec: 1800,
@@ -429,7 +429,7 @@ priv fn default_liss_phases() -> Vec<bloodwork.shared.CardioPhaseSpec> {
     }]
 }
 
-priv fn load_protocol_into_editor(mut m: AppModel, proto: bloodwork.shared.CardioProtocolDto) {
+priv fn load_protocol_into_editor(mut m: AppModel, proto: heem.shared.CardioProtocolDto) {
     if m.cardio_running {
         push_keep_screen_on(mut m, false)
     }
@@ -440,8 +440,8 @@ priv fn load_protocol_into_editor(mut m: AppModel, proto: bloodwork.shared.Cardi
     m.cardio_anchor_ns = 0u64
     m.cardio_elapsed_sec = 0
     m.cardio_timer_gen += 1
-    let parsed: Vec<bloodwork.shared.CardioPhaseSpec> = try {
-        std.json.decode<Vec<bloodwork.shared.CardioPhaseSpec>>(proto.phases_json)?
+    let parsed: Vec<heem.shared.CardioPhaseSpec> = try {
+        std.json.decode<Vec<heem.shared.CardioPhaseSpec>>(proto.phases_json)?
     } catch {
         std.json.Bad { .. } => default_liss_phases(),
     }
@@ -535,7 +535,7 @@ pub fn AppModel.sync_clock(mut m: AppModel, now_ns: u64) -> bool {
             m.cardio_anchor_ns = now_ns
             m.cardio_anchor_elapsed = m.cardio_elapsed_sec
         } else if now_ns > m.cardio_anchor_ns {
-            let (_, total_sec) = bloodwork.shared.expand_cardio_phases(m.cardio_phases.view_of())
+            let (_, total_sec) = heem.shared.expand_cardio_phases(m.cardio_phases.view_of())
             let delta = ((now_ns - m.cardio_anchor_ns) / 1_000_000_000u64).to_i64()
             let next_el = m.cardio_anchor_elapsed + delta
             let clamped = if next_el > total_sec { total_sec } else { next_el }
@@ -779,7 +779,7 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
 
     if req_id == m.pending_health_id {
         try {
-            let h = std.json.decode<bloodwork.shared.HealthDto>(body)?
+            let h = std.json.decode<heem.shared.HealthDto>(body)?
             m.health_version = h.version
             m.sync_status = .Synced
             pump_outbox(mut m)
@@ -790,7 +790,7 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
     }
     if req_id == m.pending_today_id {
         try {
-            let day = std.json.decode<bloodwork.shared.ActiveDayDto>(body)?
+            let day = std.json.decode<heem.shared.ActiveDayDto>(body)?
             apply_active_day(mut m, day)
             push_save_storage(mut m, STORAGE_KEY_CACHED_TODAY, body)
             m.sync_status = .Synced
@@ -802,7 +802,7 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
     }
     if req_id == m.pending_programs_id {
         try {
-            let progs = std.json.decode<Vec<bloodwork.shared.ProgramSummaryDto>>(body)?
+            let progs = std.json.decode<Vec<heem.shared.ProgramSummaryDto>>(body)?
             m.programs = progs
         } catch {
             std.json.Bad { .. } => { m.status_note = "Could not parse /api/programs response" },
@@ -811,7 +811,7 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
     }
     if req_id == m.pending_exercises_id {
         try {
-            let exs = std.json.decode<Vec<bloodwork.shared.ExerciseCatalogDto>>(body)?
+            let exs = std.json.decode<Vec<heem.shared.ExerciseCatalogDto>>(body)?
             m.exercises = exs
         } catch {
             std.json.Bad { .. } => {},
@@ -820,7 +820,7 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
     }
     if req_id == m.pending_cardio_protos_id {
         try {
-            let protos = std.json.decode<Vec<bloodwork.shared.CardioProtocolDto>>(body)?
+            let protos = std.json.decode<Vec<heem.shared.CardioProtocolDto>>(body)?
             m.cardio_protocols = protos
             if m.cardio_phases.len() == 0 && m.cardio_protocols.len() > 0 {
                 load_protocol_into_editor(mut m, m.cardio_protocols[0])
@@ -832,7 +832,7 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
     }
     if req_id == m.pending_recent_workouts_id {
         try {
-            let rows = std.json.decode<Vec<bloodwork.shared.RecentWorkoutSummary>>(body)?
+            let rows = std.json.decode<Vec<heem.shared.RecentWorkoutSummary>>(body)?
             m.recent_workouts = rows
         } catch {
             std.json.Bad { .. } => {},
@@ -841,7 +841,7 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
     }
     if req_id == m.pending_cardio_logs_id {
         try {
-            let rows = std.json.decode<Vec<bloodwork.shared.CardioLogDto>>(body)?
+            let rows = std.json.decode<Vec<heem.shared.CardioLogDto>>(body)?
             m.cardio_logs = rows
         } catch {
             std.json.Bad { .. } => {},
@@ -851,7 +851,7 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
     if m.pending_ex_history_id != 0 && req_id == m.pending_ex_history_id {
         m.pending_ex_history_id = 0
         try {
-            let rows = std.json.decode<Vec<bloodwork.shared.HistoryRoundDto>>(body)?
+            let rows = std.json.decode<Vec<heem.shared.HistoryRoundDto>>(body)?
             m.history_rounds = rows
         } catch {
             std.json.Bad { .. } => {},
@@ -861,7 +861,7 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
     if m.pending_edit_workout_id != 0 && req_id == m.pending_edit_workout_id {
         m.pending_edit_workout_id = 0
         try {
-            let day = std.json.decode<bloodwork.shared.ActiveDayDto>(body)?
+            let day = std.json.decode<heem.shared.ActiveDayDto>(body)?
             apply_active_day(mut m, day)
             m.tab = .Today
             m.sync_status = .Synced
@@ -873,7 +873,7 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
     if m.pending_ex_detail_id != 0 && req_id == m.pending_ex_detail_id {
         m.pending_ex_detail_id = 0
         try {
-            let det = std.json.decode<bloodwork.shared.ExerciseDetailDto>(body)?
+            let det = std.json.decode<heem.shared.ExerciseDetailDto>(body)?
             m.edit_ex_name = det.exercise.name.clone()
             m.edit_ex_muscle = det.exercise.primary_muscle.clone()
             m.edit_ex_load_mode = det.exercise.default_load_mode
@@ -888,7 +888,7 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
     if m.pending_schedule_id != 0 && req_id == m.pending_schedule_id {
         m.pending_schedule_id = 0
         try {
-            let sched = std.json.decode<bloodwork.shared.ProgramScheduleDto>(body)?
+            let sched = std.json.decode<heem.shared.ProgramScheduleDto>(body)?
             if m.schedule_block_id == 0 && sched.blocks.len() > 1 {
                 m.schedule_block_id = sched.blocks[0].id
             }
@@ -903,7 +903,7 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
         let ci = m.pending_swap_bm_card_idx
         if ci < m.cards.len() {
             try {
-                let res = std.json.decode<bloodwork.shared.BenchmarkResDto>(body)?
+                let res = std.json.decode<heem.shared.BenchmarkResDto>(body)?
                 apply_swap_benchmark(mut m, ci, res.benchmark)
                 enqueue_save_session(mut m, ci)
             } catch {
@@ -914,7 +914,7 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
     }
 }
 
-priv fn apply_swap_benchmark(mut m: AppModel, ci: u64, bm_opt: Option<bloodwork.shared.RoundBenchmark>) {
+priv fn apply_swap_benchmark(mut m: AppModel, ci: u64, bm_opt: Option<heem.shared.RoundBenchmark>) {
     match bm_opt {
         .None => {
             m.cards[ci].benchmark_summary = ""
@@ -957,7 +957,7 @@ pub fn format_tag_label(key: str) -> str {
     }
 }
 
-priv fn format_prev_context(ctx_opt: Option<bloodwork.shared.WorkoutContext>) -> str {
+priv fn format_prev_context(ctx_opt: Option<heem.shared.WorkoutContext>) -> str {
     match ctx_opt {
         .None => "",
         .Some(ctx) => {
@@ -997,7 +997,7 @@ priv fn format_weight_input(weight_x100: i64, load_mode: i64) -> str {
     }
 }
 
-priv fn apply_active_day(mut m: AppModel, day: bloodwork.shared.ActiveDayDto) {
+priv fn apply_active_day(mut m: AppModel, day: heem.shared.ActiveDayDto) {
     m.run_id = day.run.id
     m.active_program_slug = day.run.program_slug.clone()
     m.program_name = day.run.program_name.clone()
@@ -1036,9 +1036,9 @@ priv fn apply_active_day(mut m: AppModel, day: bloodwork.shared.ActiveDayDto) {
         for g in p0.groups {
             let round_idx = if g.pass_index > 0 { g.pass_index } else { 1 }
             for rx in g.prescriptions {
-                let srange = bloodwork.shared.format_sets_range(rx.sets_min, rx.sets_max)
+                let srange = heem.shared.format_sets_range(rx.sets_min, rx.sets_max)
                 let target_label = "$srange × ${rx.reps_display}"
-                let rest_label = bloodwork.shared.format_rest_pair(rx.rest_min, rx.rest_max)
+                let rest_label = heem.shared.format_rest_pair(rx.rest_min, rx.rest_max)
                 let rest_txt = if rest_label.len() > 0 { "Rest $rest_label" } else { "" }
                 let bm_summary = ""
                 let bm_clean = ""
@@ -1109,7 +1109,7 @@ priv fn apply_active_day(mut m: AppModel, day: bloodwork.shared.ActiveDayDto) {
     m.swap_card_idx = .None
 }
 
-priv fn build_initial_sets(rx: bloodwork.shared.PrescriptionDto, load_mode: i64) -> Vec<SetDraft> {
+priv fn build_initial_sets(rx: heem.shared.PrescriptionDto, load_mode: i64) -> Vec<SetDraft> {
     let out: Vec<SetDraft> = []
     if rx.current_session is .Some(sess) {
         if sess.sets.len() > 0 {
@@ -1140,13 +1140,13 @@ priv fn build_initial_sets(rx: bloodwork.shared.PrescriptionDto, load_mode: i64)
 priv fn enqueue_save_session(mut m: AppModel, ci: u64) {
     if ci >= m.cards.len() || m.run_id <= 0 { return }
     let card = m.cards[ci]
-    let payload_sets: Vec<bloodwork.shared.SetEntry> = []
+    let payload_sets: Vec<heem.shared.SetEntry> = []
     let all_done = card.sets.len() > 0
     for si in 0u64..card.sets.len() {
         let s = card.sets[si]
         if !s.completed { all_done = false }
-        let wx = if card.load_mode == 1 { 0 } else { bloodwork.shared.parse_weight_x100(s.weight_text) }
-        payload_sets.push(bloodwork.shared.SetEntry {
+        let wx = if card.load_mode == 1 { 0 } else { heem.shared.parse_weight_x100(s.weight_text) }
+        payload_sets.push(heem.shared.SetEntry {
             id: 0,
             session_id: 0,
             set_index: si.to_i64() + 1,
@@ -1158,7 +1158,7 @@ priv fn enqueue_save_session(mut m: AppModel, ci: u64) {
         })
     }
     let status = if all_done { "completed" } else { "in_progress" }
-    let req = bloodwork.shared.SaveSessionReqDto {
+    let req = heem.shared.SaveSessionReqDto {
         mutation_id: next_mut_id(mut m),
         run_id: m.run_id,
         day_slot_id: card.day_slot_id,
@@ -1178,7 +1178,7 @@ priv fn enqueue_save_session(mut m: AppModel, ci: u64) {
 
 priv fn enqueue_save_context(mut m: AppModel) {
     if m.run_id <= 0 || m.day_slot_id <= 0 { return }
-    let req = bloodwork.shared.SaveWorkoutContextReqDto {
+    let req = heem.shared.SaveWorkoutContextReqDto {
         mutation_id: next_mut_id(mut m),
         run_id: m.run_id,
         day_slot_id: m.day_slot_id,
@@ -1247,7 +1247,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         .SaveServerUrl => {
             let trimmed = m.server_url_draft.trim()
             if m.is_native && trimmed.len() == 0 {
-                m.status_note = "Enter your Bloodwork server URL (e.g. http://your-server:8083)"
+                m.status_note = "Enter your Heem server URL (e.g. http://your-server:8083)"
                 return move cmds
             }
             m.server_url = trimmed.clone()
@@ -1383,7 +1383,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         .FinishWorkout => {
             if m.run_id > 0 && m.day_slot_id > 0 {
                 m.skip_armed = false
-                let req = bloodwork.shared.CompleteDayReqDto {
+                let req = heem.shared.CompleteDayReqDto {
                     mutation_id: next_mut_id(mut m),
                     run_id: m.run_id,
                     day_slot_id: m.day_slot_id,
@@ -1403,7 +1403,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         .SkipDay => {
             m.skip_armed = false
             if m.run_id > 0 {
-                let req = bloodwork.shared.SkipDayReqDto { mutation_id: next_mut_id(mut m) }
+                let req = heem.shared.SkipDayReqDto { mutation_id: next_mut_id(mut m) }
                 let body = std.json.encode(req)
                 let rid = m.run_id
                 enqueue_mutation(mut m, "POST", "/api/runs/$rid/skip", body, "", true)
@@ -1422,7 +1422,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         .ResolveReview => {
             if m.pending_review_id > 0 {
                 let wid = m.pending_review_id
-                let req = bloodwork.shared.ResolveReviewReqDto {
+                let req = heem.shared.ResolveReviewReqDto {
                     mutation_id: next_mut_id(mut m),
                     has_context: false,
                     tags: [],
@@ -1435,7 +1435,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             }
         }
         .StartProgram(slug) => {
-            let req = bloodwork.shared.StartRunReqDto { program_slug: slug.clone(), block_order: [] }
+            let req = heem.shared.StartRunReqDto { program_slug: slug.clone(), block_order: [] }
             let body = std.json.encode(req)
             m.tab = .Today
             enqueue_mutation(mut m, "POST", "/api/runs", body, "", true)
@@ -1521,7 +1521,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             }
         }
         .CardioStartPause => {
-            let (_, total_sec) = bloodwork.shared.expand_cardio_phases(m.cardio_phases.view_of())
+            let (_, total_sec) = heem.shared.expand_cardio_phases(m.cardio_phases.view_of())
             if m.cardio_running {
                 m.cardio_running = false
                 m.cardio_anchor_ns = 0u64
@@ -1548,7 +1548,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.cardio_elapsed_sec = 0
         }
         .CardioPrevStage => {
-            let (steps, _) = bloodwork.shared.expand_cardio_phases(m.cardio_phases.view_of())
+            let (steps, _) = heem.shared.expand_cardio_phases(m.cardio_phases.view_of())
             if steps.len() > 0 {
                 let cur_idx: u64 = 0
                 for i in 0u64..steps.len() {
@@ -1575,7 +1575,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             }
         }
         .CardioNextStage => {
-            let (steps, total_sec) = bloodwork.shared.expand_cardio_phases(m.cardio_phases.view_of())
+            let (steps, total_sec) = heem.shared.expand_cardio_phases(m.cardio_phases.view_of())
             if steps.len() > 0 {
                 let jumped = false
                 for i in 0u64..steps.len() {
@@ -1599,7 +1599,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         }
         .CardioTick(gen) => {
             if m.cardio_running && gen == m.cardio_timer_gen {
-                let (_, total_sec) = bloodwork.shared.expand_cardio_phases(m.cardio_phases.view_of())
+                let (_, total_sec) = heem.shared.expand_cardio_phases(m.cardio_phases.view_of())
                 if m.cardio_anchor_ns > 0u64 && m.now_ns > m.cardio_anchor_ns {
                     let delta = ((m.now_ns - m.cardio_anchor_ns) / 1_000_000_000u64).to_i64()
                     let next_el = m.cardio_anchor_elapsed + delta
@@ -1662,11 +1662,11 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             }
         }
         .SaveCardioLog => {
-            let (_, total_sec) = bloodwork.shared.expand_cardio_phases(m.cardio_phases.view_of())
+            let (_, total_sec) = heem.shared.expand_cardio_phases(m.cardio_phases.view_of())
             let dur = if m.cardio_elapsed_sec > 0 { m.cardio_elapsed_sec } else { total_sec }
             if dur > 0 {
                 let phases_json = std.json.encode(m.cardio_phases)
-                let req = bloodwork.shared.SaveCardioLogReqDto {
+                let req = heem.shared.SaveCardioLogReqDto {
                     mutation_id: next_mut_id(mut m),
                     run_id: m.run_id,
                     rel_day: m.logical_rel_day,
@@ -1691,12 +1691,12 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             }
         }
         .DeleteCardioLog(lid) => {
-            let next_all: Vec<bloodwork.shared.CardioLogDto> = []
+            let next_all: Vec<heem.shared.CardioLogDto> = []
             for c in m.cardio_logs {
                 if c.id != lid { next_all.push(c.clone()) }
             }
             m.cardio_logs = next_all
-            let next_today: Vec<bloodwork.shared.CardioLogDto> = []
+            let next_today: Vec<heem.shared.CardioLogDto> = []
             for c in m.today_cardio_logs {
                 if c.id != lid { next_today.push(c.clone()) }
             }
@@ -1777,7 +1777,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 m.status_note = "Exercise name cannot be empty"
                 return move cmds
             }
-            let req = bloodwork.shared.CreateExerciseReqDto {
+            let req = heem.shared.CreateExerciseReqDto {
                 name,
                 primary_muscle: m.new_ex_muscle.clone(),
                 equipment_note: "",
@@ -1805,7 +1805,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         .SaveExerciseDetail => {
             if m.editing_exercise is .Some(det) {
                 let eid = det.exercise.id
-                let req = bloodwork.shared.UpdateExerciseReqDto {
+                let req = heem.shared.UpdateExerciseReqDto {
                     name: m.edit_ex_name.trim(),
                     primary_muscle: m.edit_ex_muscle.clone(),
                     default_load_mode: m.edit_ex_load_mode,
@@ -1826,16 +1826,16 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         .RemoveExerciseLink(url) => {
             if m.editing_exercise is .Some(det) {
                 let eid = det.exercise.id
-                let kept: Vec<bloodwork.shared.ExerciseMediaLinkDto> = []
+                let kept: Vec<heem.shared.ExerciseMediaLinkDto> = []
                 for lnk in det.links {
                     if lnk.url != url { kept.push(lnk.clone()) }
                 }
-                m.editing_exercise = .Some(bloodwork.shared.ExerciseDetailDto {
+                m.editing_exercise = .Some(heem.shared.ExerciseDetailDto {
                     exercise: det.exercise.clone(),
                     links: kept,
                     program_notes: det.program_notes.clone(),
                 })
-                let body = std.json.encode(bloodwork.shared.RemoveLinkReqDto { url })
+                let body = std.json.encode(heem.shared.RemoveLinkReqDto { url })
                 enqueue_mutation(mut m, "POST", "/api/exercises/$eid/remove-link", body, "", true)
             }
         }
@@ -1862,7 +1862,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.schedule_block_id = bid
         }
         .MovePrescription(rx_id, dir) => {
-            let body = std.json.encode(bloodwork.shared.MovePrescriptionReqDto { direction: dir })
+            let body = std.json.encode(heem.shared.MovePrescriptionReqDto { direction: dir })
             enqueue_mutation(mut m, "POST", "/api/prescriptions/$rx_id/move", body, "", true)
         }
         .AdjustPrescriptionSets(rx_id, delta) => {
@@ -1873,7 +1873,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                         let clamped_min = if next_min < 1 { 1 } else if next_min > 12 { 12 } else { next_min }
                         let next_max = rx.sets_max + delta
                         let clamped_max = if next_max < clamped_min { clamped_min } else if next_max > 12 { 12 } else { next_max }
-                        let body = std.json.encode(bloodwork.shared.UpdatePrescriptionReqDto {
+                        let body = std.json.encode(heem.shared.UpdatePrescriptionReqDto {
                             primary_exercise_id: 0,
                             sets_min: clamped_min,
                             sets_max: clamped_max,
@@ -1912,18 +1912,18 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             match tgt {
                 .None => {},
                 .ReplaceOne(rx_id) => {
-                    let body = std.json.encode(bloodwork.shared.UpdatePrescriptionReqDto { primary_exercise_id: ex_id })
+                    let body = std.json.encode(heem.shared.UpdatePrescriptionReqDto { primary_exercise_id: ex_id })
                     enqueue_mutation(mut m, "PUT", "/api/prescriptions/$rx_id", body, "", true)
                 }
                 .ReplaceAll(from_id) => {
-                    let body = std.json.encode(bloodwork.shared.ReplaceProgramExerciseReqDto {
+                    let body = std.json.encode(heem.shared.ReplaceProgramExerciseReqDto {
                         from_exercise_id: from_id,
                         to_exercise_id: ex_id,
                     })
                     enqueue_mutation(mut m, "POST", "/api/programs/${m.schedule_slug}/replace-exercise", body, "", true)
                 }
                 .AddToDay(slot_id) => {
-                    let body = std.json.encode(bloodwork.shared.AddPrescriptionReqDto {
+                    let body = std.json.encode(heem.shared.AddPrescriptionReqDto {
                         exercise_id: ex_id,
                         sets_min: 3,
                         sets_max: 3,

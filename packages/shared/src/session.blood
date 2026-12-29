@@ -1,4 +1,4 @@
-namespace bloodwork.shared
+namespace heem.shared
 
 // True work sets only (pounds always; weight_x100 = hundredths of a lb).
 @derive(Copy, Eq, Show, std.Json)

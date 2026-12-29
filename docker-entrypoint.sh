@@ -3,7 +3,7 @@ set -eu
 
 PUID="${PUID:-1000}"
 PGID="${PGID:-1000}"
-DATA_DIR="$(dirname "${GYM_DB_PATH:-/data/bloodwork.db}")"
+DATA_DIR="$(dirname "${GYM_DB_PATH:-/data/heem.db}")"
 
 if [ "$(id -u)" -eq 0 ]; then
   mkdir -p "$DATA_DIR"

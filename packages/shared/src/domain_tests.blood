@@ -1,4 +1,4 @@
-namespace bloodwork.shared
+namespace heem.shared
 
 test "refinement type checks accept valid ranges and reject invalid" {
     assert RelDay.check(1).is_some()

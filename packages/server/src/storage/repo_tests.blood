@@ -1,4 +1,4 @@
-namespace gym_tracker.storage
+namespace heem.storage
 
 test "migrations and seed_all load public programs idempotently" {
     provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
@@ -56,11 +56,11 @@ test "cycle 2 day 1 shows inline zero-click benchmark from cycle 1" {
         assert bench_rx.primary_exercise_name == "Barbell Back Squat"
         assert bench_rx.benchmark.is_none()
 
-        let sets: Vec<bloodwork.shared.SetEntry> = [
-            bloodwork.shared.SetEntry { set_index: 1, reps: 12, weight_x100: 13500, load_mode: 0, completed: true },
-            bloodwork.shared.SetEntry { set_index: 2, reps: 11, weight_x100: 13500, load_mode: 0, completed: true },
-            bloodwork.shared.SetEntry { set_index: 3, reps: 10, weight_x100: 13500, load_mode: 0, completed: true },
-            bloodwork.shared.SetEntry { set_index: 4, reps: 9, weight_x100: 13500, load_mode: 0, completed: true },
+        let sets: Vec<heem.shared.SetEntry> = [
+            heem.shared.SetEntry { set_index: 1, reps: 12, weight_x100: 13500, load_mode: 0, completed: true },
+            heem.shared.SetEntry { set_index: 2, reps: 11, weight_x100: 13500, load_mode: 0, completed: true },
+            heem.shared.SetEntry { set_index: 3, reps: 10, weight_x100: 13500, load_mode: 0, completed: true },
+            heem.shared.SetEntry { set_index: 4, reps: 9, weight_x100: 13500, load_mode: 0, completed: true },
         ]
         let req = SaveSessionRequest {
             mutation_id: "mut-1",
@@ -113,10 +113,10 @@ test "tier-2 fallback carries benchmark from GBR Day 1 Lower A to Day 4 Lower B"
         let sq1 = d1.parts[0].groups[0].prescriptions[0]
         assert sq1.primary_exercise_name == "Barbell Back Squat"
 
-        let sets: Vec<bloodwork.shared.SetEntry> = [
-            bloodwork.shared.SetEntry { set_index: 1, reps: 8, weight_x100: 22500, load_mode: 0, completed: true },
-            bloodwork.shared.SetEntry { set_index: 2, reps: 8, weight_x100: 22500, load_mode: 0, completed: true },
-            bloodwork.shared.SetEntry { set_index: 3, reps: 8, weight_x100: 22500, load_mode: 0, completed: true },
+        let sets: Vec<heem.shared.SetEntry> = [
+            heem.shared.SetEntry { set_index: 1, reps: 8, weight_x100: 22500, load_mode: 0, completed: true },
+            heem.shared.SetEntry { set_index: 2, reps: 8, weight_x100: 22500, load_mode: 0, completed: true },
+            heem.shared.SetEntry { set_index: 3, reps: 8, weight_x100: 22500, load_mode: 0, completed: true },
         ]
         let saved = save_session_round(SaveSessionRequest {
             mutation_id: "gbr-d1",
@@ -154,10 +154,10 @@ test "compromised workout surfaces prev_day_context and last clean benchmark" {
         let bench_rx = d1.parts[0].groups[0].prescriptions[0]
 
         // Cycle 1 Day 1: clean round (10, 10, 9 @ 135)
-        let c1_sets: Vec<bloodwork.shared.SetEntry> = [
-            bloodwork.shared.SetEntry { set_index: 1, reps: 10, weight_x100: 13500, load_mode: 0, completed: true },
-            bloodwork.shared.SetEntry { set_index: 2, reps: 10, weight_x100: 13500, load_mode: 0, completed: true },
-            bloodwork.shared.SetEntry { set_index: 3, reps: 9, weight_x100: 13500, load_mode: 0, completed: true },
+        let c1_sets: Vec<heem.shared.SetEntry> = [
+            heem.shared.SetEntry { set_index: 1, reps: 10, weight_x100: 13500, load_mode: 0, completed: true },
+            heem.shared.SetEntry { set_index: 2, reps: 10, weight_x100: 13500, load_mode: 0, completed: true },
+            heem.shared.SetEntry { set_index: 3, reps: 9, weight_x100: 13500, load_mode: 0, completed: true },
         ]
         let c1_saved = save_session_round(SaveSessionRequest {
             mutation_id: "ctx-c1-s1",
@@ -177,9 +177,9 @@ test "compromised workout surfaces prev_day_context and last clean benchmark" {
         let _ = sql"UPDATE program_runs SET current_rel_day = 1, cycle_number = 2 WHERE id = ${run.id}".exec()?
 
         // Cycle 2 Day 1: sick day with note (8, 7 @ 95)
-        let c2_sets: Vec<bloodwork.shared.SetEntry> = [
-            bloodwork.shared.SetEntry { set_index: 1, reps: 8, weight_x100: 9500, load_mode: 0, completed: true },
-            bloodwork.shared.SetEntry { set_index: 2, reps: 7, weight_x100: 9500, load_mode: 0, completed: true },
+        let c2_sets: Vec<heem.shared.SetEntry> = [
+            heem.shared.SetEntry { set_index: 1, reps: 8, weight_x100: 9500, load_mode: 0, completed: true },
+            heem.shared.SetEntry { set_index: 2, reps: 7, weight_x100: 9500, load_mode: 0, completed: true },
         ]
         let c2_saved = save_session_round(SaveSessionRequest {
             mutation_id: "ctx-c2-s1",
@@ -247,8 +247,8 @@ test "stale partial workout auto-finalizes with incomplete tag and review prompt
         let slot_id = d1.parts[0].day_slot.id
         let bench_rx = d1.parts[0].groups[0].prescriptions[0]
 
-        let sets: Vec<bloodwork.shared.SetEntry> = [
-            bloodwork.shared.SetEntry { set_index: 1, reps: 8, weight_x100: 15500, load_mode: 0, completed: true },
+        let sets: Vec<heem.shared.SetEntry> = [
+            heem.shared.SetEntry { set_index: 1, reps: 8, weight_x100: 15500, load_mode: 0, completed: true },
         ]
         let saved = save_session_round(SaveSessionRequest {
             mutation_id: "auto-1",
@@ -339,8 +339,8 @@ test "editing completed past workout preserves completed_at and updates history"
         let .Some(edit_view) = edit_view_opt else { assert false; return }
         assert edit_view.editing_workout_id == done.workout_log_id
 
-        let fixed_sets: Vec<bloodwork.shared.SetEntry> = [
-            bloodwork.shared.SetEntry { set_index: 1, reps: 8, weight_x100: 18500, load_mode: 0, completed: true },
+        let fixed_sets: Vec<heem.shared.SetEntry> = [
+            heem.shared.SetEntry { set_index: 1, reps: 8, weight_x100: 18500, load_mode: 0, completed: true },
         ]
         let _ = save_session_round(SaveSessionRequest {
             mutation_id: "edit-1",
@@ -384,9 +384,9 @@ test "catalog has 9 categories and ad-hoc substitution keeps benchmarks separate
         assert flye_rx.primary_exercise_name == "Leg Press"
 
         // Cycle 1: log Leg Press (14, 13 @ 30)
-        let f_sets: Vec<bloodwork.shared.SetEntry> = [
-            bloodwork.shared.SetEntry { set_index: 1, reps: 14, weight_x100: 3000, load_mode: 0, completed: true },
-            bloodwork.shared.SetEntry { set_index: 2, reps: 13, weight_x100: 3000, load_mode: 0, completed: true },
+        let f_sets: Vec<heem.shared.SetEntry> = [
+            heem.shared.SetEntry { set_index: 1, reps: 14, weight_x100: 3000, load_mode: 0, completed: true },
+            heem.shared.SetEntry { set_index: 2, reps: 13, weight_x100: 3000, load_mode: 0, completed: true },
         ]
         let s1 = save_session_round(SaveSessionRequest {
             mutation_id: "sub-c1", run_id: run.id, day_slot_id: slot_id,
@@ -399,9 +399,9 @@ test "catalog has 9 categories and ad-hoc substitution keeps benchmarks separate
         let _ = sql"UPDATE program_runs SET current_rel_day = 1, cycle_number = 2 WHERE id = ${run.id}".exec()?
 
         // Cycle 2: sub Pec Deck (15, 14 @ 110) into Leg Press slot
-        let p_sets: Vec<bloodwork.shared.SetEntry> = [
-            bloodwork.shared.SetEntry { set_index: 1, reps: 15, weight_x100: 11000, load_mode: 0, completed: true },
-            bloodwork.shared.SetEntry { set_index: 2, reps: 14, weight_x100: 11000, load_mode: 0, completed: true },
+        let p_sets: Vec<heem.shared.SetEntry> = [
+            heem.shared.SetEntry { set_index: 1, reps: 15, weight_x100: 11000, load_mode: 0, completed: true },
+            heem.shared.SetEntry { set_index: 2, reps: 14, weight_x100: 11000, load_mode: 0, completed: true },
         ]
         let s2 = save_session_round(SaveSessionRequest {
             mutation_id: "sub-c2", run_id: run.id, day_slot_id: slot_id,
@@ -471,8 +471,8 @@ test "program schedule and permanent edit preserve history cleanly" {
         assert bench_rx.primary_exercise_name == "Barbell Back Squat"
 
         // Log a completed round on Day 1
-        let sets: Vec<bloodwork.shared.SetEntry> = [
-            bloodwork.shared.SetEntry { set_index: 1, reps: 8, weight_x100: 18500, load_mode: 0, completed: true },
+        let sets: Vec<heem.shared.SetEntry> = [
+            heem.shared.SetEntry { set_index: 1, reps: 8, weight_x100: 18500, load_mode: 0, completed: true },
         ]
         let saved = save_session_round(SaveSessionRequest {
             mutation_id: "perm-c1", run_id: run.id, day_slot_id: slot_id,
@@ -633,7 +633,7 @@ test "exercise detail surfaces deduplicated media links and routine notes" {
     provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
         init_db("seeds")?
         let synthetic_json = r#"{"slug":"demo-import","name":"Demo Import","author":"Test","cycle_days":1,"repeatable":true,"allow_block_reorder":false,"overview":"Synthetic fixture","default_rest_min":60,"default_rest_max":120,"reference_links":[],"blocks":[{"ordinal":1,"name":"Block 1","week_start":1,"week_end":1,"description":"","notes":""}],"days":[{"rel_day":1,"week_num":1,"day_in_week":1,"block_ordinal":1,"day_part":"full","kind":"training","title":"Day 1","diet_note":"","flavor_note":"","groups":[{"ordinal":1,"kind":"straight","label":"","rounds_min":1,"rounds_max":1,"pass_index":1,"prescriptions":[{"ordinal":1,"exercise_slug":"cable-row-demo","exercise_name":"Cable Row Demo","primary_muscle":"Back","equipment_note":"","alternatives":[],"sets_min":3,"sets_max":3,"reps_display":"8-10","rpe_min":0,"rpe_max":0,"rest_min":90,"rest_max":90,"goal":"","short_cue":"","coaching_notes":"Squeeze shoulder blades.","swap_notes":"","links":[{"kind":"primary_video","label":"Demo 1","url":"https://example.com/1"},{"kind":"alt_video","label":"Demo 2","url":"https://example.com/2"}]}]},{"ordinal":2,"kind":"straight","label":"","rounds_min":1,"rounds_max":1,"pass_index":1,"prescriptions":[{"ordinal":1,"exercise_slug":"cable-row-demo","exercise_name":"Cable Row Demo","primary_muscle":"Back","equipment_note":"","alternatives":[],"sets_min":2,"sets_max":2,"reps_display":"12-15","rpe_min":0,"rpe_max":0,"rest_min":60,"rest_max":60,"goal":"","short_cue":"","coaching_notes":"Controlled eccentric.","swap_notes":"","links":[]}]}]}]}"#
-        let imported = import_program_seed(std.json.decode<bloodwork.shared.SeedProgram>(synthetic_json)?)?
+        let imported = import_program_seed(std.json.decode<heem.shared.SeedProgram>(synthetic_json)?)?
         assert imported.slug == "demo-import"
 
         let ex_id = sql"SELECT id FROM exercises WHERE slug = 'cable-row-demo' LIMIT 1".scalar<i64>()?
@@ -733,7 +733,7 @@ test "property: text cleaners are UTF-8 safe and idempotent" {
         let titled = format_exercise_title(raw)
         let titled2 = format_exercise_title(titled)
         let mg = classify_muscle(raw, "")
-        let mg_ok = bloodwork.shared.MuscleGroup.parse(mg.as_str()) == .Some(mg)
+        let mg_ok = heem.shared.MuscleGroup.parse(mg.as_str()) == .Some(mg)
         no_urls && stripped == stripped2 && titled == titled2 && mg_ok
     }
 }

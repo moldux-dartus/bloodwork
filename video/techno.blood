@@ -1,4 +1,4 @@
-namespace gym_tracker_video
+namespace heem_video
 
 priv const TAU64: f64 = 6.28318530717958647692
 priv const PI64: f64 = 3.14159265358979323846

@@ -1,4 +1,4 @@
-namespace gym_tracker.api
+namespace heem.api
 
 pub struct ServerPaths {
     pub db_path: str,
@@ -33,9 +33,9 @@ priv fn req_param_i64(req: http.Request, idx: u64, label: str) -> i64 fails { Ap
     }
 }
 
-priv fn req_param_rel_day(req: http.Request, idx: u64) -> bloodwork.shared.RelDay fails { ApiError } {
+priv fn req_param_rel_day(req: http.Request, idx: u64) -> heem.shared.RelDay fails { ApiError } {
     let raw = req_param_i64(req, idx, "rel_day")?
-    match bloodwork.shared.RelDay.check(raw) {
+    match heem.shared.RelDay.check(raw) {
         .Some(d) => d,
         .None => fail .BadRequest("rel_day must be between 1 and 366"),
     }
@@ -169,31 +169,31 @@ priv fn handle_route(
     match req.route_id {
         1 => http.Response.json(200, HealthResponse { status: "ok", version: "0.2.0" }),
 
-        2 => http.Response.json(200, gym_tracker.storage.list_programs()?),
+        2 => http.Response.json(200, heem.storage.list_programs()?),
 
         3 => {
             let slug = req_param_str(req, 0, "slug")?
-            let detail = unwrap_found(gym_tracker.storage.get_program_detail(slug)?, "program not found")?
+            let detail = unwrap_found(heem.storage.get_program_detail(slug)?, "program not found")?
             http.Response.json(200, detail)
         },
 
         4 => {
-            let run = unwrap_found(gym_tracker.storage.get_active_run()?, "no active run")?
-            let day = unwrap_found(gym_tracker.storage.get_today_workout(run.id, 6 * 3600, 24 * 3600)?, "day not found")?
+            let run = unwrap_found(heem.storage.get_active_run()?, "no active run")?
+            let day = unwrap_found(heem.storage.get_today_workout(run.id, 6 * 3600, 24 * 3600)?, "day not found")?
             http.Response.json(200, day)
         },
 
         5 => {
             let run_id = req_param_i64(req, 0, "run_id")?
             let rel_day = req_param_rel_day(req, 1)?
-            let day = unwrap_found(gym_tracker.storage.get_day_workout(run_id, rel_day)?, "day not found")?
+            let day = unwrap_found(heem.storage.get_day_workout(run_id, rel_day)?, "day not found")?
             http.Response.json(200, day)
         },
 
         6 => {
             let body = req_json<StartRunRequest>(req)?
             let run = try {
-                gym_tracker.storage.start_run(body.program_slug, body.block_order.view_of())?
+                heem.storage.start_run(body.program_slug, body.block_order.view_of())?
             } catch {
                 sql.Error.Usage => fail ApiError.BadRequest("Block order must be non-empty and cannot repeat the same block back-to-back"),
                 sql.Error.NotFound => fail ApiError.NotFound("program not found"),
@@ -203,15 +203,15 @@ priv fn handle_route(
         },
 
         7 => {
-            let body = req_json<gym_tracker.storage.SaveSessionRequest>(req)?
-            http.Response.json(200, gym_tracker.storage.save_session_round(body)?)
+            let body = req_json<heem.storage.SaveSessionRequest>(req)?
+            http.Response.json(200, heem.storage.save_session_round(body)?)
         },
 
         8 => {
             let wid = req_param_i64(req, 0, "workout_id")?
             let p = opt_mutation_req(req)?
             let res = try {
-                gym_tracker.storage.complete_workout(wid, p.mutation_id, p.has_context, p.tags.view_of(), p.notes)?
+                heem.storage.complete_workout(wid, p.mutation_id, p.has_context, p.tags.view_of(), p.notes)?
             } catch {
                 sql.Error.NotFound => fail ApiError.NotFound("workout not found"),
                 e => fail e,
@@ -223,7 +223,7 @@ priv fn handle_route(
             let run_id = req_param_i64(req, 0, "run_id")?
             let p = opt_mutation_req(req)?
             let res = try {
-                gym_tracker.storage.skip_day(run_id, p.mutation_id)?
+                heem.storage.skip_day(run_id, p.mutation_id)?
             } catch {
                 sql.Error.NotFound => fail ApiError.NotFound("run not found"),
                 e => fail e,
@@ -231,19 +231,19 @@ priv fn handle_route(
             http.Response.json(200, res)
         },
 
-        10 => http.Response.json(200, gym_tracker.storage.list_exercises()?),
+        10 => http.Response.json(200, heem.storage.list_exercises()?),
 
         11 => {
             let ex_id = req_param_i64(req, 0, "exercise id")?
             let lim = query_param_i64(req, "limit", 50)
-            http.Response.json(200, gym_tracker.storage.get_exercise_history(ex_id, lim)?)
+            http.Response.json(200, heem.storage.get_exercise_history(ex_id, lim)?)
         },
 
         12 => {
-            let encoded = std.json.encode(gym_tracker.storage.export_all_json()?)
+            let encoded = std.json.encode(heem.storage.export_all_json()?)
             http.Response.text(200, move encoded)
                 .with_content_type("application/json; charset=utf-8")
-                .with_header("Content-Disposition", "attachment; filename=\"bloodwork_backup.json\"")
+                .with_header("Content-Disposition", "attachment; filename=\"heem_backup.json\"")
         },
 
         13 => {
@@ -259,18 +259,18 @@ priv fn handle_route(
             }
             http.Response.bytes(200, move bytes)
                 .with_content_type("application/x-sqlite3")
-                .with_header("Content-Disposition", "attachment; filename=\"bloodwork.db\"")
+                .with_header("Content-Disposition", "attachment; filename=\"heem.db\"")
         },
 
         14 => {
-            let body = req_json<gym_tracker.storage.SaveWorkoutContextRequest>(req)?
-            http.Response.json(200, gym_tracker.storage.save_workout_context(body)?)
+            let body = req_json<heem.storage.SaveWorkoutContextRequest>(req)?
+            http.Response.json(200, heem.storage.save_workout_context(body)?)
         },
 
         15 => {
-            let body = req_json<gym_tracker.storage.CompleteDayRequest>(req)?
+            let body = req_json<heem.storage.CompleteDayRequest>(req)?
             let res = try {
-                gym_tracker.storage.complete_day_workout(body)?
+                heem.storage.complete_day_workout(body)?
             } catch {
                 sql.Error.NotFound => fail ApiError.NotFound("run not found"),
                 e => fail e,
@@ -281,25 +281,25 @@ priv fn handle_route(
         16 => {
             let wid = req_param_i64(req, 0, "workout_id")?
             let p = opt_mutation_req(req)?
-            http.Response.json(200, gym_tracker.storage.resolve_workout_review(wid, p.mutation_id, p.has_context, p.tags.view_of(), p.notes)?)
+            http.Response.json(200, heem.storage.resolve_workout_review(wid, p.mutation_id, p.has_context, p.tags.view_of(), p.notes)?)
         },
 
         17 => {
             let lim = query_param_i64(req, "limit", 30)
-            let run = unwrap_found(gym_tracker.storage.get_active_run()?, "no active run")?
-            http.Response.json(200, gym_tracker.storage.list_recent_workouts(run.id, lim)?)
+            let run = unwrap_found(heem.storage.get_active_run()?, "no active run")?
+            http.Response.json(200, heem.storage.list_recent_workouts(run.id, lim)?)
         },
 
         18 => {
             let wid = req_param_i64(req, 0, "workout_id")?
-            let day = unwrap_found(gym_tracker.storage.get_workout_by_id(wid)?, "workout not found")?
+            let day = unwrap_found(heem.storage.get_workout_by_id(wid)?, "workout not found")?
             http.Response.json(200, day)
         },
 
         19 => {
             let body = req_json<CreateExerciseRequest>(req)?
             let row = try {
-                gym_tracker.storage.create_custom_exercise(body.name, body.primary_muscle, body.equipment_note, body.default_load_mode)?
+                heem.storage.create_custom_exercise(body.name, body.primary_muscle, body.equipment_note, body.default_load_mode)?
             } catch {
                 sql.Error.Usage => fail ApiError.BadRequest("Exercise name cannot be empty"),
                 e => fail e,
@@ -311,28 +311,28 @@ priv fn handle_route(
             let ex_id = req_param_i64(req, 0, "exercise id")?
             let rx_id = query_param_i64(req, "prescription_id", 0)
             let excl_w = query_param_i64(req, "exclude_workout_id", 0)
-            let bm = gym_tracker.storage.get_exercise_benchmark(ex_id, rx_id, excl_w)?
+            let bm = heem.storage.get_exercise_benchmark(ex_id, rx_id, excl_w)?
             http.Response.json(200, BenchmarkResponse { benchmark: bm })
         },
 
         21 => {
             let ex_id = req_param_i64(req, 0, "exercise id")?
             let body = req_json<UpdateLoadModeRequest>(req)?
-            let row = unwrap_found(gym_tracker.storage.update_exercise_load_mode(ex_id, body.default_load_mode)?, "exercise not found")?
+            let row = unwrap_found(heem.storage.update_exercise_load_mode(ex_id, body.default_load_mode)?, "exercise not found")?
             http.Response.json(200, row)
         },
 
         22 => {
             let slug = req_param_str(req, 0, "slug")?
-            let sched = unwrap_found(gym_tracker.storage.get_program_schedule(slug)?, "program not found")?
+            let sched = unwrap_found(heem.storage.get_program_schedule(slug)?, "program not found")?
             http.Response.json(200, sched)
         },
 
         23 => {
             let rx_id = req_param_i64(req, 0, "prescription id")?
-            let body = req_json<gym_tracker.storage.UpdatePrescriptionRequest>(req)?
+            let body = req_json<heem.storage.UpdatePrescriptionRequest>(req)?
             let rx_opt = try {
-                gym_tracker.storage.update_prescription(rx_id, body)?
+                heem.storage.update_prescription(rx_id, body)?
             } catch {
                 sql.Error.NotFound => fail ApiError.NotFound("exercise not found"),
                 e => fail e,
@@ -344,7 +344,7 @@ priv fn handle_route(
             let slug = req_param_str(req, 0, "slug")?
             let body = req_json<ReplaceProgramExerciseRequest>(req)?
             let res = try {
-                gym_tracker.storage.replace_program_exercise(slug, body.from_exercise_id, body.to_exercise_id)?
+                heem.storage.replace_program_exercise(slug, body.from_exercise_id, body.to_exercise_id)?
             } catch {
                 sql.Error.NotFound => fail ApiError.NotFound("program or exercise not found"),
                 e => fail e,
@@ -354,9 +354,9 @@ priv fn handle_route(
 
         25 => {
             let slot_id = req_param_i64(req, 0, "day_slot_id")?
-            let body = req_json<gym_tracker.storage.AddPrescriptionRequest>(req)?
+            let body = req_json<heem.storage.AddPrescriptionRequest>(req)?
             let rx_opt = try {
-                gym_tracker.storage.add_prescription_to_day(slot_id, body)?
+                heem.storage.add_prescription_to_day(slot_id, body)?
             } catch {
                 sql.Error.NotFound => fail ApiError.NotFound("exercise not found"),
                 e => fail e,
@@ -366,7 +366,7 @@ priv fn handle_route(
 
         26 => {
             let rx_id = req_param_i64(req, 0, "prescription id")?
-            if !gym_tracker.storage.delete_prescription(rx_id)? {
+            if !heem.storage.delete_prescription(rx_id)? {
                 fail ApiError.NotFound("prescription not found")
             }
             http.Response.json(200, DeleteResult { deleted: true })
@@ -375,17 +375,17 @@ priv fn handle_route(
         27 => {
             let rx_id = req_param_i64(req, 0, "prescription id")?
             let body = req_json<MovePrescriptionRequest>(req)?
-            let .Some(dir) = bloodwork.shared.MoveDirection.parse(body.direction) else {
+            let .Some(dir) = heem.shared.MoveDirection.parse(body.direction) else {
                 fail ApiError.BadRequest("direction must be 'up' or 'down'")
             }
-            http.Response.json(200, MoveResult { moved: gym_tracker.storage.move_prescription(rx_id, dir)? })
+            http.Response.json(200, MoveResult { moved: heem.storage.move_prescription(rx_id, dir)? })
         },
 
         28 => {
             let ex_id = req_param_i64(req, 0, "exercise id")?
-            let body = req_json<gym_tracker.storage.UpdateExerciseRequest>(req)?
+            let body = req_json<heem.storage.UpdateExerciseRequest>(req)?
             let row_opt = try {
-                gym_tracker.storage.update_exercise(ex_id, body)?
+                heem.storage.update_exercise(ex_id, body)?
             } catch {
                 sql.Error.Usage => fail ApiError.BadRequest("Another exercise with that name already exists"),
                 e => fail e,
@@ -393,12 +393,12 @@ priv fn handle_route(
             http.Response.json(200, unwrap_found(move row_opt, "exercise not found")?)
         },
 
-        29 => http.Response.json(200, gym_tracker.storage.list_cardio_protocols()?),
+        29 => http.Response.json(200, heem.storage.list_cardio_protocols()?),
 
         30 => {
-            let body = req_json<gym_tracker.storage.CreateCardioProtocolRequest>(req)?
+            let body = req_json<heem.storage.CreateCardioProtocolRequest>(req)?
             let created = try {
-                gym_tracker.storage.create_cardio_protocol(body)?
+                heem.storage.create_cardio_protocol(body)?
             } catch {
                 sql.Error.Usage => fail ApiError.BadRequest("Protocol name cannot be empty"),
                 e => fail e,
@@ -408,7 +408,7 @@ priv fn handle_route(
 
         31 => {
             let pid = req_param_i64(req, 0, "protocol id")?
-            if !gym_tracker.storage.delete_cardio_protocol(pid)? {
+            if !heem.storage.delete_cardio_protocol(pid)? {
                 fail ApiError.NotFound("custom protocol not found")
             }
             http.Response.json(200, DeleteResult { deleted: true })
@@ -416,17 +416,17 @@ priv fn handle_route(
 
         32 => {
             let lim = query_param_i64(req, "limit", 50)
-            http.Response.json(200, gym_tracker.storage.list_cardio_logs(lim)?)
+            http.Response.json(200, heem.storage.list_cardio_logs(lim)?)
         },
 
         33 => {
-            let body = req_json<gym_tracker.storage.SaveCardioLogRequest>(req)?
-            http.Response.json(201, gym_tracker.storage.save_cardio_log(body)?)
+            let body = req_json<heem.storage.SaveCardioLogRequest>(req)?
+            http.Response.json(201, heem.storage.save_cardio_log(body)?)
         },
 
         34 => {
             let lid = req_param_i64(req, 0, "cardio log id")?
-            if !gym_tracker.storage.delete_cardio_log(lid)? {
+            if !heem.storage.delete_cardio_log(lid)? {
                 fail ApiError.NotFound("cardio log not found")
             }
             http.Response.json(200, DeleteResult { deleted: true })
@@ -434,20 +434,20 @@ priv fn handle_route(
 
         35 => {
             let ex_id = req_param_i64(req, 0, "exercise id")?
-            let det = unwrap_found(gym_tracker.storage.get_exercise_detail(ex_id)?, "exercise not found")?
+            let det = unwrap_found(heem.storage.get_exercise_detail(ex_id)?, "exercise not found")?
             http.Response.json(200, det)
         },
 
         36 => {
             let ex_id = req_param_i64(req, 0, "exercise id")?
             let body = req_json<RemoveLinkRequest>(req)?
-            let removed = gym_tracker.storage.remove_exercise_link(ex_id, body.url)?
+            let removed = heem.storage.remove_exercise_link(ex_id, body.url)?
             http.Response.json(200, RemovedCountResult { removed })
         },
 
         37 => {
-            let prog = req_json<bloodwork.shared.SeedProgram>(req)?
-            let summary = gym_tracker.storage.import_program_seed(prog)?
+            let prog = req_json<heem.shared.SeedProgram>(req)?
+            let summary = heem.storage.import_program_seed(prog)?
             http.Response.json(201, summary)
         },
 

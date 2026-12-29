@@ -2,7 +2,7 @@
 """Seed ~3 months (12 cycles, 48 workouts) of realistic Break-in Upper/Lower history.
 
 Usage:
-  python3 scripts/seed_dummy_data.py [--db data/gym_tracker.db]
+  python3 scripts/seed_dummy_data.py [--db data/heem.db]
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "gym_tracker.db"
+DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "heem.db"
 
 # (start_weight_lb, end_weight_lb, step_lb, reps_lo, reps_hi)
 PROGRESSION: dict[tuple[int, str], tuple[float, float, float, int, int]] = {

@@ -60,10 +60,10 @@ jobs:
           blood check
           blood test
           mkdir -p dist
-          BLOOD_CPU=generic blood build gym_tracker.main --release -o dist/bloodwork
-          blood build bloodwork_web.main --emit cdylib --target wasm32-unknown-unknown -o dist/bloodwork.wasm
-          chmod 755 dist/bloodwork
-          ls -lh dist/bloodwork dist/bloodwork.wasm
+          BLOOD_CPU=generic blood build heem.main --release -o dist/heem
+          blood build heem_web.main --emit cdylib --target wasm32-unknown-unknown -o dist/heem.wasm
+          chmod 755 dist/heem
+          ls -lh dist/heem dist/heem.wasm
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -92,7 +92,7 @@ jobs:
           context: .
           target: runtime-ci
           load: true
-          tags: bloodwork:ci
+          tags: heem:ci
           cache-from: type=gha,scope=runtime-ci
           cache-to: type=gha,mode=min,scope=runtime-ci
 
@@ -101,17 +101,17 @@ jobs:
           set -euo pipefail
           DATA_DIR="$(mktemp -d)"
           cleanup() {
-            docker rm -f bloodwork-ci >/dev/null 2>&1 || true
+            docker rm -f heem-ci >/dev/null 2>&1 || true
             rm -rf "$DATA_DIR" 2>/dev/null || true
           }
           trap cleanup EXIT
 
-          docker run -d --name bloodwork-ci \
+          docker run -d --name heem-ci \
             -e PUID="$(id -u)" \
             -e PGID="$(id -g)" \
             -p 127.0.0.1:18080:8080 \
             -v "$DATA_DIR:/data" \
-            bloodwork:ci
+            heem:ci
 
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:18080/api/health >/tmp/bw_health.json; then
@@ -121,13 +121,13 @@ jobs:
           done
           if [ ! -s /tmp/bw_health.json ]; then
             echo "Health check failed; container logs:"
-            docker logs bloodwork-ci || true
+            docker logs heem-ci || true
             exit 1
           fi
           cat /tmp/bw_health.json
           grep -q '"status":"ok"' /tmp/bw_health.json || {
             echo "Unexpected health response; container logs:"
-            docker logs bloodwork-ci || true
+            docker logs heem-ci || true
             exit 1
           }
 
@@ -151,7 +151,7 @@ jobs:
           echo "$ROOT_HTML" | grep -q 'bridge.js'
           WASM_HTML="$(curl -fsS http://127.0.0.1:18080/wasm)"
           echo "$WASM_HTML" | grep -q 'bridge.js'
-          WASM_CT="$(curl -fsS -o /dev/null -w '%{http_code} %{content_type}' http://127.0.0.1:18080/wasm/bloodwork.wasm)"
+          WASM_CT="$(curl -fsS -o /dev/null -w '%{http_code} %{content_type}' http://127.0.0.1:18080/wasm/heem.wasm)"
           echo "WASM asset response: $WASM_CT"
           echo "$WASM_CT" | grep -q '^200 application/wasm'
           WGSL_CODE="$(curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/wasm/ui/ui.wgsl)"

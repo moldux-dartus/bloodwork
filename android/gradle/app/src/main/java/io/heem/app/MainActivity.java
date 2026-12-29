@@ -1,4 +1,4 @@
-package io.bloodwork.app;
+package io.heem.app;
 
 import android.Manifest;
 import android.app.Activity;
@@ -37,12 +37,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final String PREFS_NAME = "bloodwork_prefs";
-    private static final String KEY_SERVER_URL = "bloodwork_server_url";
-    private static final String KEY_OUTBOX = "bloodwork_outbox";
-    private static final String KEY_CACHED_TODAY = "bloodwork_cached_today";
-    private static final String KEY_SHOW_INFO = "bloodwork_show_info";
-    private static final String KEY_THEME_PACK = "bloodwork_theme_pack";
+    private static final String PREFS_NAME = "heem_prefs";
+    private static final String KEY_SERVER_URL = "heem_server_url";
+    private static final String KEY_OUTBOX = "heem_outbox";
+    private static final String KEY_CACHED_TODAY = "heem_cached_today";
+    private static final String KEY_SHOW_INFO = "heem_show_info";
+    private static final String KEY_THEME_PACK = "heem_theme_pack";
     private static final String DEFAULT_SERVER_URL = "";
 
     private static final int EV_HTTP_RESP = 1001;
@@ -54,7 +54,7 @@ public final class MainActivity extends Activity {
     public static volatile boolean isForeground = false;
 
     static {
-        System.loadLibrary("bloodwork");
+        System.loadLibrary("heem");
     }
 
     private static native String nativePollCmd();

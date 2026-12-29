@@ -1,4 +1,4 @@
-namespace bloodwork.shared
+namespace heem.shared
 
 @derive(Eq, Show, std.Json)
 pub struct HealthDto {

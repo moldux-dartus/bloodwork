@@ -1,4 +1,4 @@
-namespace bloodwork.ui
+namespace heem.ui
 
 priv fn ex_contains_ci(haystack: str, needle: str) -> bool {
     let q = needle.trim()
@@ -152,7 +152,7 @@ pub fn draw_exercises(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
 
 priv fn draw_exercise_editor(
     m: AppModel,
-    det: bloodwork.shared.ExerciseDetailDto,
+    det: heem.shared.ExerciseDetailDto,
     p: serum.Palette,
     mut v: ui.View<Msg>,
 ) {

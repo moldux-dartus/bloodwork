@@ -1,4 +1,4 @@
-namespace gym_tracker.storage
+namespace heem.storage
 
 priv struct SeedExerciseSpec {
     pub slug: str,
@@ -18,7 +18,7 @@ priv fn ensure_exercise(spec: SeedExerciseSpec) -> i64 needs { sql.Db } fails { 
 
 /// Idempotently seeds one parsed SeedProgram inside a write transaction.
 /// If a program with the same slug already exists, returns its id untouched.
-pub fn seed_program(prog: bloodwork.shared.SeedProgram) -> i64 needs { sql.Db } fails { sql.Error } {
+pub fn seed_program(prog: heem.shared.SeedProgram) -> i64 needs { sql.Db } fails { sql.Error } {
     let existing = sql"SELECT id FROM programs WHERE slug = ${prog.slug}".scalar_opt<i64>()?
     if existing is .Some(id) {
         return id
@@ -94,11 +94,11 @@ pub fn seed_program(prog: bloodwork.shared.SeedProgram) -> i64 needs { sql.Db } 
 }
 
 pub fn seed_from_json_text(json_text: str) -> i64 needs { sql.Db } fails { sql.Error, std.json.Bad } {
-    let prog = std.json.decode<bloodwork.shared.SeedProgram>(json_text)?
+    let prog = std.json.decode<heem.shared.SeedProgram>(json_text)?
     seed_program(prog)?
 }
 
-pub fn import_program_seed(prog: bloodwork.shared.SeedProgram) -> ProgramSummaryRow needs { sql.Db } fails { sql.Error } {
+pub fn import_program_seed(prog: heem.shared.SeedProgram) -> ProgramSummaryRow needs { sql.Db } fails { sql.Error } {
     let prog_id = seed_program(prog)?
     normalize_exercise_catalog()?
     sql"SELECT id, slug, name, author, cycle_days, repeatable, allow_block_reorder, overview, default_rest_min, default_rest_max FROM programs WHERE id = $prog_id".query_one<ProgramSummaryRow>()?

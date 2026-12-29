@@ -1,4 +1,4 @@
-namespace bloodwork.ui
+namespace heem.ui
 
 priv fn sched_contains_ci(haystack: str, needle: str) -> bool {
     let q = needle.trim()
@@ -69,7 +69,7 @@ pub fn draw_programs(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
             mut v,
             "prog_empty",
             "No Programs Found",
-            "Tap Refresh to fetch training routines from your Bloodwork server.",
+            "Tap Refresh to fetch training routines from your Heem server.",
             p,
             .Refresh,
             "Refresh",
@@ -117,7 +117,7 @@ pub fn draw_programs(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
 
 priv fn draw_schedule_view(
     m: AppModel,
-    sched: bloodwork.shared.ProgramScheduleDto,
+    sched: heem.shared.ProgramScheduleDto,
     p: serum.Palette,
     mut v: ui.View<Msg>,
 ) {
@@ -185,7 +185,7 @@ priv fn draw_schedule_view(
                     }
                     let rx_id = rx.id
                     let from_ex = rx.primary_exercise_id
-                    let srange = bloodwork.shared.format_sets_range(rx.sets_min, rx.sets_max)
+                    let srange = heem.shared.format_sets_range(rx.sets_min, rx.sets_max)
                     let t_lbl = "$srange × ${rx.reps_display}"
                     v.col("srx_$ri", ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: row_st }) { mut v =>
                         v.row("srxh_$ri", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>

@@ -1,4 +1,4 @@
-namespace gym_tracker.storage
+namespace heem.storage
 
 @derive(Copy, sql.Row, Eq, Show)
 pub struct IdRow {
@@ -175,8 +175,8 @@ pub struct SetEntryRow {
     pub completed: bool,
 }
 
-pub fn SetEntryRow.to_domain(r: SetEntryRow) -> bloodwork.shared.SetEntry {
-    bloodwork.shared.SetEntry {
+pub fn SetEntryRow.to_domain(r: SetEntryRow) -> heem.shared.SetEntry {
+    heem.shared.SetEntry {
         id: r.id,
         session_id: r.session_id,
         set_index: r.set_index,

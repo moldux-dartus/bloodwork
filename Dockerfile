@@ -3,8 +3,8 @@
 # Shared minimal runtime base (no compiler, no dev scripts, no dummy data)
 FROM ubuntu:24.04 AS runtime-base
 
-LABEL org.opencontainers.image.source="https://github.com/moldux-dartus/bloodwork"
-LABEL org.opencontainers.image.description="Bloodwork — structured workout tracker written in Blood"
+LABEL org.opencontainers.image.source="https://github.com/moldux-dartus/heem"
+LABEL org.opencontainers.image.description="Heem — structured workout tracker written in Blood"
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
@@ -21,7 +21,7 @@ WORKDIR /app
 ENV PUID=1000 \
     PGID=1000 \
     GYM_PORT=8080 \
-    GYM_DB_PATH=/data/bloodwork.db \
+    GYM_DB_PATH=/data/heem.db \
     GYM_SEEDS_DIR=/app/seeds \
     GYM_WEB_DIR=/app/web
 
@@ -32,7 +32,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD ["curl", "-fsS", "http://127.0.0.1:8080/api/health"]
 
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
-CMD ["/app/bloodwork"]
+CMD ["/app/heem"]
 
 # Shared builder toolchain with pinned Blood v0.0.25
 FROM ubuntu:24.04 AS builder-base
@@ -78,8 +78,8 @@ RUN --mount=type=cache,id=blood-cache-server,target=/root/.cache/blood \
     blood pkg fetch \
     && if [ "$SKIP_TESTS" != "1" ]; then blood check && blood test; fi \
     && mkdir -p /out \
-    && BLOOD_CPU=generic blood build gym_tracker.main --release -o /out/bloodwork \
-    && chmod 755 /out/bloodwork
+    && BLOOD_CPU=generic blood build heem.main --release -o /out/heem \
+    && chmod 755 /out/heem
 
 # Build zero-import browser WebAssembly bundle (parallel with build-server under BuildKit)
 FROM builder-base AS build-wasm
@@ -90,30 +90,30 @@ COPY android ./android
 RUN --mount=type=cache,id=blood-cache-wasm,target=/root/.cache/blood \
     blood pkg fetch \
     && mkdir -p /out \
-    && blood build bloodwork_web.main --emit cdylib --target wasm32-unknown-unknown -o /out/bloodwork.wasm
+    && blood build heem_web.main --emit cdylib --target wasm32-unknown-unknown -o /out/heem.wasm
 
 # CI runtime target: packages prebuilt runner artifacts staged under dist/
 FROM runtime-base AS runtime-ci
 
-COPY dist/bloodwork /app/bloodwork
+COPY dist/heem /app/heem
 COPY seeds /app/seeds
 COPY web /app/web
-COPY dist/bloodwork.wasm /app/web/wasm/bloodwork.wasm
+COPY dist/heem.wasm /app/web/wasm/heem.wasm
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
-RUN chmod 755 /app/bloodwork /usr/local/bin/docker-entrypoint.sh \
+RUN chmod 755 /app/heem /usr/local/bin/docker-entrypoint.sh \
     && chmod -R a+rX /app/seeds /app/web \
     && mkdir -p /data
 
 # Default target for local `docker build .` / `docker compose build`
 FROM runtime-base AS runtime
 
-COPY --from=build-server /out/bloodwork /app/bloodwork
+COPY --from=build-server /out/heem /app/heem
 COPY seeds /app/seeds
 COPY web /app/web
-COPY --from=build-wasm /out/bloodwork.wasm /app/web/wasm/bloodwork.wasm
+COPY --from=build-wasm /out/heem.wasm /app/web/wasm/heem.wasm
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
-RUN chmod 755 /app/bloodwork /usr/local/bin/docker-entrypoint.sh \
+RUN chmod 755 /app/heem /usr/local/bin/docker-entrypoint.sh \
     && chmod -R a+rX /app/seeds /app/web \
     && mkdir -p /data

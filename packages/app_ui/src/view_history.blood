@@ -1,4 +1,4 @@
-namespace bloodwork.ui
+namespace heem.ui
 
 priv fn hist_contains_ci(haystack: str, needle: str) -> bool {
     let q = needle.trim()
@@ -168,12 +168,12 @@ priv fn draw_hist_cardio(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     }
 }
 
-pub fn draw_cardio_log_card(key: str, c: bloodwork.shared.CardioLogDto, p: serum.Palette, mut v: ui.View<Msg>) {
+pub fn draw_cardio_log_card(key: str, c: heem.shared.CardioLogDto, p: serum.Palette, mut v: ui.View<Msg>) {
     let name_st = v.style(ui.Style { font: font_semi(14.0), color: .Some(p.text) })
     let meta_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
     let note_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.muted) })
 
-    let dur = bloodwork.shared.format_duration_human(c.duration_sec)
+    let dur = heem.shared.format_duration_human(c.duration_sec)
     let day_info = if c.rel_day > 0 { "Cycle ${c.cycle_number} · Day ${c.rel_day}" } else { "" }
     let meta = if day_info.len() > 0 && c.modality.len() > 0 {
         "$day_info · ${c.modality} · $dur"

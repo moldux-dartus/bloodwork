@@ -1,4 +1,4 @@
-namespace bloodwork.ui
+namespace heem.ui
 
 pub fn app_draw(m: AppModel, mut v: ui.View<Msg>) {
     let p = active_palette(m.theme_pack)
@@ -40,7 +40,7 @@ priv fn draw_server_setup(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     }
 
     serum.components.card(mut v, "setup_card", "Connect to Server", "First-run setup", p) { mut v =>
-        v.text("setup_desc", "Enter your self-hosted Bloodwork server URL (LAN or Tailscale). You can change it anytime in History → Settings.", body_st)
+        v.text("setup_desc", "Enter your self-hosted Heem server URL (LAN or Tailscale). You can change it anytime in History → Settings.", body_st)
         v.text("setup_lbl", "SERVER URL", lbl_st)
         v.field("setup_url_inp", "http://your-server:8083", m.server_url_draft, uspec) { move txt =>
             Msg.SetServerUrlDraft(move txt)
@@ -219,7 +219,7 @@ priv fn draw_header(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     v.col("header_wrap", ui.Box { w: .Fill, h: .Hug, style: hdr_st }) { mut v =>
         v.row("header", ui.Box { w: .Fill, h: .Hug, pad, gap: 8.0, align: .Center }) { mut v =>
             v.row("brand_mark", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: badge_st }) { mut v =>
-                v.text("brand_b", "B", mark_st)
+                v.text("brand_h", "H", mark_st)
             }
             v.col("hdr_titles", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
                 v.text("hdr_prog", hdr_name, title_st)

@@ -1,4 +1,4 @@
-namespace bloodwork.shared
+namespace heem.shared
 
 /// Formats weight in pounds without unit suffix.
 /// 13500 -> "135", 13250 -> "132.5", Bodyweight -> "BW", Assisted 4000 -> "-40".

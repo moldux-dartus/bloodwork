@@ -3,11 +3,11 @@ import { start } from './ui/host.js'
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true })
 const encoder = new TextEncoder()
 
-const KEY_SERVER_URL = 'bloodwork_server_url'
-const KEY_OUTBOX = 'bloodwork_outbox'
-const KEY_CACHED_TODAY = 'bloodwork_cached_today'
-const KEY_SHOW_INFO = 'bloodwork_show_info'
-const KEY_THEME_PACK = 'bloodwork_theme_pack'
+const KEY_SERVER_URL = 'heem_server_url'
+const KEY_OUTBOX = 'heem_outbox'
+const KEY_CACHED_TODAY = 'heem_cached_today'
+const KEY_SHOW_INFO = 'heem_show_info'
+const KEY_THEME_PACK = 'heem_theme_pack'
 
 let serverUrl = ''
 let draining = false
@@ -59,7 +59,7 @@ function initState(ui, triggerRender) {
     if (bytes.length > 0) {
       new Uint8Array(ui.exports.memory.buffer, ptr, bytes.length).set(bytes)
     }
-    ui.exports.bloodwork_init_state(ui.handle, ptr, bytes.length)
+    ui.exports.heem_init_state(ui.handle, ptr, bytes.length)
   } finally {
     if (!ui.dead) ui.free(ptr, allocLen)
   }
@@ -73,7 +73,7 @@ function pollOneCommand(ui) {
     const curCap = cap
     const ptr = ui.alloc(curCap)
     try {
-      const n = ui.exports.bloodwork_poll_cmd(ui.handle, ptr, curCap) >>> 0
+      const n = ui.exports.heem_poll_cmd(ui.handle, ptr, curCap) >>> 0
       if (n === 0) return null
       if (n <= curCap) {
         const bytes = new Uint8Array(ui.exports.memory.buffer, ptr, n).slice()
@@ -94,7 +94,7 @@ function deliverHttp(ui, reqId, ok, status, bytes) {
     if (bytes.length > 0) {
       new Uint8Array(ui.exports.memory.buffer, ptr, bytes.length).set(bytes)
     }
-    ui.exports.bloodwork_deliver_http(
+    ui.exports.heem_deliver_http(
       ui.handle,
       BigInt(reqId),
       ok ? 1 : 0,
@@ -174,12 +174,12 @@ function showError(err) {
 }
 
 start({
-  wasmUrl: '/wasm/bloodwork.wasm',
+  wasmUrl: '/wasm/heem.wasm',
   onReady: (ui, triggerRender) => {
     initState(ui, triggerRender)
     window.addEventListener('online', () => {
-      if (!ui.dead && typeof ui.exports.bloodwork_online === 'function') {
-        ui.exports.bloodwork_online(ui.handle)
+      if (!ui.dead && typeof ui.exports.heem_online === 'function') {
+        ui.exports.heem_online(ui.handle)
         triggerRender()
         drainCommands(ui, triggerRender)
       }

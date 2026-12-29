@@ -1,4 +1,4 @@
-namespace gym_tracker.storage
+namespace heem.storage
 
 @derive(Eq, Show, std.Json)
 pub struct UpdateExerciseRequest {
@@ -287,7 +287,7 @@ priv struct ExerciseMetaFields {
 }
 
 /// Classifies an exercise name into one of the 9 canonical `MuscleGroup` categories.
-pub fn classify_muscle(name: str, existing: str) -> bloodwork.shared.MuscleGroup {
+pub fn classify_muscle(name: str, existing: str) -> heem.shared.MuscleGroup {
     let n = to_ascii_lower(name)
     if n.contains("leg raise") || n.contains("crunch") || n.contains("v up") || n.contains("v-up") || n.contains("plank") || n.contains("ab wheel") || n.contains("sit up") || n.contains("sit-up") {
         return .Abs
@@ -322,11 +322,11 @@ pub fn classify_muscle(name: str, existing: str) -> bloodwork.shared.MuscleGroup
     if n.contains("bench") || n.contains("chest") || n.contains("fly") || n.contains("cross-over") || n.contains("crossover") || n.contains("push-up") || n.contains("pushup") || n.contains("hex") || n.contains("pec") || n.contains("hammer strength") || n.contains("hammer press") || n.contains("machine press") || n.contains("dumbbell press") || n.contains("barbell press") || n.contains("decline press") || n.contains("incline press") || n.contains("flat press") {
         return .Chest
     }
-    bloodwork.shared.MuscleGroup.parse(existing) ?? .Shoulders
+    heem.shared.MuscleGroup.parse(existing) ?? .Shoulders
 }
 
 /// Infers an exercise's intrinsic load mode (`External`, `Bodyweight`, or `Assisted`).
-pub fn classify_load_mode(name: str) -> bloodwork.shared.LoadMode {
+pub fn classify_load_mode(name: str) -> heem.shared.LoadMode {
     let n = to_ascii_lower(name)
     if n.contains("assisted") {
         return .Assisted
@@ -473,8 +473,8 @@ pub fn create_custom_exercise(
     if clean_name.len() == 0 {
         fail sql.Error.Usage
     }
-    let muscle = (bloodwork.shared.MuscleGroup.parse(primary_muscle) ?? classify_muscle(clean_name, "")).as_str()
-    let mode = bloodwork.shared.LoadMode.from_code(default_load_mode).to_code()
+    let muscle = (heem.shared.MuscleGroup.parse(primary_muscle) ?? classify_muscle(clean_name, "")).as_str()
+    let mode = heem.shared.LoadMode.from_code(default_load_mode).to_code()
     let slug = slugify_name(clean_name)
     let existing = sql"SELECT id, slug, name, primary_muscle, equipment_note, default_load_mode, custom_notes, custom_video_url FROM exercises WHERE slug = $slug".query_opt<ExerciseRow>()?
     if existing is .Some(row) {
@@ -488,7 +488,7 @@ pub fn update_exercise_load_mode(
     exercise_id: i64,
     default_load_mode: i64,
 ) -> Option<ExerciseRow> needs { sql.Db } fails { sql.Error } {
-    let mode = bloodwork.shared.LoadMode.from_code(default_load_mode).to_code()
+    let mode = heem.shared.LoadMode.from_code(default_load_mode).to_code()
     let affected = sql"UPDATE exercises SET default_load_mode = $mode WHERE id = $exercise_id".exec()?
     if affected == 0 {
         return .None
@@ -515,12 +515,12 @@ pub fn update_exercise(
             fail sql.Error.Usage
         }
     }
-    let new_muscle = match bloodwork.shared.MuscleGroup.parse(req.primary_muscle) {
+    let new_muscle = match heem.shared.MuscleGroup.parse(req.primary_muscle) {
         .Some(mg) => mg.as_str(),
         .None => cur.primary_muscle.clone(),
     }
     let new_mode: i64 = if req.default_load_mode >= 0 && req.default_load_mode <= 2 {
-        bloodwork.shared.LoadMode.from_code(req.default_load_mode).to_code()
+        heem.shared.LoadMode.from_code(req.default_load_mode).to_code()
     } else {
         cur.default_load_mode
     }

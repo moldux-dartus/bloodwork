@@ -1,4 +1,4 @@
-namespace gym_tracker.storage
+namespace heem.storage
 
 @derive(Eq, Show, std.Json)
 pub struct PrescriptionView {
@@ -24,8 +24,8 @@ pub struct PrescriptionView {
     pub alternatives: Vec<ExerciseRow>,
     pub recent_swaps: Vec<ExerciseRow> = [],
     pub links: Vec<MediaLinkRow>,
-    pub benchmark: Option<bloodwork.shared.RoundBenchmark>,
-    pub current_session: Option<bloodwork.shared.ExerciseSessionView>,
+    pub benchmark: Option<heem.shared.RoundBenchmark>,
+    pub current_session: Option<heem.shared.ExerciseSessionView>,
 }
 
 @derive(Eq, Show, std.Json)
@@ -48,7 +48,7 @@ pub struct DayPartView {
     pub workout_completed_at: i64,
     pub workout_notes: str,
     pub workout_tags: Vec<str>,
-    pub prev_day_context: Option<bloodwork.shared.WorkoutContext>,
+    pub prev_day_context: Option<heem.shared.WorkoutContext>,
     pub groups: Vec<GroupView>,
 }
 
@@ -61,7 +61,7 @@ pub struct ActiveDayView {
     pub parts: Vec<DayPartView>,
     pub editing_workout_id: i64 = 0,
     pub auto_closed_notice: str = "",
-    pub pending_review: Option<bloodwork.shared.PendingReviewWorkout> = .None,
+    pub pending_review: Option<heem.shared.PendingReviewWorkout> = .None,
     pub cardio_logs: Vec<CardioLogRow> = [],
 }
 
@@ -79,7 +79,7 @@ pub struct HistoryRoundView {
     pub tags: Vec<str>,
     pub substituted_for_name: str = "",
     pub summary: str,
-    pub sets: Vec<bloodwork.shared.SetEntry>,
+    pub sets: Vec<heem.shared.SetEntry>,
 }
 
 @derive(Eq, Show, std.Json)
@@ -123,7 +123,7 @@ pub struct SaveSessionRequest {
     pub round_index: i64,
     pub status: str,
     pub notes: str,
-    pub sets: Vec<bloodwork.shared.SetEntry>,
+    pub sets: Vec<heem.shared.SetEntry>,
 }
 
 @derive(Eq, Show, std.Json)
@@ -151,7 +151,7 @@ pub fn get_run_by_id(run_id: i64) -> Option<RunRow> needs { sql.Db } fails { sql
 
 pub fn start_run(program_slug: str, custom_block_order: [i64]) -> RunRow needs { sql.Db, std.sys.Clock } fails { sql.Error } {
     let prog = sql"SELECT id, slug, name, author, cycle_days, repeatable, allow_block_reorder, overview, default_rest_min, default_rest_max FROM programs WHERE slug = $program_slug".query_one<ProgramSummaryRow>()?
-    if custom_block_order.len() > 0 && !bloodwork.shared.validate_block_order(custom_block_order) {
+    if custom_block_order.len() > 0 && !heem.shared.validate_block_order(custom_block_order) {
         fail sql.Error.Usage
     }
     let order_vec: Vec<i64> = []
@@ -171,9 +171,9 @@ pub fn start_run(program_slug: str, custom_block_order: [i64]) -> RunRow needs {
     created ?? fail sql.Error.NotFound {}
 }
 
-priv fn load_session_sets(session_id: i64) -> Vec<bloodwork.shared.SetEntry> needs { sql.Db } fails { sql.Error } {
+priv fn load_session_sets(session_id: i64) -> Vec<heem.shared.SetEntry> needs { sql.Db } fails { sql.Error } {
     let rows = sql"SELECT id, session_id, set_index, reps, weight_x100, load_mode, rpe_tenth, completed FROM set_entries WHERE session_id = $session_id ORDER BY set_index ASC".query_as<SetEntryRow>()?
-    let out: Vec<bloodwork.shared.SetEntry> = []
+    let out: Vec<heem.shared.SetEntry> = []
     for r in rows {
         out.push(r.to_domain())
     }
@@ -188,15 +188,15 @@ priv fn find_last_clean_round(
     before_ts: i64,
     label_prefix_rx: str,
     label_prefix_ex: str,
-) -> Option<(str, str, Vec<bloodwork.shared.SetEntry>)> needs { sql.Db } fails { sql.Error } {
+) -> Option<(str, str, Vec<heem.shared.SetEntry>)> needs { sql.Db } fails { sql.Error } {
     if prescription_id > 0 {
         let rx_rows = sql"SELECT s.id, s.workout_log_id, s.prescription_id, s.exercise_id, e.name AS exercise_name, s.round_index, s.status, s.completed_at, s.notes, w.rel_day, w.cycle_number, w.tags_json FROM exercise_sessions s JOIN workout_logs w ON w.id = s.workout_log_id JOIN exercises e ON e.id = s.exercise_id WHERE s.prescription_id = $prescription_id AND s.exercise_id = $exercise_id AND s.status = 'completed' AND s.workout_log_id != $exclude_workout_id AND s.workout_log_id != $exclude_prev_workout_id AND ($before_ts <= 0 OR s.completed_at < $before_ts) ORDER BY s.completed_at DESC, s.id DESC LIMIT 10".query_as<SessionMetaRow>()?
         for r in rx_rows {
             let tags = parse_tags(r.tags_json)
-            if !bloodwork.shared.has_compromised_tag(tags.view_of()) {
+            if !heem.shared.has_compromised_tag(tags.view_of()) {
                 let sets = load_session_sets(r.id)?
                 if sets.len() > 0 {
-                    let summ = bloodwork.shared.format_round_summary(sets.view_of())
+                    let summ = heem.shared.format_round_summary(sets.view_of())
                     return .Some(("$label_prefix_rx ${r.rel_day}", summ, sets))
                 }
             }
@@ -205,10 +205,10 @@ priv fn find_last_clean_round(
     let ex_rows = sql"SELECT s.id, s.workout_log_id, s.prescription_id, s.exercise_id, e.name AS exercise_name, s.round_index, s.status, s.completed_at, s.notes, w.rel_day, w.cycle_number, w.tags_json FROM exercise_sessions s JOIN workout_logs w ON w.id = s.workout_log_id JOIN exercises e ON e.id = s.exercise_id WHERE s.exercise_id = $exercise_id AND s.status = 'completed' AND s.workout_log_id != $exclude_workout_id AND s.workout_log_id != $exclude_prev_workout_id AND ($before_ts <= 0 OR s.completed_at < $before_ts) ORDER BY s.completed_at DESC, s.id DESC LIMIT 10".query_as<SessionMetaRow>()?
     for r in ex_rows {
         let tags = parse_tags(r.tags_json)
-        if !bloodwork.shared.has_compromised_tag(tags.view_of()) {
+        if !heem.shared.has_compromised_tag(tags.view_of()) {
             let sets = load_session_sets(r.id)?
             if sets.len() > 0 {
-                let summ = bloodwork.shared.format_round_summary(sets.view_of())
+                let summ = heem.shared.format_round_summary(sets.view_of())
                 return .Some(("$label_prefix_ex ${r.rel_day}", summ, sets))
             }
         }
@@ -231,7 +231,7 @@ priv fn find_last_sub_note(
         return ""
     }
     let sets = load_session_sets(m.id)?
-    let summ = bloodwork.shared.format_round_summary(sets.view_of())
+    let summ = heem.shared.format_round_summary(sets.view_of())
     if summ.len() > 0 {
         "Last cycle subbed: ${m.exercise_name} ($summ)"
     } else {
@@ -251,27 +251,27 @@ priv fn find_benchmark(
     exercise_id: i64,
     exclude_workout_id: i64,
     before_ts: i64 = 0,
-) -> Option<bloodwork.shared.RoundBenchmark> needs { sql.Db } fails { sql.Error } {
+) -> Option<heem.shared.RoundBenchmark> needs { sql.Db } fails { sql.Error } {
     let last_sub_note = find_last_sub_note(prescription_id, exercise_id, exclude_workout_id, before_ts)?
     if prescription_id > 0 {
         let tier1 = sql"SELECT s.id, s.workout_log_id, s.prescription_id, s.exercise_id, e.name AS exercise_name, s.round_index, s.status, s.completed_at, s.notes, w.rel_day, w.cycle_number, w.tags_json FROM exercise_sessions s JOIN workout_logs w ON w.id = s.workout_log_id JOIN exercises e ON e.id = s.exercise_id WHERE s.prescription_id = $prescription_id AND s.exercise_id = $exercise_id AND s.status = 'completed' AND s.workout_log_id != $exclude_workout_id AND ($before_ts <= 0 OR s.completed_at < $before_ts) ORDER BY s.completed_at DESC, s.id DESC LIMIT 1".query_opt<SessionMetaRow>()?
         if tier1 is .Some(m) {
             let sets = load_session_sets(m.id)?
             if sets.len() > 0 {
-                let summary = bloodwork.shared.format_round_summary(sets.view_of())
+                let summary = heem.shared.format_round_summary(sets.view_of())
                 let label = "Prev Day ${m.rel_day}"
                 let tags = parse_tags(m.tags_json)
-                let compromised = bloodwork.shared.has_compromised_tag(tags.view_of())
-                let clean_opt: Option<(str, str, Vec<bloodwork.shared.SetEntry>)> = if compromised {
+                let compromised = heem.shared.has_compromised_tag(tags.view_of())
+                let clean_opt: Option<(str, str, Vec<heem.shared.SetEntry>)> = if compromised {
                     find_last_clean_round(prescription_id, exercise_id, exclude_workout_id, m.workout_log_id, before_ts, "Day", "Day")?
                 } else {
                     .None
                 }
-                let (clean_label, clean_summary, clean_sets): (str, str, Vec<bloodwork.shared.SetEntry>) = match clean_opt {
+                let (clean_label, clean_summary, clean_sets): (str, str, Vec<heem.shared.SetEntry>) = match clean_opt {
                     .Some(t) => (t.0, t.1, t.2),
                     .None => ("", "", []),
                 }
-                return .Some(bloodwork.shared.RoundBenchmark {
+                return .Some(heem.shared.RoundBenchmark {
                     source_label: label,
                     completed_at: m.completed_at,
                     summary,
@@ -290,20 +290,20 @@ priv fn find_benchmark(
     if tier2 is .Some(m) {
         let sets = load_session_sets(m.id)?
         if sets.len() > 0 {
-            let summary = bloodwork.shared.format_round_summary(sets.view_of())
+            let summary = heem.shared.format_round_summary(sets.view_of())
             let label = "Last Day ${m.rel_day}"
             let tags = parse_tags(m.tags_json)
-            let compromised = bloodwork.shared.has_compromised_tag(tags.view_of())
-            let clean_opt: Option<(str, str, Vec<bloodwork.shared.SetEntry>)> = if compromised {
+            let compromised = heem.shared.has_compromised_tag(tags.view_of())
+            let clean_opt: Option<(str, str, Vec<heem.shared.SetEntry>)> = if compromised {
                 find_last_clean_round(prescription_id, exercise_id, exclude_workout_id, m.workout_log_id, before_ts, "Day", "Day")?
             } else {
                 .None
             }
-            let (clean_label, clean_summary, clean_sets): (str, str, Vec<bloodwork.shared.SetEntry>) = match clean_opt {
+            let (clean_label, clean_summary, clean_sets): (str, str, Vec<heem.shared.SetEntry>) = match clean_opt {
                 .Some(t) => (t.0, t.1, t.2),
                 .None => ("", "", []),
             }
-            return .Some(bloodwork.shared.RoundBenchmark {
+            return .Some(heem.shared.RoundBenchmark {
                 source_label: label,
                 completed_at: m.completed_at,
                 summary,
@@ -318,7 +318,7 @@ priv fn find_benchmark(
         }
     }
     if last_sub_note.len() > 0 {
-        return .Some(bloodwork.shared.RoundBenchmark {
+        return .Some(heem.shared.RoundBenchmark {
             source_label: "",
             completed_at: 0,
             summary: "",
@@ -333,7 +333,7 @@ pub fn get_exercise_benchmark(
     exercise_id: i64,
     prescription_id: i64,
     exclude_workout_id: i64,
-) -> Option<bloodwork.shared.RoundBenchmark> needs { sql.Db } fails { sql.Error } {
+) -> Option<heem.shared.RoundBenchmark> needs { sql.Db } fails { sql.Error } {
     find_benchmark(prescription_id, exercise_id, exclude_workout_id, 0)?
 }
 
@@ -345,13 +345,13 @@ priv fn count_logged_exercises(workout_log_id: i64) -> i64 needs { sql.Db } fail
     sql"SELECT count(DISTINCT s.prescription_id) FROM exercise_sessions s JOIN set_entries se ON se.session_id = s.id WHERE s.workout_log_id = $workout_log_id AND (se.reps > 0 OR se.completed = 1)".scalar<i64>()?
 }
 
-priv fn get_pending_review(run_id: i64) -> Option<bloodwork.shared.PendingReviewWorkout> needs { sql.Db } fails { sql.Error } {
+priv fn get_pending_review(run_id: i64) -> Option<heem.shared.PendingReviewWorkout> needs { sql.Db } fails { sql.Error } {
     let w_opt = sql"SELECT id, run_id, day_slot_id, rel_day, cycle_number, started_at, completed_at, notes, tags_json, last_activity_at, needs_review FROM workout_logs WHERE run_id = $run_id AND needs_review = 1 ORDER BY completed_at DESC, id DESC LIMIT 1".query_opt<WorkoutLogRow>()?
     let .Some(w) = w_opt else { return .None }
     let title = sql"SELECT title FROM day_slots WHERE id = ${w.day_slot_id}".scalar_opt<str>()? ?? "Day ${w.rel_day}"
     let total_ex = count_slot_prescriptions(w.day_slot_id)?
     let logged_ex = count_logged_exercises(w.id)?
-    .Some(bloodwork.shared.PendingReviewWorkout {
+    .Some(heem.shared.PendingReviewWorkout {
         workout_log_id: w.id,
         day_slot_id: w.day_slot_id,
         rel_day: w.rel_day,
@@ -376,7 +376,7 @@ priv fn get_day_workout_internal(
     let .Some(run) = run_opt else { return .None }
     let block_order = parse_block_order(run.block_order_json)
     let mapped_day = if run.allow_block_reorder && block_order.len() > 0 {
-        bloodwork.shared.resolve_reordered_day(logical_rel_day, 28, block_order.view_of())
+        heem.shared.resolve_reordered_day(logical_rel_day, 28, block_order.view_of())
     } else {
         logical_rel_day
     }
@@ -403,8 +403,8 @@ priv fn get_day_workout_internal(
             0
         }
         let prev_ctx_opt = sql"SELECT id, run_id, day_slot_id, rel_day, cycle_number, started_at, completed_at, notes, tags_json, last_activity_at, needs_review FROM workout_logs WHERE run_id = ${run.id} AND day_slot_id = ${slot.id} AND id != $workout_log_id AND completed_at > 0 AND ($before_ts <= 0 OR completed_at < $before_ts) AND (notes != '' OR tags_json != '[]') ORDER BY completed_at DESC, id DESC LIMIT 1".query_opt<WorkoutLogRow>()?
-        let prev_day_context: Option<bloodwork.shared.WorkoutContext> = match prev_ctx_opt {
-            .Some(pw) => .Some(bloodwork.shared.WorkoutContext {
+        let prev_day_context: Option<heem.shared.WorkoutContext> = match prev_ctx_opt {
+            .Some(pw) => .Some(heem.shared.WorkoutContext {
                 cycle_number: pw.cycle_number,
                 rel_day: pw.rel_day,
                 completed_at: pw.completed_at,
@@ -423,13 +423,13 @@ priv fn get_day_workout_internal(
                 let alts = sql"SELECT e.id, e.slug, e.name, e.primary_muscle, e.equipment_note, e.default_load_mode, e.custom_notes, e.custom_video_url FROM prescription_alternatives a JOIN exercises e ON e.id = a.exercise_id WHERE a.prescription_id = ${rx.id} ORDER BY a.ordinal".query_as<ExerciseRow>()?
                 let recent_swaps = sql"SELECT DISTINCT e.id, e.slug, e.name, e.primary_muscle, e.equipment_note, e.default_load_mode, e.custom_notes, e.custom_video_url FROM exercise_sessions s JOIN exercises e ON e.id = s.exercise_id WHERE s.prescription_id = ${rx.id} AND s.exercise_id != ${rx.primary_exercise_id} AND s.status = 'completed' ORDER BY s.completed_at DESC LIMIT 5".query_as<ExerciseRow>()?
                 let links = sql"SELECT id, kind, label, url FROM media_links WHERE prescription_id = ${rx.id} ORDER BY ordinal".query_as<MediaLinkRow>()?
-                let cur_sess: Option<bloodwork.shared.ExerciseSessionView> = if workout_log_id > 0 {
+                let cur_sess: Option<heem.shared.ExerciseSessionView> = if workout_log_id > 0 {
                     let s_opt = sql"SELECT s.id, s.workout_log_id, s.prescription_id, s.exercise_id, e.name AS exercise_name, s.round_index, s.status, s.completed_at, s.notes, w.rel_day, w.cycle_number, w.tags_json FROM exercise_sessions s JOIN workout_logs w ON w.id = s.workout_log_id JOIN exercises e ON e.id = s.exercise_id WHERE s.workout_log_id = $workout_log_id AND s.prescription_id = ${rx.id} ORDER BY s.id DESC LIMIT 1".query_opt<SessionMetaRow>()?
                     match s_opt {
                         .Some(sm) => {
                             let s_sets = load_session_sets(sm.id)?
-                            let summ = bloodwork.shared.format_round_summary(s_sets.view_of())
-                            .Some(bloodwork.shared.ExerciseSessionView {
+                            let summ = heem.shared.format_round_summary(s_sets.view_of())
+                            .Some(heem.shared.ExerciseSessionView {
                                 id: sm.id,
                                 workout_log_id: sm.workout_log_id,
                                 prescription_id: sm.prescription_id,
@@ -512,7 +512,7 @@ priv fn get_day_workout_internal(
         })
     }
 
-    let pending_review: Option<bloodwork.shared.PendingReviewWorkout> = if include_pending_review {
+    let pending_review: Option<heem.shared.PendingReviewWorkout> = if include_pending_review {
         get_pending_review(run.id)?
     } else {
         .None
@@ -604,7 +604,7 @@ pub fn reconcile_active_run(
                 }
                 let new_tags_json = std.json.encode(tags)
                 let rev_flag: i64 = if needs_rev { 1 } else { 0 }
-                let (next_day, next_cycle) = bloodwork.shared.next_rel_day(cur_day, eff_days, cur_cycle, true)
+                let (next_day, next_cycle) = heem.shared.next_rel_day(cur_day, eff_days, cur_cycle, true)
                 let _ = sql.tx_write<i64>({ mut tx: sql.Tx =>
                     provide { sql.InTx(tx.id()) } {
                         let _ = sql"UPDATE workout_logs SET completed_at = $eff_ts, tags_json = $new_tags_json, needs_review = $rev_flag WHERE id = ${w.id}".exec()?
@@ -628,7 +628,7 @@ pub fn reconcile_active_run(
     while guard < eff_days {
         guard += 1
         let mapped = if run_initial.allow_block_reorder && block_order.len() > 0 {
-            bloodwork.shared.resolve_reordered_day(cur_day, 28, block_order.view_of())
+            heem.shared.resolve_reordered_day(cur_day, 28, block_order.view_of())
         } else {
             cur_day
         }
@@ -637,7 +637,7 @@ pub fn reconcile_active_run(
             break
         }
         let rest_end = cur_entered + rest_day_sec
-        let (next_day, next_cycle) = bloodwork.shared.next_rel_day(cur_day, eff_days, cur_cycle, true)
+        let (next_day, next_cycle) = heem.shared.next_rel_day(cur_day, eff_days, cur_cycle, true)
         let _ = sql.tx_write<i64>({ mut tx: sql.Tx =>
             provide { sql.InTx(tx.id()) } {
                 let _ = sql"UPDATE workout_logs SET completed_at = $rest_end WHERE run_id = $run_id AND rel_day = $cur_day AND cycle_number = $cur_cycle AND completed_at = 0".exec()?
@@ -668,7 +668,7 @@ pub fn save_session_round(req: SaveSessionRequest) -> SaveSessionResult needs { 
                         workout_log_id: existing_w,
                         session_id: existing_s,
                         duplicate: true,
-                        summary: bloodwork.shared.format_round_summary(req.sets.view_of()),
+                        summary: heem.shared.format_round_summary(req.sets.view_of()),
                     }
                 }
                 let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES(${req.mutation_id}, 'save_session', $ts)".exec()?
@@ -688,9 +688,9 @@ pub fn save_session_round(req: SaveSessionRequest) -> SaveSessionResult needs { 
 
             let s_opt = sql"SELECT id FROM exercise_sessions WHERE workout_log_id = $workout_id AND prescription_id = ${req.prescription_id} ORDER BY id DESC LIMIT 1".scalar_opt<i64>()?
             let status = if existing_completed_at > 0 {
-                bloodwork.shared.SessionStatus.Completed.as_str()
+                heem.shared.SessionStatus.Completed.as_str()
             } else {
-                bloodwork.shared.SessionStatus.parse(req.status).as_str()
+                heem.shared.SessionStatus.parse(req.status).as_str()
             }
             let completed_at = if existing_completed_at > 0 {
                 existing_completed_at
@@ -722,7 +722,7 @@ pub fn save_session_round(req: SaveSessionRequest) -> SaveSessionResult needs { 
                 workout_log_id: workout_id,
                 session_id,
                 duplicate: false,
-                summary: bloodwork.shared.format_round_summary(req.sets.view_of()),
+                summary: heem.shared.format_round_summary(req.sets.view_of()),
             }
         }
     })?
@@ -808,7 +808,7 @@ pub fn complete_workout(
             }
             let _ = sql"UPDATE exercise_sessions SET status = 'completed', completed_at = $ts WHERE workout_log_id = $workout_log_id".exec()?
             let eff_days = effective_cycle_days(run)
-            let (next_day, next_cycle) = bloodwork.shared.next_rel_day(run.current_rel_day, eff_days, run.cycle_number, true)
+            let (next_day, next_cycle) = heem.shared.next_rel_day(run.current_rel_day, eff_days, run.cycle_number, true)
             let _ = sql"UPDATE program_runs SET current_rel_day = $next_day, cycle_number = $next_cycle, day_entered_at = $ts WHERE id = ${run.id}".exec()?
 
             CompleteWorkoutResult {
@@ -863,7 +863,7 @@ pub fn complete_day_workout(req: CompleteDayRequest) -> CompleteWorkoutResult ne
 
             let _ = sql"UPDATE exercise_sessions SET status = 'completed', completed_at = $ts WHERE workout_log_id = $workout_id".exec()?
             let eff_days = effective_cycle_days(run)
-            let (next_day, next_cycle) = bloodwork.shared.next_rel_day(run.current_rel_day, eff_days, run.cycle_number, true)
+            let (next_day, next_cycle) = heem.shared.next_rel_day(run.current_rel_day, eff_days, run.cycle_number, true)
             let _ = sql"UPDATE program_runs SET current_rel_day = $next_day, cycle_number = $next_cycle, day_entered_at = $ts WHERE id = ${run.id}".exec()?
 
             CompleteWorkoutResult {
@@ -907,15 +907,15 @@ pub fn resolve_workout_review(
 pub fn list_recent_workouts(
     run_id: i64,
     limit_n: i64,
-) -> Vec<bloodwork.shared.RecentWorkoutSummary> needs { sql.Db } fails { sql.Error } {
+) -> Vec<heem.shared.RecentWorkoutSummary> needs { sql.Db } fails { sql.Error } {
     let lim = if limit_n > 0 && limit_n <= 100 { limit_n } else { 30 }
     let wlogs = sql"SELECT id, run_id, day_slot_id, rel_day, cycle_number, started_at, completed_at, notes, tags_json, last_activity_at, needs_review FROM workout_logs WHERE run_id = $run_id AND completed_at > 0 ORDER BY completed_at DESC, id DESC LIMIT $lim".query_as<WorkoutLogRow>()?
-    let out: Vec<bloodwork.shared.RecentWorkoutSummary> = []
+    let out: Vec<heem.shared.RecentWorkoutSummary> = []
     for w in wlogs {
         let title = sql"SELECT title FROM day_slots WHERE id = ${w.day_slot_id}".scalar_opt<str>()? ?? "Day ${w.rel_day}"
         let total_ex = count_slot_prescriptions(w.day_slot_id)?
         let logged_ex = count_logged_exercises(w.id)?
-        out.push(bloodwork.shared.RecentWorkoutSummary {
+        out.push(heem.shared.RecentWorkoutSummary {
             workout_log_id: w.id,
             run_id: w.run_id,
             rel_day: w.rel_day,
@@ -949,7 +949,7 @@ pub fn skip_day(run_id: i64, mutation_id: str) -> CompleteWorkoutResult needs { 
                 let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES($mutation_id, 'skip_day', $ts)".exec()?
             }
             let eff_days = effective_cycle_days(run)
-            let (next_day, next_cycle) = bloodwork.shared.next_rel_day(run.current_rel_day, eff_days, run.cycle_number, true)
+            let (next_day, next_cycle) = heem.shared.next_rel_day(run.current_rel_day, eff_days, run.cycle_number, true)
             let _ = sql"UPDATE program_runs SET current_rel_day = $next_day, cycle_number = $next_cycle, day_entered_at = $ts WHERE id = ${run.id}".exec()?
             CompleteWorkoutResult {
                 workout_log_id: 0,
@@ -967,7 +967,7 @@ pub fn get_exercise_history(exercise_id: i64, limit_n: i64) -> Vec<HistoryRoundV
     let out: Vec<HistoryRoundView> = []
     for r in rows {
         let sets = load_session_sets(r.id)?
-        let summ = bloodwork.shared.format_round_summary(sets.view_of())
+        let summ = heem.shared.format_round_summary(sets.view_of())
         let sub_for = if r.prescription_id > 0 {
             sql"SELECT e.name FROM prescriptions p JOIN exercises e ON e.id = p.primary_exercise_id WHERE p.id = ${r.prescription_id} AND p.primary_exercise_id != ${r.exercise_id}".scalar_opt<str>()? ?? ""
         } else {

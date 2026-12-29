@@ -1,11 +1,11 @@
 Package {
-    name: "bloodwork_web"
+    name: "heem_web"
     version: "0.2.0"
-    entry: "bloodwork_web.main"
+    entry: "heem_web.main"
     caps: []
     deps: [
-        Dep { name: "bloodwork_shared", source: .Path { path: "../shared" } }
-        Dep { name: "bloodwork_ui", source: .Path { path: "../app_ui" } }
+        Dep { name: "heem_shared", source: .Path { path: "../shared" } }
+        Dep { name: "heem_ui", source: .Path { path: "../app_ui" } }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.web", source: .Blood, allow_ffi: true }
         Dep { name: "abi", source: .Blood }
@@ -28,11 +28,11 @@ Package {
             "read_surface_controls",
             "read_surface_names",
             "read_surface_surfaces",
-            "bloodwork_poll_cmd",
-            "bloodwork_deliver_http",
-            "bloodwork_init_state",
-            "bloodwork_online",
-            "bloodwork_set_insets",
+            "heem_poll_cmd",
+            "heem_deliver_http",
+            "heem_init_state",
+            "heem_online",
+            "heem_set_insets",
         ]
         common: Link { ld_flags: ["--export-memory"] }
     }

@@ -6,7 +6,9 @@ data
 *.db
 *.db-wal
 *.db-shm
+/heem
 /gym_tracker
+/video/heem_video
 /video/gym_tracker_video
 scripts
 refs
@@ -20,5 +22,6 @@ docker-compose.yml
 .gitattributes
 android/gradle
 docs
+web/wasm/heem.wasm
 web/wasm/bloodwork.wasm
 *.apk

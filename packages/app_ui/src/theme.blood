@@ -1,4 +1,4 @@
-namespace bloodwork.ui
+namespace heem.ui
 
 pub fn active_palette(pack_key: str) -> serum.Palette {
     match pack_key {

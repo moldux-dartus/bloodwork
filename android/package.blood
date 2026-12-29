@@ -1,10 +1,10 @@
 Package {
-    name: "bloodwork_android"
+    name: "heem_android"
     version: "0.2.0"
-    entry: "bloodwork_android.main"
+    entry: "heem_android.main"
     deps: [
-        Dep { name: "bloodwork_shared", source: .Path { path: "../packages/shared" } }
-        Dep { name: "bloodwork_ui", source: .Path { path: "../packages/app_ui" } }
+        Dep { name: "heem_shared", source: .Path { path: "../packages/shared" } }
+        Dep { name: "heem_ui", source: .Path { path: "../packages/app_ui" } }
         Dep {
             name: "ui"
             source: .Blood
@@ -24,8 +24,8 @@ Package {
             "blood_android_event",
             "blood_android_editor",
             "blood_android_snapshot",
-            "bloodwork_register_bridge",
-            "bloodwork_push_cmd",
+            "heem_register_bridge",
+            "heem_push_cmd",
         ]
         common: Link {
             c_sources: [
@@ -34,7 +34,7 @@ Package {
                 "android/host/vulkan_text_android.c",
                 "android/host/text_android.c",
                 "android/host/text_atlas_android.c",
-                "android/host/bloodwork_bridge.c",
+                "android/host/heem_bridge.c",
             ]
             include_dirs: [".", "android", "android/host"]
             c_flags: ["-std=c23", "-DBLOOD_ANDROID_VIEW"]

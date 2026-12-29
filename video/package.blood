@@ -1,7 +1,7 @@
 Package {
-    name: "gym_tracker_video"
-    version: "0.1.0"
-    entry: "gym_tracker_video.main"
+    name: "heem_video"
+    version: "0.2.0"
+    entry: "heem_video.main"
     deps: [
         Dep { name: "motion", source: .Blood }
         Dep { name: "timeline", source: .Blood }

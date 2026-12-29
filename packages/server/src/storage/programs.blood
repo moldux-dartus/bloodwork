@@ -1,4 +1,4 @@
-namespace gym_tracker.storage
+namespace heem.storage
 
 @derive(Eq, Show, std.Json)
 pub struct ProgramDetail {
@@ -207,7 +207,7 @@ pub fn delete_prescription(rx_id: i64) -> bool needs { sql.Db } fails { sql.Erro
     })?
 }
 
-pub fn move_prescription(rx_id: i64, dir: bloodwork.shared.MoveDirection) -> bool needs { sql.Db } fails { sql.Error } {
+pub fn move_prescription(rx_id: i64, dir: heem.shared.MoveDirection) -> bool needs { sql.Db } fails { sql.Error } {
     let cur_opt = load_schedule_prescription(rx_id)?
     let .Some(cur) = cur_opt else { return false }
     let delta: i64 = match dir {

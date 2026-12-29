@@ -1,4 +1,4 @@
-namespace bloodwork.shared
+namespace heem.shared
 
 // JSON seed structs matching scripts/extract_seeds.py output directly.
 @derive(std.Json, Eq, Show)

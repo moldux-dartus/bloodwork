@@ -1,6 +1,6 @@
-/// Bloodwork. A 3D path-traced Olympic barbell study synced to 128 BPM dark techno.
+/// Heem. A 3D path-traced Olympic barbell study synced to 128 BPM dark techno.
 /// Stage coordinates: 960 x 540 points (auto-scaled 2x to 1920 x 1080).
-namespace bloodshot.bloodwork
+namespace bloodshot.heem
 
 priv const BPM: f64 = 128.0
 priv const BEATS: u64 = 16
@@ -134,7 +134,7 @@ priv fn expose(rig: StageRig, t_ns: u64, mut s: bloodshot.Scene3D, open: bloodsh
 
 impl bloodshot.Painter for StageRig {
     fn draw(r: StageRig, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
-        v.stack("bloodwork3d", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+        v.stack("heem3d", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
             let t_ns = sample.t_ns
             let t = bloodshot.secs(t_ns)
             let open = camera(t)
@@ -168,7 +168,7 @@ impl bloodshot.Painter for StageRig {
                 })
             }
 
-            // Hero BLOODWORK lockup (drops in on beat 4)
+            // Hero HEEM lockup (drops in on beat 4)
             let title_u = bloodshot.ease_at(
                 bloodshot.Ease.Bezier { x1: 0.22, y1: 1.0, x2: 0.36, y2: 1.0 },
                 bloodshot.ramp(t_ns, g.beat_ns(4), bloodshot.ms(520)),
@@ -180,7 +180,7 @@ impl bloodshot.Painter for StageRig {
                 let _ = crimson_ink
                 let _ = paper
                 let _ = muted
-                bloodshot.draw_text(mut v, mut stage, "brand", "BLOODWORK", bloodshot.TextSpec {
+                bloodshot.draw_text(mut v, mut stage, "brand", "HEEM", bloodshot.TextSpec {
                     x: 44.0, y: 356.0 + lift, size_pt: size, face: ui.FACE_BOLD
                     ink: ui.Color.srgb(248u8, 250u8, 252u8, title_a), loose: 3.5,
                 })
@@ -238,7 +238,7 @@ priv fn build_scene(wav_path: str) -> bloodshot.Scene<StageRig> needs { bloodsho
         collar: g.add(bloodshot.Mesh3D.ring(0.150, 0.31, 0.22, 0.025, 128))
         sweep: g.add(bloodshot.Mesh3D.cyclorama(32.0, 12.0, -10.0, 4.0, 12.0))
         card: g.add(bloodshot.Mesh3D.panel())
-        brand_w: bloodshot.exact_advance("BLOODWORK", 66.0, ui.FACE_BOLD)
+        brand_w: bloodshot.exact_advance("HEEM", 66.0, ui.FACE_BOLD)
         sub_w: bloodshot.exact_advance("STRUCTURED TRAINING  ·  SINGLE NATIVE BINARY", 12.5, ui.FACE_MEDIUM)
         stats_w: bloodshot.exact_advance("PUBLIC SEEDS + JSON IMPORT   ·   SQLITE   ·   OFFLINE PWA", 10.0, ui.FACE_REGULAR)
     }
@@ -256,13 +256,13 @@ priv fn build_scene(wav_path: str) -> bloodshot.Scene<StageRig> needs { bloodsho
         []
     }
     bloodshot.Scene<StageRig> {
-        title: "Bloodwork", duration_ns: bloodshot.ms(DURATION_MS), tl: seq.compile_timeline()?
+        title: "Heem", duration_ns: bloodshot.ms(DURATION_MS), tl: seq.compile_timeline()?
         spec: bloodshot.CanvasSpec.hd1080p60()
         rig: move rig, geometry: move g, auto_glide: true, audio: clips
     }
 }
 
-pub fn bloodwork_scene() -> bloodshot.Scene<StageRig> needs { bloodshot.TextHost } fails { bloodshot.Error } {
+pub fn heem_scene() -> bloodshot.Scene<StageRig> needs { bloodshot.TextHost } fails { bloodshot.Error } {
     build_scene("dark_techno_7_5s.wav")?
 }
 
@@ -275,14 +275,14 @@ pub fn run(args: Vec<str>) -> u8 needs {
         params.apply_cli_overrides()?
         match params.finish()? {
             .Some(opts) => {
-                let wav = std.sys.Env.var("BLOODWORK_WAV") ?? "dark_techno_7_5s.wav"
+                let wav = std.sys.Env.var("HEEM_WAV") ?? "dark_techno_7_5s.wav"
                 let wav_use = if std.sys.Fs.exists(wav) ?? false { wav } else { "" }
                 bloodshot.run_scene_cli(build_scene(wav_use)?, opts)
             }
             .None => 0u8
         }
     } catch {
-        e => { std.sys.Stdio.eprintln("Bloodwork: ${e.detail}"); 1u8 }
+        e => { std.sys.Stdio.eprintln("Heem: ${e.detail}"); 1u8 }
     }
 }
 

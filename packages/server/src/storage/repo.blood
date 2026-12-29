@@ -1,4 +1,4 @@
-namespace gym_tracker.storage
+namespace heem.storage
 
 @derive(Eq, Show, std.Json)
 pub struct ExportWorkout {
@@ -10,7 +10,7 @@ pub struct ExportWorkout {
     pub completed_at: i64,
     pub notes: str,
     pub tags: Vec<str>,
-    pub sessions: Vec<bloodwork.shared.ExerciseSessionView>,
+    pub sessions: Vec<heem.shared.ExerciseSessionView>,
 }
 
 @derive(Eq, Show, std.Json)
@@ -109,11 +109,11 @@ pub fn export_all_json() -> ExportPayload needs { sql.Db, std.sys.Clock } fails 
     let workouts: Vec<ExportWorkout> = []
     for w in wlogs {
         let srows = sql"SELECT s.id, s.workout_log_id, s.prescription_id, s.exercise_id, e.name AS exercise_name, s.round_index, s.status, s.completed_at, s.notes, wl.rel_day, wl.cycle_number, wl.tags_json FROM exercise_sessions s JOIN workout_logs wl ON wl.id = s.workout_log_id JOIN exercises e ON e.id = s.exercise_id WHERE s.workout_log_id = ${w.id} ORDER BY s.id".query_as<SessionMetaRow>()?
-        let sessions: Vec<bloodwork.shared.ExerciseSessionView> = []
+        let sessions: Vec<heem.shared.ExerciseSessionView> = []
         for s in srows {
             let sets = load_session_sets(s.id)?
-            let summ = bloodwork.shared.format_round_summary(sets.view_of())
-            sessions.push(bloodwork.shared.ExerciseSessionView {
+            let summ = heem.shared.format_round_summary(sets.view_of())
+            sessions.push(heem.shared.ExerciseSessionView {
                 id: s.id,
                 workout_log_id: s.workout_log_id,
                 prescription_id: s.prescription_id,

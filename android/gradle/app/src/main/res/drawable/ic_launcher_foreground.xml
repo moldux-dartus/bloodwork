@@ -10,7 +10,7 @@
         android:strokeColor="#2b323b"
         android:strokeWidth="2.5"
         android:pathData="M54,28A26,26 0,1 1,53.99 28Z" />
-    <!-- Crimson Bloodwork ring arc -->
+    <!-- Crimson Heem ring arc -->
     <path
         android:fillColor="@android:color/transparent"
         android:strokeColor="#e8605b"

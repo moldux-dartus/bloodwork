@@ -7,12 +7,15 @@ video/.blood/
 *.exp
 *.o
 *.obj
+/heem
 /gym_tracker
+/video/heem_video
 /video/gym_tracker_video
 video/out/*_readme.mp4
 data/
 refs/routines/
 refs/extract_seeds.py
+web/wasm/heem.wasm
 web/wasm/bloodwork.wasm
 android/.blood/
 android/gradle/.gradle/

@@ -1,4 +1,4 @@
-namespace gym_tracker_video
+namespace heem_video
 
 pub const W: f32 = 1920.0
 pub const H: f32 = 1080.0
@@ -201,7 +201,7 @@ priv fn push_backdrop(mut out: str, t_ns: u64) {
         let sop = f2(hud_op)
         out.push("<g opacity=\"$sop\">\n")
         out.push("<circle cx=\"110\" cy=\"68\" r=\"7\" fill=\"#ef4444\"/>\n")
-        out.push(text_svg(128.0, 74.0, 19.0, "700", "#cbd5e1", "start", "Liberation Sans", "BLOODWORK", 1.0, 2.8))
+        out.push(text_svg(128.0, 74.0, 19.0, "700", "#cbd5e1", "start", "Liberation Sans", "HEEM", 1.0, 2.8))
         out.push(text_svg(1816.0, 74.0, 17.0, "600", "#64748b", "end", "DejaVu Sans Mono", "BLOOD v0.0.25", 1.0, 1.5))
         out.push("</g>\n")
     }
@@ -222,14 +222,14 @@ priv fn render_scene1(t_ns: u64) -> str {
     let b_y = (1.0 - b_p) * -28.0
     let pill = rect_svg(780.0, 248.0, 360.0, 48.0, 24.0, "#1e1218", "#ef4444", 1.5, 1.0)
     pill.push("<circle cx=\"812\" cy=\"272\" r=\"6\" fill=\"#ef4444\"/>\n")
-    pill.push(text_svg(972.0, 279.0, 19.0, "700", "#fca5a5", "middle", "DejaVu Sans Mono", "BLOODWORK v0.2.0", 1.0, 1.8))
+    pill.push(text_svg(972.0, 279.0, 19.0, "700", "#fca5a5", "middle", "DejaVu Sans Mono", "HEEM v0.2.0", 1.0, 1.8))
     out.push(g_translate_scale(0.0, b_y, 0.85 + 0.15 * b_p, 960.0, 272.0, clamp01(b_p * 1.4), pill))
 
     // Main title slam
     let t_p = spring_in(t_ns, beat_ns(0.5), motion.SNAP)
     let t_sc = 0.78 + 0.22 * t_p
     let t_y = (1.0 - t_p) * 38.0
-    let title = text_svg(960.0, 456.0, 152.0, "700", "url(#titleGrad)", "middle", "Liberation Sans", "BLOODWORK", 1.0, 7.5)
+    let title = text_svg(960.0, 456.0, 152.0, "700", "url(#titleGrad)", "middle", "Liberation Sans", "HEEM", 1.0, 14.0)
     out.push(g_translate_scale(0.0, t_y, t_sc, 960.0, 418.0, clamp01(t_p * 1.6), title))
 
     // Animated crimson -> indigo glowing divider rule
@@ -616,7 +616,7 @@ priv fn render_scene5(t_ns: u64) -> str {
     term.push("<circle cx=\"${f1(tx + 38.0)}\" cy=\"${f1(ty + 32.0)}\" r=\"8\" fill=\"#ef4444\"/>\n")
     term.push("<circle cx=\"${f1(tx + 66.0)}\" cy=\"${f1(ty + 32.0)}\" r=\"8\" fill=\"#f59e0b\"/>\n")
     term.push("<circle cx=\"${f1(tx + 94.0)}\" cy=\"${f1(ty + 32.0)}\" r=\"8\" fill=\"#10b981\"/>\n")
-    term.push(text_svg(tx + tw * 0.5, ty + 39.0, 18.0, "600", "#64748b", "middle", "DejaVu Sans Mono", "bloodwork  —  blood v0.0.25", 1.0, 0.6))
+    term.push(text_svg(tx + tw * 0.5, ty + 39.0, 18.0, "600", "#64748b", "middle", "DejaVu Sans Mono", "heem  —  blood v0.0.25", 1.0, 0.6))
 
     let cmds: Vec<str> = [
         "blood check",
@@ -626,8 +626,8 @@ priv fn render_scene5(t_ns: u64) -> str {
     ]
     let outs: Vec<str> = [
         "ok: check  (5-member pure-Blood monorepo)",
-        "35/35 passed  ·  0 failed  ·  Clock.Test + fuzz",
-        "ok: bloodwork.wasm  (1.5 MB · 0 imports)",
+        "36/36 passed  ·  0 failed  ·  Clock.Test + fuzz",
+        "ok: heem.wasm  (1.5 MB · 0 imports)",
         "ok: app-debug.apk   (1.9 MB · Vulkan 1.1)",
     ]
     let out_cols: Vec<str> = ["#34d399", "#34d399", "#38bdf8", "#a78bfa"]
@@ -694,9 +694,9 @@ priv fn render_scene6(t_ns: u64) -> str {
 
     let text_p = spring_in(t_ns, beat_ns(29.3), motion.SETTLE)
     let txt = ""
-    txt.push(text_svg(960.0, 586.0, 102.0, "700", "url(#titleGrad)", "middle", "Liberation Sans", "BLOODWORK", 1.0, 6.5))
+    txt.push(text_svg(960.0, 586.0, 102.0, "700", "url(#titleGrad)", "middle", "Liberation Sans", "HEEM", 1.0, 12.0))
     txt.push(text_svg(960.0, 650.0, 32.0, "400", "#cbd5e1", "middle", "Liberation Sans", "One codebase.  Web + Android + Server.", 1.0, 0.8))
-    txt.push(text_svg(960.0, 728.0, 20.0, "700", "#f87171", "middle", "DejaVu Sans Mono", "BLOODWORK v0.2.0  ·  BLOOD v0.0.25", 1.0, 2.2))
+    txt.push(text_svg(960.0, 728.0, 20.0, "700", "#f87171", "middle", "DejaVu Sans Mono", "HEEM v0.2.0  ·  BLOOD v0.0.25", 1.0, 2.2))
     out.push(g_translate_scale(0.0, (1.0 - text_p) * 20.0, 1.0, 960.0, 630.0, clamp01(text_p * 1.5), txt))
 
     g_translate_scale(0.0, 0.0, 1.0, 960.0, 540.0, sop, out)

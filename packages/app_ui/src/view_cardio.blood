@@ -1,4 +1,4 @@
-namespace bloodwork.ui
+namespace heem.ui
 
 priv fn cardio_step_color(kind: str, p: serum.Palette, alpha: f32) -> ui.Color {
     match kind {
@@ -11,7 +11,7 @@ priv fn cardio_step_color(kind: str, p: serum.Palette, alpha: f32) -> ui.Color {
     }
 }
 
-priv fn find_current_step(steps: [bloodwork.shared.CardioStep], elapsed: i64) -> (u64, i64) {
+priv fn find_current_step(steps: [heem.shared.CardioStep], elapsed: i64) -> (u64, i64) {
     if steps.len() == 0 {
         return (0u64, 0)
     }
@@ -25,7 +25,7 @@ priv fn find_current_step(steps: [bloodwork.shared.CardioStep], elapsed: i64) ->
 }
 
 pub fn draw_cardio(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
-    let (steps, total_sec) = bloodwork.shared.expand_cardio_phases(m.cardio_phases.view_of())
+    let (steps, total_sec) = heem.shared.expand_cardio_phases(m.cardio_phases.view_of())
     let elapsed = if m.cardio_elapsed_sec > total_sec { total_sec } else { m.cardio_elapsed_sec }
     let (cur_idx, stage_rem) = find_current_step(steps.view_of(), elapsed)
     let cur_badge = if steps.len() > 0 { steps[cur_idx].badge.clone() } else { "READY" }
@@ -55,7 +55,7 @@ pub fn draw_cardio(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         )
         v.text("cd_title", "GUIDED CARDIO", title_st)
         v.space()
-        serum.components.badge(mut v, "cd_tot_hdr", bloodwork.shared.format_duration_human(total_sec), .Accent, p)
+        serum.components.badge(mut v, "cd_tot_hdr", heem.shared.format_duration_human(total_sec), .Accent, p)
     }
 
     let badge_st = v.style(ui.Style {
@@ -123,12 +123,12 @@ pub fn draw_cardio(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
                 }
                 v.col("cd_center", ui.Box { w: .Fixed(220.0), h: .Fixed(220.0), align: .Center, justify: .Center, gap: 2.0 }) { mut v =>
                     v.text("cd_badge", cur_badge, badge_st)
-                    v.text("cd_clock", bloodwork.shared.format_clock_mmss(stage_rem), clock_st)
+                    v.text("cd_clock", heem.shared.format_clock_mmss(stage_rem), clock_st)
                     if cur_total_rounds > 0 {
                         v.text("cd_rnd", "RND $cur_round / $cur_total_rounds", round_st)
                     }
-                    let el_s = bloodwork.shared.format_clock_mmss(elapsed)
-                    let tot_s = bloodwork.shared.format_clock_mmss(total_sec)
+                    let el_s = heem.shared.format_clock_mmss(elapsed)
+                    let tot_s = heem.shared.format_clock_mmss(total_sec)
                     v.text("cd_tot", "$el_s / $tot_s", total_st)
                 }
             }
@@ -152,9 +152,9 @@ pub fn draw_cardio(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
 
         let save_dur = if elapsed > 0 { elapsed } else { total_sec }
         let save_lbl = if elapsed > 0 {
-            "Save Log (${bloodwork.shared.format_clock_mmss(save_dur)})"
+            "Save Log (${heem.shared.format_clock_mmss(save_dur)})"
         } else {
-            "Log Planned (${bloodwork.shared.format_clock_mmss(save_dur)})"
+            "Log Planned (${heem.shared.format_clock_mmss(save_dur)})"
         }
         serum.components.button(
             mut v,
@@ -224,7 +224,7 @@ pub fn draw_cardio(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
                         .AdjustCardioPhaseRest(idx, -5), .AdjustCardioPhaseRest(idx, 5), mut v)
                 } else {
                     let delta = if ph.duration_sec >= 600 { 60 } else { 30 }
-                    draw_cardio_stepper("Duration", bloodwork.shared.format_duration_human(ph.duration_sec), "pd_$idx",
+                    draw_cardio_stepper("Duration", heem.shared.format_duration_human(ph.duration_sec), "pd_$idx",
                         step_btn, step_txt, lbl_st, val_txt,
                         .AdjustCardioPhaseDur(idx, -delta), .AdjustCardioPhaseDur(idx, delta), mut v)
                 }

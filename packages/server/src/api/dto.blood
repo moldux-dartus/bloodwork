@@ -1,4 +1,4 @@
-namespace gym_tracker.api
+namespace heem.api
 
 @derive(Eq, Show, std.Json)
 pub struct HealthResponse {
@@ -40,7 +40,7 @@ pub struct UpdateLoadModeRequest {
 
 @derive(Eq, Show, std.Json)
 pub struct BenchmarkResponse {
-    pub benchmark: Option<bloodwork.shared.RoundBenchmark>,
+    pub benchmark: Option<heem.shared.RoundBenchmark>,
 }
 
 @derive(Copy, Eq, Show, std.Json)

@@ -1,4 +1,4 @@
-package io.bloodwork.app;
+package io.heem.app;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -10,7 +10,7 @@ import android.content.Intent;
 import android.os.Build;
 
 public final class RestTimerReceiver extends BroadcastReceiver {
-    public static final String CHANNEL_ID = "bloodwork_rest";
+    public static final String CHANNEL_ID = "heem_rest";
     public static final int NOTIF_ID = 4101;
     public static final String EXTRA_LABEL = "exercise_label";
 

@@ -1,32 +1,88 @@
 # Bloodwork
 
-
-
 https://github.com/user-attachments/assets/63a45abc-3a08-467b-9ce2-79be9291b09a
 
+A self-hosted workout tracker designed for mobile browsers and backed by a single SQLite database. It works offline when gym reception drops, shows your previous session right on each exercise card, and lets you edit or import any training program.
 
+## Features
+- **Last session on every card:** Weights and reps pre-fill from your last clean workout so you do not have to dig through a history screen between sets.
+- **Relative-day schedules:** Programs count days (`Day 1`, `Day 2`, ...) instead of locking to weekdays. Rest days advance automatically, and forgetting to tap Finish triggers a quick review prompt next time you open the app.
+- **Bad-day tags and one-day swaps:** Tag a session (`Sick`, `Fatigued`, etc.) or swap an occupied machine for the day without changing your program or skewing next cycle's numbers.
+- **Schedule and exercise editors:** Permanently swap, reorder, add, or remove exercises in any program, and keep personal notes, demo video links, and load modes (`Weighted`, `Bodyweight`, `Assisted`) on each exercise.
+- **Guided cardio timer:** Includes a live LISS/HIIT dial timer with editable stages, audio cues, and screen wake lock, alongside manual cardio logging.
+- **Offline support and portable data:** Saves changes locally when offline and syncs them automatically when you reconnect. Everything lives in one SQLite file with one-tap JSON and `.db` exports.
 
-Single-binary (`6.8 MB`) **Blood (v0.0.25)** HTTP + SQLite (`sql` / `sql.sqlite` / `bsqlite`) workout tracker with a mobile-first offline PWA frontend, zero-click inline round benchmarking, relative-day scheduling, live guided LISS/HIIT cardio timer, and an offline mutation queue for gym reception dead zones.
+## Included Programs
+- **Generic Bulking Routine (Upper/Lower)** (`generic-bulking-routine`, Lyle McDonald) — 7-day cycle with Lower A, Upper A, Rest, Lower B, Upper B, Rest, Rest.
+- **PHAT (Power Hypertrophy Adaptive Training)** (`phat-5day`, Layne Norton) — 7-day cycle with 2 power days, 3 hypertrophy days, and 2 rest days.
+- **Cardio presets:** **LISS (Steady State)**, **Simple HIIT**, and **Sprint & Steady Hybrid**.
 
-## Highlights
-- **Zero-click inline benchmarking:** Every active exercise card shows your previous round's set-by-set outcome right in place, auto-populates sets/reps from your last clean session, and isolates ad-hoc substitutions and fatigue tags (`Sick`, etc.) so bad days never skew your progression targets.
-- **Relative-day cycles (no calendar lock-in):** Programs run on 1-indexed relative days across their cycle with optional time-based auto-advance and customizable non-repeating block order.
-- **Live guided cardio timer:** Built-in dual-ring SVG dial timer with audio chimes, wake lock, editable stages, and manual logging (includes **LISS**, **Simple HIIT**, and **Sprint & Steady Hybrid**).
-- **Exercise & schedule editors:** Deduplicated exercise library grouped by body part with custom notes, load modes (`Weighted`, `Bodyweight`, `Assisted`), routine demo links, and full program schedule editing (swap, reorder, add/remove slots across single or all occurrences).
-- **Refined dark UI:** Neutral obsidian-charcoal interface with restrained Blood-crimson accents and a unified custom geometric SVG icon set.
-- **Idiomatic Blood v0.0.25:** Built with `RelDay` refinement types (`1..=366`), `ensures` postcondition contracts, algebraic effects (`needs { sql.Db, std.sys.Clock }` + `Clock.Test` virtual time), typed `ApiError` dispatch, `pkg/verify` property tests, VM tape fuzzing, `pkg/regex`, and `pkg/log`.
+## How to Use
+1. **Pick or edit a program:** Open the **Programs** tab to select a routine with **Start Program**, or tap **View Schedule** to inspect and edit days, sets, reps, and exercises.
+2. **Log your workout:** On the **Today** tab, enter weights and reps (pre-filled from your last clean round). Use **Swap** for a one-day machine substitution, tap the top info toggle to view coaching cues or demo video links, and edit set counts as needed.
+3. **Wrap up:** If a day went poorly for outside reasons, add a tag or short note at the bottom so you have context next cycle, then tap **Finish Workout**.
+4. **Track cardio, history, and exercises:** Log LISS/HIIT sessions on rest days or after lifting. Use the **History** tab to review or edit past workouts and export backups, and the **Exercises** tab to maintain notes, links, and load modes across programs.
 
-## Included Programs (`seeds/`)
-- **Generic Bulking Routine (Upper/Lower)** (`generic-bulking-routine`, Lyle McDonald): 7-day cycle (Lower A / Upper A / Rest / Lower B / Upper B / Rest / Rest) with set/rep ranges and rest targets.
-- **PHAT (Power Hypertrophy Adaptive Training)** (`phat-5day`, Layne Norton): 7-day cycle with 2 heavy power days, 3 speed + volume hypertrophy days, and 2 rest days.
-- **Built-in Cardio Protocols:** **LISS (Steady State)**, **Simple HIIT**, and **Sprint & Steady Hybrid** (original multi-stage conditioning protocol).
+## How to Deploy
 
-Public seeds are generated deterministically by `python3 scripts/generate_seeds.py`.
+### Docker Compose (Recommended)
+Pre-built images are published to GitHub Container Registry on every push to `main`. Add this service to your `docker-compose.yml`:
 
-## Importing & Authoring Custom Programs
-Bloodwork lets you add custom or copyrighted routines **without rebuilding the app or shipping them in the repo/image**.
+```yaml
+services:
+  bloodwork:
+    image: ghcr.io/moldux-dartus/bloodwork:latest
+    container_name: bloodwork
+    restart: unless-stopped
+    ports:
+      - "8083:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      GYM_PORT: "8080"
+      GYM_DB_PATH: /data/bloodwork.db
+      GYM_SEEDS_DIR: /app/seeds
+      GYM_WEB_DIR: /app/web
+      TZ: America/Chicago
+```
 
-### 3 Ways to Upload a Program
+Start it with:
+
+```sh
+docker compose up -d
+```
+
+To build the image yourself instead of pulling from GHCR (no local Blood toolchain required), clone this repo and run:
+
+```sh
+docker compose up -d --build
+```
+
+### Install on Your Phone (PWA)
+Open `http://<server-ip>:8083` over your local network or Tailscale in Chrome/Safari and choose **Add to Home screen** to use Bloodwork as a full-screen app with offline caching.
+
+### Environment Variables
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `GYM_PORT` | `8080` | HTTP port the server listens on inside the container or host. |
+| `GYM_DB_PATH` | `data/gym_tracker.db` | Path to the SQLite database file (`/data/bloodwork.db` in Docker). |
+| `GYM_SEEDS_DIR` | `seeds` | Directory containing bundled public program JSON files. |
+| `GYM_EXTRA_SEEDS_DIR` | `<dir-of-db>/seeds` | Optional folder scanned on startup for custom `*.json` programs (`/data/seeds` in Docker). |
+| `GYM_WEB_DIR` | `web` | Directory serving the frontend assets. |
+| `PUID` / `PGID` | `1000` / `1000` | User and group IDs used by the Docker entrypoint to own `/data`. |
+| `TZ` | system default | Time zone for container logs and date boundaries (e.g., `America/Chicago`). |
+
+### Backups & Migration
+All workout history lives in a single SQLite database (`bloodwork.db` in Docker, `data/gym_tracker.db` locally). You can copy that file directly or export from the **History** tab:
+- `GET /api/export/json` — full JSON backup of runs, workouts, grouped rounds, sets, and cardio logs.
+- `GET /api/export/db` — WAL-checkpointed SQLite `.db` snapshot download.
+
+## Importing Custom Programs
+You can add your own or third-party routines without rebuilding the app or committing them to the repo:
+
 1. **In the browser:** Open the **Programs** tab and click **Import Program JSON** (`POST /api/programs/import`) to upload one or more `.json` files directly into SQLite.
 2. **Via CLI / `curl`:**
    ```sh
@@ -34,11 +90,13 @@ Bloodwork lets you add custom or copyrighted routines **without rebuilding the a
      -H 'Content-Type: application/json' \
      --data-binary @my-program.json
    ```
-3. **Drop-in folder (auto-loaded on startup):** Place `*.json` files in `/data/seeds` (on Docker/YAMS: `${INSTALL_DIRECTORY}/config/bloodwork/seeds`, or set `GYM_EXTRA_SEEDS_DIR`) and restart the container.
+3. **Drop-in folder (auto-loaded on startup):** Place `*.json` files in `/data/seeds` (or whatever directory `GYM_EXTRA_SEEDS_DIR` points to) and restart the server.
 
-> **Idempotency:** Imports are keyed by `slug`. Re-importing a program whose `slug` already exists is a no-op (use a new `slug` for a variant, or edit the existing program directly in the **Programs → View Schedule** editor).
+Imports are idempotent and keyed by `slug`. Re-importing an existing `slug` is a no-op; use a new `slug` for a variant, or edit the existing routine in **Programs → View Schedule**.
 
-### `SeedProgram` JSON Format (Agent / Script Spec)
+<details>
+<summary><strong>SeedProgram JSON specification (for scripts &amp; AI agents)</strong></summary>
+
 The canonical schema is defined in [`src/domain/program.blood`](src/domain/program.blood). Full working examples live in [`seeds/gbr.json`](seeds/gbr.json) and [`seeds/phat.json`](seeds/phat.json).
 
 > **Important (strict decoder):** Blood's `@derive(std.Json)` requires **every field on every object to be present** — do not omit optional/unused fields. Use `""`, `0`, `false`, or `[]` instead.
@@ -145,14 +203,14 @@ The canonical schema is defined in [`src/domain/program.blood`](src/domain/progr
 ```
 
 #### Field & Convention Reference
-- **Relative day numbering (no weekday lock-in):** `rel_day` is 1-indexed from `1..=cycle_days` (hard limit `1..=366`). Set `week_num` (`1..`) and `day_in_week` (`1..7`), and include explicit rest days with `"kind": "rest"` and `"groups": []`. Every `block_ordinal` must match an `ordinal` in `blocks`.
+- **Relative day numbering:** `rel_day` is 1-indexed from `1..=cycle_days` (hard limit `1..=366`). Set `week_num` (`1..`) and `day_in_week` (`1..7`), and include explicit rest days with `"kind": "rest"` and `"groups": []`. Every `block_ordinal` must match an `ordinal` in `blocks`.
 - **Two-a-days (`day_part`):** `"full"` for normal days, or `"am"` and `"pm"` as two `days[]` entries sharing the same `rel_day`.
 - **Day kind (`kind`):** `"training"` or `"rest"`.
-- **Exercise groups (`groups[].kind`):** `"straight"`, `"superset"`, `"circuit_pass"`, or `"giant_set"`. Non-`straight` groups render `label` as a visual header. Use `pass_index` (`1`, `2`, …) to distinguish repeated passes of a circuit on the same day.
-- **Canonical `primary_muscle` values:** Use one of the 9 `MuscleGroup` values defined in [`src/domain/types.blood`](src/domain/types.blood):
+- **Exercise groups (`groups[].kind`):** `"straight"`, `"superset"`, `"circuit_pass"`, or `"giant_set"`. Non-`straight` groups render `label` as a visual header. Use `pass_index` (`1`, `2`, ...) to distinguish repeated passes of a circuit on the same day.
+- **Canonical `primary_muscle` values:** One of the 9 `MuscleGroup` values defined in [`src/domain/types.blood`](src/domain/types.blood):
   `Chest`, `Back`, `Shoulders`, `Quads`, `Hamstrings & Glutes`, `Biceps`, `Triceps`, `Calves`, `Abs`.
-- **Consistent `exercise_slug` values:** Reuse the same lowercase kebab-case `exercise_slug` across days/cycles so inline zero-click benchmarking automatically links prior rounds of the same lift.
-- **Links (`links[].kind`):** `"primary_video"` (Video pill), `"alt_video"` (Alt pill), or `"equipment"` (Gear pill). Program-level links go in `reference_links` (e.g., an RPE scale chart).
+- **Consistent `exercise_slug` values:** Reuse the same lowercase kebab-case `exercise_slug` across days/cycles so previous-session history links automatically.
+- **Links (`links[].kind`):** `"primary_video"` (Video pill), `"alt_video"` (Alt pill), or `"equipment"` (Gear pill). Program-level links go in `reference_links`.
 - **Sets, reps, rest, RPE:**
   - `sets_min` / `sets_max`: true work sets (`3` and `4` render as `3-4`).
   - `reps_display`: string (e.g. `"6-8"`, `"10-12"`, `"AMRAP"`).
@@ -160,52 +218,33 @@ The canonical schema is defined in [`src/domain/program.blood`](src/domain/progr
   - `rpe_min` / `rpe_max`: `1..10` (`0` if unused).
 - **`allow_block_reorder`:** Set to `false` for normal sequential splits.
 
-### Automatic Post-Import Cleanup
-Immediately after importing, Bloodwork runs `normalize_exercise_catalog()`, which automatically:
+#### Automatic Post-Import Cleanup
+Immediately after importing, `normalize_exercise_catalog()` automatically:
 - Applies Smart Title Case to exercise names (e.g., `"Flat Dumbbell press"` → `"Flat Dumbbell Press"`).
 - Infers load mode (`Weighted`, `Bodyweight`, or `Assisted`) for new exercises.
 - Fixes mismatched muscle-group classifications and scrubs stray URL fragments from `coaching_notes`.
 
-### Agent Prompt Example
+#### Agent Prompt Example
 > Convert this routine PDF/text into a single `SeedProgram` JSON file following the schema and rules in `README.md` (`src/domain/program.blood`). Include every required field (use `""`/`0`/`false`/`[]` when unused), normalize weekdays to 1-indexed `rel_day` slots with explicit rest days, reuse `exercise_slug` values consistently, validate with `python3 -m json.tool`, and POST it to `http://<server-ip>:8083/api/programs/import` (or save it for upload via **Programs → Import Program JSON**).
 
-## Run Locally
+</details>
+
+## Built with Blood
+For anyone curious about the implementation: the backend is a single ~7 MB native binary written in **Blood v0.0.25** using `sql`, `sql.sqlite`, `bsqlite`, `http`, `regex`, `log`, and `verify`, paired with a plain HTML/CSS/JS PWA frontend.
+
+- **Language features used:** `RelDay` refinement types (`1..=366`), `ensures` postcondition contracts, algebraic effects (`needs { sql.Db, std.sys.Clock }` with `Clock.Test` virtual time in tests), typed `ApiError` routing, `pkg/verify` property tests, VM tape fuzzing, and idempotent offline sync via `client_mutations`.
+- **Offline sync model:** The Service Worker (`sw.js`) caches the app shell, and the frontend queues writes in `localStorage` with unique `mutation_id` tokens so retries after losing signal never double-log or double-advance.
+
+### Building from Source
 ```sh
+blood pkg fetch
 blood check
 blood test
-blood build gym_tracker.main -o ./gym_tracker
-./gym_tracker
+blood build gym_tracker.main -o ./bloodwork
+./bloodwork
 ```
-Open `http://localhost:8080`.
+Open `http://localhost:8080`. To regenerate the bundled public seed files in `seeds/`, run `python3 scripts/generate_seeds.py`.
 
-Environment variables:
-- `GYM_PORT` (default `8080`)
-- `GYM_DB_PATH` (default `data/gym_tracker.db`)
-- `GYM_SEEDS_DIR` (default `seeds`)
-- `GYM_EXTRA_SEEDS_DIR` (optional; defaults to `<dir-of-db>/seeds`)
-- `GYM_WEB_DIR` (default `web`)
-- `PUID` / `PGID` (Docker entrypoint ownership, default `1000:1000`)
-
-## Docker + Tailscale Deployment
-Pre-built production images are published to GitHub Container Registry by CI/CD on every push to `main`:
-```sh
-docker pull ghcr.io/moldux-dartus/bloodwork:latest
-```
-Or build locally (self-contained multi-stage build — no local Blood install required):
-```sh
-docker compose up -d --build
-```
-Access from your phone over Tailscale at `http://<server-tailscale-ip>:8083` and choose **Add to Home screen** in Chrome to install as a standalone PWA.
-
-## Backups & Migration
-All state lives in a single SQLite file (`data/gym_tracker.db`), plus 1-tap export endpoints under the **History** tab:
-- `GET /api/export/json` — full JSON backup of runs, workouts, grouped `ExerciseSession` rounds, and sets.
-- `GET /api/export/db` — WAL-checkpointed SQLite `.db` snapshot download.
-
-## Offline Mode
-The PWA registers a Service Worker (`sw.js`) for the app shell and queues mutations in `localStorage` with unique `mutation_id` tokens. The Blood backend deduplicates via `client_mutations`, so automatic retries when signal returns never double-log or double-advance.
-
-## Showcase Videos
-- `video/`: Standalone Blood video generator (`motion`, `timeline`, `color`, `audio`, `audio.sfx`) including the pure-Blood 128 BPM dark industrial techno synthesizer (`techno.blood`).
-- `video_bloodshot/`: Archived Bloodshot 3D + 2D showcase sources (`bloodwork_bloodshot.bloodshot`, `bloodwork_epic.bloodshot`).
-- `video/out/bloodwork_epic.mp4`: Full 37.5s 1080p 8-act Bloodwork showcase film.
+### Showcase Videos
+- `video/` — standalone Blood video generator (`motion`, `timeline`, `color`, `audio`, `audio.sfx`) including the dark techno synthesizer (`techno.blood`).
+- `video_bloodshot/` — archived Bloodshot showcase sources (`bloodwork_bloodshot.bloodshot`, `bloodwork_epic.bloodshot`).

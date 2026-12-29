@@ -1,0 +1,66 @@
+// shadcn / Untitled UI empty state: dashed hairline frame, accent icon tile, title, detail and action CTA.
+namespace serum.components
+
+pub fn empty_state<Msg>(
+    mut v: ui.View<Msg>, key: str, title: str, detail: str,
+    p: serum.Palette, move action: Msg, action_label: str
+) {
+    let title_lbl = if title.is_empty() { "No projects yet" } else { title }
+    let detail_lbl = if detail.is_empty() {
+        "Get started by creating a new project. All indexing runs locally on your device."
+    } else {
+        detail
+    }
+    let shell_sid = v.style(ui.Style {
+        bg: .Some(p.surface)
+        border: .Some(p.border.with_alpha(0.75))
+        border_w: 1.2
+        radius: 20.0
+        pad: ui.Insets.all(24.0)
+        animate: true
+        shadow_blur: 16.0
+        shadow_dy: 6.0
+        shadow_alpha: 0.16
+    })
+    let tile_sid = v.style(ui.Style {
+        bg: .Some(p.accent_soft)
+        border: .Some(p.accent.with_alpha(0.28))
+        border_w: 1.0
+        radius: 15.0
+        font: ui.Font.aligned(24.0, ui.FACE_SEMIBOLD, .Center)
+        color: .Some(p.accent)
+        animate: true
+    })
+    let title_sid = v.style(ui.Style {
+        font: ui.Font.aligned(15.5, ui.FACE_SEMIBOLD, .Center)
+        color: .Some(p.text)
+    })
+    let detail_sid = v.style(ui.Style {
+        font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center)
+        color: .Some(p.muted)
+    })
+    let action_sid = v.style(serum.pill_style(p, p.accent, ui.Color.from_rgb(0xffffffu32, 1.0)))
+
+    v.col(key, ui.Box {
+        w: .Fill
+        h: .Hug
+        style: shell_sid
+        align: .Center
+        gap: 0.0
+    }) { mut v =>
+        v.text_box("glyph", "+", .Fixed { pt: 52.0 }, .Fixed { pt: 52.0 }, tile_sid)
+        v.decorative()
+        v.spacer("g1", .Fill, .Fixed { pt: 14.0 })
+        v.text_box("title", title_lbl, .Fill, .Fixed { pt: 24.0 }, title_sid)
+        v.spacer("g2", .Fill, .Fixed { pt: 6.0 })
+        v.text_box("detail", detail_lbl, .Fill, .Fixed { pt: 28.0 }, detail_sid)
+        if !action_label.is_empty() {
+            v.spacer("g3", .Fill, .Fixed { pt: 14.0 })
+            v.row("btn_row", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center }) { mut v =>
+                v.spacer("bl", .Fill, .Fill)
+                v.button_box("action", action_label, .Hug, .Fixed { pt: 34.0 }, action_sid, move action)
+                v.spacer("br", .Fill, .Fill)
+            }
+        }
+    }
+}

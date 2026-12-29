@@ -236,3 +236,37 @@ test "Milestone 3 exercises editor, program schedule editor, and headless render
     let _ = app_on(mut m, .DeletePrescription(100), ui.Cmds.new<Msg>())
     assert m.outbox.len() == 4
 }
+
+test "SerumUI theme packs, toast dismissal, and two-step skip confirmation" {
+    let m = AppModel.new("")
+    m.apply_init_state("sr", "http://192.168.8.2:8083", "", sample_today_json(), "0", "ember")
+    assert m.theme_pack == "ember"
+
+    // Two-step destructive skip guard
+    assert !m.skip_armed
+    let _ = app_on(mut m, .ArmSkipDay, ui.Cmds.new<Msg>())
+    assert m.skip_armed
+    m.outbox = []
+    m.inflight_mut_req_id = 0
+    let _ = app_on(mut m, .SkipDay, ui.Cmds.new<Msg>())
+    assert !m.skip_armed
+    assert m.outbox.len() == 1
+    assert m.outbox[0].path == "/api/runs/1/skip"
+
+    // Cycle all 6 SerumUI palettes + toast dismiss + headless render
+    let win = ui.Scene.open<Msg>(512, 390.0, 844.0)
+    let sh = ui.FakeShell {}
+    let packs: [str; 6] = ["crimson", "slate", "ember", "nord", "contrast", "light"]
+    for pk in packs {
+        let _ = app_on(mut m, .SetThemePack(pk.clone()), ui.Cmds.new<Msg>())
+        assert m.theme_pack == pk
+        assert m.toast_msg.len() > 0
+        let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+    }
+    let _ = app_on(mut m, .DismissToast, ui.Cmds.new<Msg>())
+    assert m.toast_msg == ""
+
+    // Verify Settings panel renders with switch_toggle and theme chips
+    let _ = app_on(mut m, .ToggleSettings, ui.Cmds.new<Msg>())
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+}

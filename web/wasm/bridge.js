@@ -7,6 +7,7 @@ const KEY_SERVER_URL = 'bloodwork_server_url'
 const KEY_OUTBOX = 'bloodwork_outbox'
 const KEY_CACHED_TODAY = 'bloodwork_cached_today'
 const KEY_SHOW_INFO = 'bloodwork_show_info'
+const KEY_THEME_PACK = 'bloodwork_theme_pack'
 
 let serverUrl = ''
 let draining = false
@@ -48,6 +49,7 @@ function initState(ui, triggerRender) {
     outbox_json: readStorage(KEY_OUTBOX),
     cached_today_json: readStorage(KEY_CACHED_TODAY),
     show_info: readStorage(KEY_SHOW_INFO),
+    theme_pack: readStorage(KEY_THEME_PACK) || 'crimson',
   })
   const bytes = encoder.encode(payload)
   const allocLen = Math.max(bytes.length, 1)

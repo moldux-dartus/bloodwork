@@ -1,0 +1,218 @@
+/// Blood-themed push buttons, shimmer, confirm, and icon variants.
+namespace serum.components
+
+priv const DISABLED_OPACITY: f32 = 0.45
+
+@derive(Copy, Eq) pub enum ButtonKind { Primary, Secondary, Ghost, Danger }
+@derive(Copy, Eq) pub enum ButtonSize { Sm, Md, Lg }
+
+@derive(Copy)
+pub struct ButtonSpec {
+    kind: ButtonKind = .Secondary
+    size: ButtonSize = .Md
+    disabled: bool = false
+    fill: bool = false
+    radius: f32 = 6.0
+}
+
+@derive(Copy)
+priv struct BtnMetrics {
+    h: f32
+    font_pt: f32
+    icon_box: f32
+    icon_pt: f32
+    pad: ui.Insets
+}
+
+priv fn btn_metrics(size: ButtonSize) -> BtnMetrics {
+    match size {
+        ButtonSize.Sm => BtnMetrics {
+            h: 26.0
+            font_pt: 11.5
+            icon_box: 14.0
+            icon_pt: 12.0
+            pad: ui.Insets.xy(11.0, 4.0)
+        }
+        ButtonSize.Md => BtnMetrics {
+            h: 32.0
+            font_pt: 13.0
+            icon_box: 16.0
+            icon_pt: 14.0
+            pad: ui.Insets.xy(12.0, 6.0)
+        }
+        ButtonSize.Lg => BtnMetrics {
+            h: 40.0
+            font_pt: 14.0
+            icon_box: 20.0
+            icon_pt: 16.0
+            pad: ui.Insets.xy(16.0, 9.0)
+        }
+    }
+}
+
+priv fn btn_colors(kind: ButtonKind, p: serum.Palette) -> (ui.Color, ui.Color, ui.Color, f32) {
+    match kind {
+        ButtonKind.Primary => (
+            p.accent,
+            ui.Color.from_rgb(0xffffffu32, 1.0),
+            ui.Color.clear(),
+            0.0,
+        )
+        ButtonKind.Secondary => (
+            p.surface,
+            p.text,
+            p.subtle.with_alpha(0.25),
+            p.border_w,
+        )
+        ButtonKind.Ghost => (
+            ui.Color.clear(),
+            p.text,
+            ui.Color.clear(),
+            0.0,
+        )
+        ButtonKind.Danger => (
+            ui.Color.over_srgb(p.surface, p.danger, 0.14),
+            p.danger,
+            p.danger.with_alpha(0.35),
+            p.border_w,
+        )
+    }
+}
+
+pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, spec: ButtonSpec, p: serum.Palette, move msg: Msg) {
+    let (bg, fg, border, border_w) = btn_colors(spec.kind, p)
+    let m = btn_metrics(spec.size)
+    let w: ui.Sizing = if spec.fill { .Fill } else { .Hug }
+    let font = ui.Font.aligned(m.font_pt, ui.FACE_MEDIUM, .Center)
+    if spec.disabled {
+        let _ = move msg
+        let st = v.style(ui.Style {
+            bg: .Some(bg)
+            border_w: border_w
+            border: .Some(border)
+            radius: spec.radius
+            pad: m.pad
+            opacity: DISABLED_OPACITY
+        })
+        v.row(key, ui.Box { style: st, w: w, h: .Fixed { pt: m.h }, align: .Center }, |mut v| {
+            v.describe(ui.DISABLED, "")
+            let label_st = v.style(ui.Style {
+                font: font
+                color: .Some(fg)
+            })
+            v.text_box("label", label, w, .Hug, label_st)
+        })
+        return
+    }
+    let (hover_bg, pressed_bg) = serum.hover_pair(bg, fg)
+    let id = v.scope_id().child(key)
+    let st = v.style(ui.Style {
+        font: font
+        bg: .Some(bg)
+        hover_bg: hover_bg
+        pressed_bg: pressed_bg
+        color: .Some(fg)
+        border_w: border_w
+        border: .Some(border)
+        radius: spec.radius
+        pad: m.pad
+        focus_for: id
+    })
+    v.button_box(key, label, w, .Fixed { pt: m.h }, st, move msg)
+}
+
+/// Primary action with a bounded animated accent light sweep while `active`.
+pub fn shimmer_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, active: bool, p: serum.Palette, move msg: Msg) {
+    let spec = ButtonSpec {
+        kind: .Primary
+        size: .Md
+        disabled: false
+        fill: false
+        radius: 6.0
+    }
+    let sweep_w: f32 = if active { 22.0 } else { 0.0 }
+    let sweep_opacity: f32 = if active { 0.38 } else { 0.0 }
+    let white = ui.Color.from_rgb(0xffffffu32, 1.0)
+    v.stack(key, ui.Box { w: .Hug, h: .Fixed { pt: 32.0 } }) { mut v =>
+        button(mut v, "action", label, spec, p, move msg)
+        v.col("sweep", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style {
+            pad: ui.Insets { left: 12.0, top: 0.0, right: 0.0, bottom: 0.0 }
+            blocks_input: false
+        }) }, |mut v| {
+            v.decorative()
+            let glow_st = v.style(ui.Style {
+                bg: .Some(ui.Color.over_srgb(p.accent, white, 0.35))
+                radius: 6.0
+                opacity: sweep_opacity
+                animate: true
+                fade_enter: true
+                blocks_input: false
+            })
+            v.rect("glow", ui.Box { w: .Fixed { pt: sweep_w }, h: .Fill, style: glow_st })
+            v.spring_size()
+        })
+    }
+}
+
+/// Two-stage destructive action: first click arms, second click confirms.
+pub fn confirm_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, armed: bool, p: serum.Palette, move arm: Msg, move confirm: Msg) {
+    let kind: ButtonKind = if armed { .Danger } else { .Secondary }
+    let spec = ButtonSpec {
+        kind: kind
+        size: .Md
+        disabled: false
+        fill: false
+        radius: 6.0
+    }
+    let text = if armed { "Confirm ${label}" } else { label }
+    if armed {
+        let _ = move arm
+        button(mut v, key, text, spec, p, move confirm)
+    } else {
+        let _ = move confirm
+        button(mut v, key, text, spec, p, move arm)
+    }
+}
+
+pub fn icon_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, spec: ButtonSpec, p: serum.Palette, move msg: Msg) {
+    let (bg, fg, border, border_w) = btn_colors(spec.kind, p)
+    let m = btn_metrics(spec.size)
+    let side = m.h
+    let inset = (side - m.icon_box) * 0.5
+    if spec.disabled {
+        let _ = move msg
+        let st = v.style(ui.Style {
+            bg: .Some(bg)
+            border_w: border_w
+            border: .Some(border)
+            radius: spec.radius
+            opacity: DISABLED_OPACITY
+        })
+        v.stack(key, ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side }, style: st }) { mut v =>
+            v.describe(ui.DISABLED, "")
+            v.system_symbol("icon", symbol, m.icon_box, m.icon_pt, ui.FACE_MEDIUM, ui.IconTint.Color { color: fg })
+        }
+        return
+    }
+    let (hover_bg, pressed_bg) = serum.hover_pair(bg, fg)
+    v.stack(key, ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side } }) { mut v =>
+        let action_id = v.scope_id().child("action")
+        let action_st = v.style(ui.Style {
+            font: ui.Font.sized(0.0, 0u8)
+            bg: .Some(bg)
+            hover_bg: hover_bg
+            pressed_bg: pressed_bg
+            color: .Some(fg)
+            border_w: border_w
+            border: .Some(border)
+            radius: spec.radius
+            pad: ui.Insets.zero()
+            focus_for: action_id
+        })
+        v.button_box("action", label, .Fill, .Fill, action_st, move msg)
+        v.col("overlay", ui.Box { style: v.style(ui.Style { pad: ui.Insets.all(inset) }), h: .Fill }) { mut v =>
+            v.decorative()
+            v.system_symbol("icon", symbol, m.icon_box, m.icon_pt, ui.FACE_MEDIUM, ui.IconTint.Color { color: fg })
+        }
+    }
+}

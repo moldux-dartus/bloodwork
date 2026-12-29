@@ -23,125 +23,76 @@ priv fn hist_contains_ci(haystack: str, needle: str) -> bool {
     false
 }
 
-pub fn draw_history(m: AppModel, mut v: ui.View<Msg>) {
-    let card_st = v.style(ui.Style {
-        bg: .Some(c_card()),
-        radius: 12.0,
-        corners: .Squircle,
-        border_w: 1.0,
-        border: .Some(c_border()),
-        pad: ui.Insets.all(14.0),
-    })
-    let title_st = v.style(ui.Style { font: font_semi(15.0), color: .Some(c_text()) })
-    let body_st = v.style(ui.Style { font: font_body(12.0), color: .Some(c_text_soft()) })
-    let sec_btn = v.style(ui.Style {
-        bg: .Some(c_raised()),
-        radius: 8.0,
-        corners: .Squircle,
-        border_w: 1.0,
-        border: .Some(c_border()),
-        pad: ui.Insets.xy(12.0, 8.0),
-    })
-    let sec_txt = v.style(ui.Style { font: font_mono(11.0), color: .Some(c_text()) })
-
-    // Off-device backups card
-    v.col("hist_bk", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }) { mut v =>
-        v.text("hist_bk_t", "Off-Device Backups", title_st)
-        v.text("hist_bk_b", "Download your complete workout database directly from the server.", body_st)
+pub fn draw_history(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
+    serum.components.card(
+        mut v,
+        "hist_bk",
+        "Off-Device Backups",
+        "Download your complete workout database from the server.",
+        p,
+    ) { mut v =>
         v.row("hist_bk_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-            v.row("bk_json", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, style: sec_btn }) { mut v =>
-                v.text("bk_jsont", "Export JSON", sec_txt)
-                v.on_click(.ExportBackup("/api/export/json"))
+            v.col("bk_json_c", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                serum.components.button(
+                    mut v,
+                    "bk_json",
+                    "Export JSON",
+                    serum.components.ButtonSpec { kind: .Secondary, size: .Md, fill: true },
+                    p,
+                    .ExportBackup("/api/export/json"),
+                )
             }
-            v.row("bk_db", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, style: sec_btn }) { mut v =>
-                v.text("bk_dbt", "Export SQLite", sec_txt)
-                v.on_click(.ExportBackup("/api/export/db"))
+            v.col("bk_db_c", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                serum.components.button(
+                    mut v,
+                    "bk_db",
+                    "Export SQLite",
+                    serum.components.ButtonSpec { kind: .Secondary, size: .Md, fill: true },
+                    p,
+                    .ExportBackup("/api/export/db"),
+                )
             }
         }
     }
 
-    // 3-way segmented control
-    let seg_wrap = v.style(ui.Style {
-        bg: .Some(c_card()),
-        radius: 10.0,
-        corners: .Squircle,
-        border_w: 1.0,
-        border: .Some(c_border()),
-        pad: ui.Insets.all(4.0),
-    })
-    let seg_on = v.style(ui.Style {
-        bg: .Some(c_crimson_bg()),
-        radius: 7.0,
-        corners: .Squircle,
-        border_w: 1.0,
-        border: .Some(c_crimson_border()),
-        pad: ui.Insets.xy(8.0, 8.0),
-    })
-    let seg_off = v.style(ui.Style {
-        bg: .Some(c_card()),
-        radius: 7.0,
-        corners: .Squircle,
-        pad: ui.Insets.xy(8.0, 8.0),
-    })
-    let seg_on_t = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_crimson_soft()) })
-    let seg_off_t = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_dim()) })
-
-    v.row("hist_seg", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: seg_wrap }) { mut v =>
-        draw_seg("hseg_w", "Workouts", m.history_mode == .Workouts, .Workouts, seg_on, seg_off, seg_on_t, seg_off_t, mut v)
-        draw_seg("hseg_c", "Cardio", m.history_mode == .Cardio, .Cardio, seg_on, seg_off, seg_on_t, seg_off_t, mut v)
-        draw_seg("hseg_e", "By Exercise", m.history_mode == .ByExercise, .ByExercise, seg_on, seg_off, seg_on_t, seg_off_t, mut v)
+    let sel_ix: u64 = match m.history_mode {
+        .Workouts => 0u64,
+        .Cardio => 1u64,
+        .ByExercise => 2u64,
+    }
+    let seg_labels: [str; 3] = ["Workouts", "Cardio", "By Exercise"]
+    v.row("hist_seg_wrap", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center }) { mut v =>
+        serum.components.tabs(mut v, "hist_seg", seg_labels, sel_ix, 362.0, p) { ix =>
+            match ix {
+                1u64 => Msg.SetHistoryMode(.Cardio),
+                2u64 => Msg.SetHistoryMode(.ByExercise),
+                _ => Msg.SetHistoryMode(.Workouts),
+            }
+        }
     }
 
     match m.history_mode {
-        .Workouts => draw_hist_workouts(m, mut v),
-        .Cardio => draw_hist_cardio(m, mut v),
-        .ByExercise => draw_hist_by_exercise(m, mut v),
+        .Workouts => draw_hist_workouts(m, p, mut v),
+        .Cardio => draw_hist_cardio(m, p, mut v),
+        .ByExercise => draw_hist_by_exercise(m, p, mut v),
     }
 }
 
-priv fn draw_seg(
-    key: str,
-    label: str,
-    active: bool,
-    mode: HistoryMode,
-    on_st: ui.StyleId,
-    off_st: ui.StyleId,
-    on_t: ui.StyleId,
-    off_t: ui.StyleId,
-    mut v: ui.View<Msg>,
-) {
-    v.row(key, ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, style: if active { on_st } else { off_st } }) { mut v =>
-        v.text("${key}_t", label, if active { on_t } else { off_t })
-        v.on_click(.SetHistoryMode(mode))
-    }
-}
-
-priv fn draw_hist_workouts(m: AppModel, mut v: ui.View<Msg>) {
-    let card_st = v.style(ui.Style {
-        bg: .Some(c_card()),
-        radius: 12.0,
-        corners: .Squircle,
-        border_w: 1.0,
-        border: .Some(c_border()),
-        pad: ui.Insets.all(14.0),
-    })
-    let title_st = v.style(ui.Style { font: font_semi(14.0), color: .Some(c_text()) })
-    let meta_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_dim()) })
-    let note_st = v.style(ui.Style { font: font_body(12.0), color: .Some(c_text_soft()) })
-    let edit_st = v.style(ui.Style {
-        bg: .Some(c_crimson_bg()),
-        radius: 7.0,
-        corners: .Squircle,
-        border_w: 1.0,
-        border: .Some(c_crimson_border()),
-        pad: ui.Insets.xy(11.0, 6.0),
-    })
-    let edit_txt = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_crimson_soft()) })
+priv fn draw_hist_workouts(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
+    let title_st = v.style(ui.Style { font: font_semi(14.0), color: .Some(p.text) })
+    let meta_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
+    let note_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.muted) })
 
     if m.recent_workouts.len() == 0 {
-        v.col("hw_empty", ui.Box { w: .Fill, h: .Hug, style: card_st }) { mut v =>
-            v.text("hw_et", "No completed workouts yet.", note_st)
-        }
+        serum.components.empty_state(
+            mut v,
+            "hw_empty",
+            "No Workouts Yet",
+            "Finish a training day to review or edit it here.",
+            p,
+            .SelectTab(.Today),
+            "Go to Today",
+        )
         return
     }
     for i in 0u64..m.recent_workouts.len() {
@@ -153,17 +104,21 @@ priv fn draw_hist_workouts(m: AppModel, mut v: ui.View<Msg>) {
             tag_str.push(format_tag_label(w.tags[ti]))
         }
         let wid = w.workout_log_id
-        v.col("hw_$i", ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: card_st }) { mut v =>
+        serum.components.card(mut v, "hw_$i", "", "", p) { mut v =>
             v.row("hwh_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                 v.col("hwt_$i", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
                     v.text("hwn_$i", "Cycle ${w.cycle_number} · Day ${w.rel_day} — ${w.title}", title_st)
                     let meta = if tag_str.len() > 0 { "$count_txt · [$tag_str]" } else { count_txt }
                     v.text("hwm_$i", meta, meta_st)
                 }
-                v.row("hwe_$i", ui.Box { w: .Hug, h: .Hug, style: edit_st }) { mut v =>
-                    v.text("hwet_$i", "Edit", edit_txt)
-                    v.on_click(.OpenPastWorkout(wid))
-                }
+                serum.components.button(
+                    mut v,
+                    "hwe_$i",
+                    "Edit",
+                    serum.components.ButtonSpec { kind: .Danger, size: .Sm },
+                    p,
+                    .OpenPastWorkout(wid),
+                )
             }
             if w.notes.len() > 0 {
                 v.text("hwnt_$i", w.notes, note_st)
@@ -172,69 +127,37 @@ priv fn draw_hist_workouts(m: AppModel, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_hist_cardio(m: AppModel, mut v: ui.View<Msg>) {
-    let btn_st = v.style(ui.Style {
-        bg: .Some(c_crimson()),
-        radius: 9.0,
-        corners: .Squircle,
-        pad: ui.Insets.xy(14.0, 11.0),
-    })
-    let btn_txt = v.style(ui.Style { font: font_semi(13.0), color: .Some(c_text()) })
-    v.row("hc_add", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, style: btn_st }) { mut v =>
-        v.text("hc_addt", "+ Start / Log Cardio", btn_txt)
-        v.on_click(.OpenCardio)
-    }
-
-    let card_st = v.style(ui.Style {
-        bg: .Some(c_card()),
-        radius: 12.0,
-        corners: .Squircle,
-        border_w: 1.0,
-        border: .Some(c_border()),
-        pad: ui.Insets.all(14.0),
-    })
-    let note_st = v.style(ui.Style { font: font_body(12.0), color: .Some(c_text_soft()) })
+priv fn draw_hist_cardio(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
+    serum.components.button(
+        mut v,
+        "hc_add",
+        "+ Start / Log Cardio",
+        serum.components.ButtonSpec { kind: .Primary, size: .Lg, fill: true },
+        p,
+        .OpenCardio,
+    )
 
     if m.cardio_logs.len() == 0 {
-        v.col("hc_empty", ui.Box { w: .Fill, h: .Hug, style: card_st }) { mut v =>
-            v.text("hc_et", "No cardio sessions logged yet.", note_st)
-        }
+        serum.components.empty_state(
+            mut v,
+            "hc_empty",
+            "No Cardio Logged",
+            "Log LISS or HIIT sessions with the dial timer.",
+            p,
+            .OpenCardio,
+            "Open Cardio",
+        )
         return
     }
     for i in 0u64..m.cardio_logs.len() {
-        draw_cardio_log_card("hc_$i", m.cardio_logs[i], mut v)
+        draw_cardio_log_card("hc_$i", m.cardio_logs[i], p, mut v)
     }
 }
 
-pub fn draw_cardio_log_card(key: str, c: bloodwork.shared.CardioLogDto, mut v: ui.View<Msg>) {
-    let card_st = v.style(ui.Style {
-        bg: .Some(c_card()),
-        radius: 12.0,
-        corners: .Squircle,
-        border_w: 1.0,
-        border: .Some(c_border()),
-        pad: ui.Insets.all(12.0),
-    })
-    let name_st = v.style(ui.Style { font: font_semi(14.0), color: .Some(c_text()) })
-    let badge_st = v.style(ui.Style {
-        bg: .Some(c_crimson_bg()),
-        radius: 7.0,
-        corners: .Capsule,
-        border_w: 1.0,
-        border: .Some(c_crimson_border()),
-        pad: ui.Insets.xy(9.0, 3.0),
-    })
-    let badge_txt = v.style(ui.Style { font: font_mono(9.0), color: .Some(c_crimson_soft()) })
-    let meta_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_dim()) })
-    let note_st = v.style(ui.Style { font: font_body(12.0), color: .Some(c_text_soft()) })
-    let del_st = v.style(ui.Style {
-        bg: .Some(c_raised()),
-        radius: 6.0,
-        corners: .Squircle,
-        border_w: 1.0,
-        border: .Some(c_border()),
-    })
-    let del_txt = v.style(ui.Style { font: font_mono(12.0), color: .Some(c_text_dim()) })
+pub fn draw_cardio_log_card(key: str, c: bloodwork.shared.CardioLogDto, p: serum.Palette, mut v: ui.View<Msg>) {
+    let name_st = v.style(ui.Style { font: font_semi(14.0), color: .Some(p.text) })
+    let meta_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
+    let note_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.muted) })
 
     let dur = bloodwork.shared.format_duration_human(c.duration_sec)
     let day_info = if c.rel_day > 0 { "Cycle ${c.cycle_number} · Day ${c.rel_day}" } else { "" }
@@ -247,104 +170,61 @@ pub fn draw_cardio_log_card(key: str, c: bloodwork.shared.CardioLogDto, mut v: u
     }
     let cid = c.id
 
-    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: card_st }) { mut v =>
-        v.col("${key}_c", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
-            v.row("${key}_h", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-                v.text("${key}_n", c.protocol_name, name_st)
-                v.row("${key}_b", ui.Box { w: .Hug, h: .Hug, style: badge_st }) { mut v =>
-                    v.text("${key}_bt", c.kind.upper(), badge_txt)
+    serum.components.card(mut v, key, "", "", p) { mut v =>
+        v.row("${key}_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            v.col("${key}_c", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                v.row("${key}_h", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                    v.text("${key}_n", c.protocol_name, name_st)
+                    serum.components.badge(mut v, "${key}_b", c.kind.upper(), .Accent, p)
+                }
+                v.text("${key}_m", meta, meta_st)
+                if c.notes.len() > 0 {
+                    v.text("${key}_nt", c.notes, note_st)
                 }
             }
-            v.text("${key}_m", meta, meta_st)
-            if c.notes.len() > 0 {
-                v.text("${key}_nt", c.notes, note_st)
-            }
-        }
-        v.row("${key}_del", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: del_st }) { mut v =>
-            v.text("${key}_delt", "×", del_txt)
-            v.on_click(.DeleteCardioLog(cid))
+            serum.components.button(
+                mut v,
+                "${key}_del",
+                "×",
+                serum.components.ButtonSpec { kind: .Ghost, size: .Sm },
+                p,
+                .DeleteCardioLog(cid),
+            )
         }
     }
 }
 
-priv fn draw_hist_by_exercise(m: AppModel, mut v: ui.View<Msg>) {
-    let card_st = v.style(ui.Style {
-        bg: .Some(c_card()),
-        radius: 12.0,
-        corners: .Squircle,
-        border_w: 1.0,
-        border: .Some(c_border()),
-        pad: ui.Insets.all(14.0),
-    })
-    let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_dim()) })
-    let title_st = v.style(ui.Style { font: font_semi(14.0), color: .Some(c_text()) })
-    let sum_st = v.style(ui.Style { font: font_mono(12.0), color: .Some(c_crimson_soft()) })
-    let note_st = v.style(ui.Style { font: font_body(12.0), color: .Some(c_text_soft()) })
-    let field_st = v.style(ui.Style {
-        bg: .Some(c_void()),
-        radius: 8.0,
-        corners: .Squircle,
-        border_w: 1.0,
-        border: .Some(c_border()),
-        color: .Some(c_text()),
-        pad: ui.Insets.xy(10.0, 6.0),
-    })
-    let chip_off = v.style(ui.Style {
-        bg: .Some(c_raised()),
-        radius: 8.0,
-        corners: .Capsule,
-        border_w: 1.0,
-        border: .Some(c_border()),
-        pad: ui.Insets.xy(10.0, 4.0),
-    })
-    let chip_on = v.style(ui.Style {
-        bg: .Some(c_crimson_bg()),
-        radius: 8.0,
-        corners: .Capsule,
-        border_w: 1.0,
-        border: .Some(c_crimson_border()),
-        pad: ui.Insets.xy(10.0, 4.0),
-    })
-    let chip_off_t = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_soft()) })
-    let chip_on_t = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_crimson_soft()) })
-    let row_off = v.style(ui.Style {
-        bg: .Some(c_raised()),
-        radius: 8.0,
-        corners: .Squircle,
-        border_w: 1.0,
-        border: .Some(c_border()),
-        pad: ui.Insets.xy(10.0, 8.0),
-    })
-    let row_on = v.style(ui.Style {
-        bg: .Some(c_crimson_bg()),
-        radius: 8.0,
-        corners: .Squircle,
-        border_w: 1.0,
-        border: .Some(c_crimson_border()),
-        pad: ui.Insets.xy(10.0, 8.0),
-    })
+priv fn draw_hist_by_exercise(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
+    let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
+    let title_st = v.style(ui.Style { font: font_semi(14.0), color: .Some(p.text) })
+    let sum_st = v.style(ui.Style { font: font_mono(12.0), color: .Some(p.accent) })
+    let note_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.muted) })
+    let f_st = v.style(field_style(p, p.border))
+    let row_off = v.style(serum.surface_style(p, p.raised, 8.0, 9.0))
+    let row_on = v.style(serum.surface_style(p, p.accent_soft, 8.0, 9.0))
+    let row_on_t = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.accent) })
 
-    v.col("he_pick", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }) { mut v =>
+    serum.components.card(mut v, "he_pick", "", "", p) { mut v =>
         let sspec = ui.FieldSpec {
             w: .Fill,
             h: .Fixed(34.0),
             font: .Some(font_body(12.0)),
-            style: field_st,
+            style: f_st,
         }
         v.field("he_search", "Search exercises...", m.history_search, sspec) { move txt =>
             Msg.SetHistorySearch(move txt)
         }
         v.row("he_m1", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
-            draw_h_muscle(m, "All", "All", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
-            draw_h_muscle(m, "Chest", "Chest", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
-            draw_h_muscle(m, "Back", "Back", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
-            draw_h_muscle(m, "Shoulders", "Shoulders", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_h_muscle(m, p, "All", "All", mut v)
+            draw_h_muscle(m, p, "Chest", "Chest", mut v)
+            draw_h_muscle(m, p, "Back", "Back", mut v)
+            draw_h_muscle(m, p, "Shoulders", "Shoulders", mut v)
         }
         v.row("he_m2", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
-            draw_h_muscle(m, "Quads", "Quads", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
-            draw_h_muscle(m, "Hamstrings & Glutes", "Hams", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
-            draw_h_muscle(m, "Biceps", "Biceps", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
-            draw_h_muscle(m, "Triceps", "Triceps", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_h_muscle(m, p, "Quads", "Quads", mut v)
+            draw_h_muscle(m, p, "Hamstrings & Glutes", "Hams", mut v)
+            draw_h_muscle(m, p, "Biceps", "Biceps", mut v)
+            draw_h_muscle(m, p, "Triceps", "Triceps", mut v)
         }
         let shown: u64 = 0
         for i in 0u64..m.exercises.len() {
@@ -357,7 +237,7 @@ priv fn draw_hist_by_exercise(m: AppModel, mut v: ui.View<Msg>) {
                 let active = ex.id == m.history_exercise_id
                 let eid = ex.id
                 v.row("hex_$i", ui.Box { w: .Fill, h: .Hug, style: if active { row_on } else { row_off } }) { mut v =>
-                    v.text("hext_$i", ex.name, if active { chip_on_t } else { note_st })
+                    v.text("hext_$i", ex.name, if active { row_on_t } else { note_st })
                     v.on_click(.SelectHistoryExercise(eid))
                 }
             }
@@ -368,9 +248,15 @@ priv fn draw_hist_by_exercise(m: AppModel, mut v: ui.View<Msg>) {
         v.text("he_sel_lbl", "ROUNDS: ${m.history_exercise_name}", lbl_st)
     }
     if m.history_rounds.len() == 0 {
-        v.col("he_empty", ui.Box { w: .Fill, h: .Hug, style: card_st }) { mut v =>
-            v.text("he_et", "No logged rounds for this exercise yet.", note_st)
-        }
+        serum.components.empty_state(
+            mut v,
+            "he_empty",
+            "No Rounds Logged",
+            "Complete a set on Today to log history here.",
+            p,
+            .SelectTab(.Today),
+            "Go to Today",
+        )
         return
     }
     for i in 0u64..m.history_rounds.len() {
@@ -380,7 +266,7 @@ priv fn draw_hist_by_exercise(m: AppModel, mut v: ui.View<Msg>) {
             if ti > 0 { tag_str.push(", ") }
             tag_str.push(format_tag_label(r.tags[ti]))
         }
-        v.col("hr_$i", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: card_st }) { mut v =>
+        serum.components.card(mut v, "hr_$i", "", "", p) { mut v =>
             v.row("hrh_$i", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
                 v.text("hrd_$i", "Cycle ${r.cycle_number} · Day ${r.rel_day}", title_st)
                 v.space()
@@ -399,19 +285,14 @@ priv fn draw_hist_by_exercise(m: AppModel, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_h_muscle(
-    m: AppModel,
-    value: str,
-    label: str,
-    off_st: ui.StyleId,
-    on_st: ui.StyleId,
-    off_t: ui.StyleId,
-    on_t: ui.StyleId,
-    mut v: ui.View<Msg>,
-) {
+priv fn draw_h_muscle(m: AppModel, p: serum.Palette, value: str, label: str, mut v: ui.View<Msg>) {
     let active = m.history_muscle == value
-    v.row("hmus_$label", ui.Box { w: .Hug, h: .Hug, style: if active { on_st } else { off_st } }) { mut v =>
-        v.text("hmust_$label", label, if active { on_t } else { off_t })
+    let bg = if active { p.accent_soft } else { p.raised }
+    let fg = if active { p.accent } else { p.muted }
+    let st = v.style(serum.pill_style(p, bg, fg))
+    let txt_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(fg) })
+    v.row("hmus_$label", ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
+        v.text("hmust_$label", label, txt_st)
         v.on_click(.SetHistoryMuscle(value.clone()))
     }
 }

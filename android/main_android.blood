@@ -105,6 +105,7 @@ pub fn blood_android_event(
                         init.outbox_json,
                         init.cached_today_json,
                         init.show_info,
+                        init.theme_pack,
                     )
                     slot.surface.inner.window.invalidate()
                 } catch {

@@ -228,6 +228,7 @@ pub fn bloodwork_init_state(handle: u64, payload: [u8]) -> u32 {
                 init.outbox_json,
                 init.cached_today_json,
                 init.show_info,
+                init.theme_pack,
             )
             slot.surface.win.invalidate()
         } catch {

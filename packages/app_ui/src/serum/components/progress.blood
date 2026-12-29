@@ -1,0 +1,44 @@
+/// Determinate progress bar and animated skeleton placeholder.
+namespace serum.components
+
+pub fn progress_bar<Msg>(mut v: ui.View<Msg>, key: str, progress: f32, label: str, p: serum.Palette) {
+    let t: f32 = if std.f32.is_finite(progress) { std.num.clamp<f32>(progress, 0.0, 1.0) } else { 0.0 }
+    let track_w: f32 = 330.0
+    let fill_w: f32 = track_w * t
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 5.0 }, |mut v| {
+        if label != "" {
+            let label_st = v.style(ui.Style {
+                font: ui.Font.sized(11.5, ui.FACE_MEDIUM)
+                color: .Some(p.muted)
+            })
+            v.text("label", label, label_st)
+        }
+        let track_st = v.style(ui.Style {
+            bg: .Some(p.subtle.with_alpha(0.25))
+            corners: .Capsule
+            clip_children: true
+        })
+        let fill_st = v.style(ui.Style {
+            bg: .Some(p.accent)
+            corners: .Capsule
+        })
+        v.col("track", ui.Box { w: .Fixed { pt: track_w }, h: .Fixed { pt: 4.0 }, style: track_st }, |mut v| {
+            v.rect("fill", ui.Box { w: .Fixed { pt: fill_w }, h: .Fill, style: fill_st })
+            v.spring_size()
+        })
+    })
+}
+
+pub fn skeleton<Msg>(mut v: ui.View<Msg>, key: str, w: f32, h: f32, p: serum.Palette) {
+    let sw: f32 = if std.f32.is_finite(w) { std.num.max<f32>(0.0, w) } else { 0.0 }
+    let sh: f32 = if std.f32.is_finite(h) { std.num.max<f32>(0.0, h) } else { 0.0 }
+    let st = v.style(ui.Style {
+        bg: .Some(p.selected)
+        radius: 4.0
+        opacity: 0.75
+        animate: true
+    })
+    v.col(key, ui.Box { w: .Fixed { pt: sw }, h: .Fixed { pt: sh }, style: st }, |mut v| {
+        v.decorative()
+    })
+}

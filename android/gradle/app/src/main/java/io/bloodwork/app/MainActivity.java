@@ -29,6 +29,7 @@ public final class MainActivity extends Activity {
     private static final String KEY_OUTBOX = "bloodwork_outbox";
     private static final String KEY_CACHED_TODAY = "bloodwork_cached_today";
     private static final String KEY_SHOW_INFO = "bloodwork_show_info";
+    private static final String KEY_THEME_PACK = "bloodwork_theme_pack";
     private static final String DEFAULT_SERVER_URL = "http://192.168.8.2:8083";
 
     private static final int EV_HTTP_RESP = 1001;
@@ -78,6 +79,7 @@ public final class MainActivity extends Activity {
                 init.put("outbox_json", prefs.getString(KEY_OUTBOX, ""));
                 init.put("cached_today_json", prefs.getString(KEY_CACHED_TODAY, ""));
                 init.put("show_info", prefs.getString(KEY_SHOW_INFO, ""));
+                init.put("theme_pack", prefs.getString(KEY_THEME_PACK, "crimson"));
                 bloodView.postEvent(EV_INIT_STATE, init.toString().getBytes(StandardCharsets.UTF_8));
                 bloodView.requestFrame();
             } catch (Exception ignored) {

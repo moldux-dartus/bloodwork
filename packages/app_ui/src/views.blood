@@ -1,235 +1,231 @@
 namespace bloodwork.ui
 
 pub fn app_draw(m: AppModel, mut v: ui.View<Msg>) {
-    let root_st = v.style(ui.Style { bg: .Some(c_void()) })
+    let p = active_palette(m.theme_pack)
+    let root_st = v.style(ui.Style { bg: .Some(p.bg) })
     v.col("root", ui.Box { w: .Fill, h: .Fill, style: root_st }) { mut v =>
-        draw_header(m, mut v)
-        if m.show_settings {
-            draw_settings_panel(m, mut v)
-        }
-        let scroll_pad = ui.Insets { left: 14.0, right: 14.0, top: 14.0, bottom: 20.0 }
-        v.scroll("body", ui.Box { w: .Fill, h: .Fill, pad: scroll_pad, gap: 12.0 }) { mut v =>
-            match m.tab {
-                .Today => draw_today(m, mut v),
-                .Programs => draw_programs(m, mut v),
-                .Exercises => draw_exercises(m, mut v),
-                .History => draw_history(m, mut v),
-                .Cardio => draw_cardio(m, mut v),
+        draw_header(m, p, mut v)
+        if m.toast_msg.len() > 0 {
+            let tpad = ui.Insets { left: 14.0, right: 14.0, top: 8.0, bottom: 0.0 }
+            v.row("toast_wrap", ui.Box { w: .Fill, h: .Hug, pad: tpad }) { mut v =>
+                serum.components.toast(
+                    mut v,
+                    "app_toast",
+                    m.toast_msg,
+                    "",
+                    .Accent,
+                    p,
+                    .DismissToast,
+                    "Dismiss",
+                )
             }
         }
-        draw_bottom_nav(m, mut v)
+        if m.show_settings {
+            draw_settings_panel(m, p, mut v)
+        }
+        let scroll_pad = ui.Insets { left: 14.0, right: 14.0, top: 12.0, bottom: 18.0 }
+        v.scroll("body", ui.Box { w: .Fill, h: .Fill, pad: scroll_pad, gap: 12.0 }) { mut v =>
+            match m.tab {
+                .Today => draw_today(m, p, mut v),
+                .Programs => draw_programs(m, p, mut v),
+                .Exercises => draw_exercises(m, p, mut v),
+                .History => draw_history(m, p, mut v),
+                .Cardio => draw_cardio(m, p, mut v),
+            }
+        }
+        draw_floating_nav(m, p, mut v)
     }
 }
 
-priv fn draw_header(m: AppModel, mut v: ui.View<Msg>) {
+priv fn draw_header(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     let pad = ui.Insets { left: 12.0, right: 12.0, top: 10.0 + m.inset_top, bottom: 10.0 }
-    let hdr_st = v.style(ui.Style {
-        bg: .Some(c_card()),
-        border_w: 1.0,
-        border: .Some(c_border()),
-    })
+    let hdr_st = v.style(ui.Style { bg: .Some(p.surface) })
     let badge_st = v.style(ui.Style {
-        radius: 10.0,
+        radius: 9.0,
         corners: .Squircle,
-        bg: .Some(c_crimson_bg()),
-        border_w: 1.0,
-        border: .Some(c_crimson_border()),
+        bg: .Some(p.accent_soft),
+        border_w: p.border_w,
+        border: .Some(p.accent.with_alpha(0.35)),
     })
-    let mark_st = v.style(ui.Style { font: font_mono(13.0), color: .Some(c_crimson_soft()) })
-    let title_st = v.style(ui.Style { font: font_semi(13.0), color: .Some(c_text()) })
-    let sub_st = v.style(ui.Style { font: font_mono(9.0), color: .Some(c_text_dim()) })
+    let mark_st = v.style(ui.Style { font: font_mono(13.0), color: .Some(p.accent) })
+    let title_st = v.style(ui.Style { font: font_semi(13.0), color: .Some(p.text) })
+    let sub_st = v.style(ui.Style { font: font_mono(9.5), color: .Some(p.faint) })
 
     let qlen = m.outbox.len()
-    let (pill_bg, pill_bd, pill_fg, pill_txt) = match m.sync_status {
-        .Synced => if qlen > 0 {
-            (c_slate_bg(), c_slate_border(), c_text_soft(), "Q($qlen)")
-        } else {
-            (c_ok_bg(), c_ok_border(), c_ok_text(), "SYNC")
-        },
-        .Offline => if qlen > 0 {
-            (c_crimson_bg(), c_crimson_border(), c_crimson_soft(), "OFF($qlen)")
-        } else {
-            (c_crimson_bg(), c_crimson_border(), c_crimson_soft(), "OFF")
-        },
-        .Checking => (c_raised(), c_border(), c_text_soft(), "..."),
+    let (dot_tone, dot_lbl): (serum.components.BadgeTone, str) = match m.sync_status {
+        .Synced => if qlen > 0 { (.Warn, "Q($qlen)") } else { (.Ok, "Sync") },
+        .Offline => if qlen > 0 { (.Danger, "Off($qlen)") } else { (.Danger, "Off") },
+        .Checking => (.Neutral, "..."),
     }
-    let sync_st = v.style(ui.Style {
-        radius: 8.0,
-        corners: .Capsule,
-        bg: .Some(pill_bg),
-        border_w: 1.0,
-        border: .Some(pill_bd),
-        pad: ui.Insets.xy(10.0, 5.0),
-    })
-    let sync_txt_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(pill_fg) })
 
-    let ctl_st = v.style(ui.Style {
-        radius: 7.0,
-        corners: .Squircle,
-        bg: .Some(c_raised()),
-        border_w: 1.0,
-        border: .Some(c_border()),
-        pad: ui.Insets.xy(8.0, 5.0),
-    })
-    let ctl_on_st = v.style(ui.Style {
-        radius: 7.0,
-        corners: .Squircle,
-        bg: .Some(c_crimson_bg()),
-        border_w: 1.0,
-        border: .Some(c_crimson_border()),
-        pad: ui.Insets.xy(8.0, 5.0),
-    })
-    let ctl_txt = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_soft()) })
-    let ctl_on_txt = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_crimson_soft()) })
-
-    let hdr_name = if m.program_name.len() > 28 {
-        "${m.program_name[0..m.program_name.floor_char_boundary(26)]}…"
+    let hdr_name = if m.program_name.len() > 24 {
+        "${m.program_name[0..m.program_name.floor_char_boundary(22)]}…"
     } else {
         m.program_name.clone()
     }
-    v.row("header", ui.Box { w: .Fill, h: .Hug, pad, gap: 6.0, align: .Center, style: hdr_st }) { mut v =>
-        v.row("brand_mark", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: badge_st }) { mut v =>
-            v.text("brand_b", "B", mark_st)
+
+    v.col("header_wrap", ui.Box { w: .Fill, h: .Hug, style: hdr_st }) { mut v =>
+        v.row("header", ui.Box { w: .Fill, h: .Hug, pad, gap: 6.0, align: .Center }) { mut v =>
+            v.row("brand_mark", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: badge_st }) { mut v =>
+                v.text("brand_b", "B", mark_st)
+            }
+            v.col("hdr_titles", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+                v.text("hdr_prog", hdr_name, title_st)
+                v.text("hdr_cyc", m.cycle_label, sub_st)
+            }
+            let sync_st = v.style(ui.Style {
+                radius: 9.0,
+                corners: .Capsule,
+                bg: .Some(p.raised),
+                hover_bg: .Some(p.selected),
+                border_w: p.border_w,
+                border: .Some(p.subtle.with_alpha(0.25)),
+                pad: ui.Insets.xy(8.0, 4.0),
+                animate: true,
+            })
+            v.row("sync_pill", ui.Box { w: .Hug, h: .Hug, align: .Center, style: sync_st }) { mut v =>
+                serum.components.status_dot(mut v, "sync_dot", dot_lbl, dot_tone, p)
+                v.on_click(.Refresh)
+            }
+            let info_kind: serum.components.ButtonKind = if m.show_info { .Danger } else { .Secondary }
+            serum.components.button(
+                mut v,
+                "info_btn",
+                "Info",
+                serum.components.ButtonSpec { kind: info_kind, size: .Sm },
+                p,
+                .ToggleShowInfo,
+            )
+            let cfg_kind: serum.components.ButtonKind = if m.show_settings { .Danger } else { .Secondary }
+            serum.components.button(
+                mut v,
+                "cfg_btn",
+                "CFG",
+                serum.components.ButtonSpec { kind: cfg_kind, size: .Sm },
+                p,
+                .ToggleSettings,
+            )
         }
-        v.col("hdr_titles", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-            v.text("hdr_prog", hdr_name, title_st)
-            v.text("hdr_cyc", m.cycle_label, sub_st)
-        }
-        v.row("info_btn", ui.Box { w: .Hug, h: .Hug, align: .Center, justify: .Center, style: if m.show_info { ctl_on_st } else { ctl_st } }) { mut v =>
-            v.text("info_lbl", "INFO", if m.show_info { ctl_on_txt } else { ctl_txt })
-            v.on_click(.ToggleShowInfo)
-        }
-        v.row("sync_pill", ui.Box { w: .Hug, h: .Hug, align: .Center, justify: .Center, style: sync_st }) { mut v =>
-            v.text("sync_lbl", pill_txt, sync_txt_st)
-            v.on_click(.Refresh)
-        }
-        v.row("cfg_btn", ui.Box { w: .Hug, h: .Hug, align: .Center, justify: .Center, style: if m.show_settings { ctl_on_st } else { ctl_st } }) { mut v =>
-            v.text("cfg_lbl", "CFG", if m.show_settings { ctl_on_txt } else { ctl_txt })
-            v.on_click(.ToggleSettings)
-        }
+        serum.hairline(mut v, "hdr_line", p)
     }
 }
 
-priv fn draw_settings_panel(m: AppModel, mut v: ui.View<Msg>) {
-    let st = v.style(ui.Style {
-        bg: .Some(c_slate_bg()),
-        border_w: 1.0,
-        border: .Some(c_slate_border()),
-        pad: ui.Insets { left: 12.0, right: 18.0, top: 12.0, bottom: 12.0 },
-    })
-    let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_dim()) })
-    let ver_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_soft()) })
-    let field_st = v.style(ui.Style {
-        bg: .Some(c_void()),
-        radius: 8.0,
-        corners: .Squircle,
-        border_w: 1.0,
-        border: .Some(c_border()),
-        color: .Some(c_text()),
-        pad: ui.Insets.xy(10.0, 6.0),
-    })
-    let save_st = v.style(ui.Style {
-        bg: .Some(c_crimson()),
-        radius: 8.0,
-        corners: .Squircle,
-        pad: ui.Insets.xy(12.0, 8.0),
-    })
-    let sec_st = v.style(ui.Style {
-        bg: .Some(c_raised()),
-        radius: 8.0,
-        corners: .Squircle,
-        border_w: 1.0,
-        border: .Some(c_border()),
-        pad: ui.Insets.xy(12.0, 8.0),
-    })
-    let btn_txt = v.style(ui.Style { font: font_semi(12.0), color: .Some(c_text()) })
-    let sec_txt = v.style(ui.Style { font: font_mono(11.0), color: .Some(c_text_soft()) })
-
+priv fn draw_settings_panel(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
+    let wrap_pad = ui.Insets { left: 14.0, right: 14.0, top: 10.0, bottom: 0.0 }
+    let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.muted) })
+    let ver_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
     let ver_str = if m.health_version.len() > 0 { "v${m.health_version}" } else { "offline" }
     let qlen = m.outbox.len()
 
-    v.col("cfg_panel", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: st }) { mut v =>
-        v.row("cfg_top", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
-            v.text("cfg_title", "SERVER SETTINGS", lbl_st)
-            v.space()
-            v.text("cfg_ver", "$ver_str · Q:$qlen", ver_st)
-        }
-        let uspec = ui.FieldSpec {
-            w: .Fill,
-            h: .Fixed(34.0),
-            font: .Some(font_mono(12.0)),
-            style: field_st,
-        }
-        v.field("cfg_url_inp", "http://192.168.8.2:8083", m.server_url_draft, uspec) { move txt =>
-            Msg.SetServerUrlDraft(move txt)
-        }
-        v.row("cfg_btns", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-            v.row("cfg_save", ui.Box { w: .Hug, h: .Hug, style: save_st }) { mut v =>
-                v.text("cfg_savet", "Save & Sync", btn_txt)
-                v.on_click(.SaveServerUrl)
+    v.col("cfg_wrap", ui.Box { w: .Fill, h: .Hug, pad: wrap_pad }) { mut v =>
+        serum.components.card(mut v, "cfg_panel", "Settings & Theme", "$ver_str · Queue: $qlen", p) { mut v =>
+            serum.components.switch_toggle(
+                mut v,
+                "cfg_info_sw",
+                "Show Coaching Info & Rest",
+                m.show_info,
+                p,
+                .ToggleShowInfo,
+            )
+            serum.hairline(mut v, "cfg_sep_1", p)
+            v.text("cfg_th_lbl", "THEME PACK", lbl_st)
+            v.row("cfg_th_1", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                draw_theme_chip(m, p, "crimson", "Crimson", mut v)
+                draw_theme_chip(m, p, "slate", "Slate", mut v)
+                draw_theme_chip(m, p, "ember", "Ember", mut v)
             }
-            if qlen > 0 {
-                v.row("cfg_flush", ui.Box { w: .Hug, h: .Hug, style: sec_st }) { mut v =>
-                    v.text("cfg_flusht", "Flush Queue", sec_txt)
-                    v.on_click(.FlushQueue)
+            v.row("cfg_th_2", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                draw_theme_chip(m, p, "nord", "Nord", mut v)
+                draw_theme_chip(m, p, "contrast", "Contrast", mut v)
+                draw_theme_chip(m, p, "light", "Light", mut v)
+            }
+            serum.hairline(mut v, "cfg_sep_2", p)
+            v.text("cfg_srv_lbl", "SERVER URL", lbl_st)
+            let field_st = v.style(field_style(p, p.border))
+            let uspec = ui.FieldSpec {
+                w: .Fill,
+                h: .Fixed(34.0),
+                font: .Some(font_mono(12.0)),
+                style: field_st,
+            }
+            v.field("cfg_url_inp", "http://192.168.8.2:8083", m.server_url_draft, uspec) { move txt =>
+                Msg.SetServerUrlDraft(move txt)
+            }
+            v.row("cfg_btns", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                serum.components.button(
+                    mut v,
+                    "cfg_save",
+                    "Save & Sync",
+                    serum.components.ButtonSpec { kind: .Primary, size: .Sm },
+                    p,
+                    .SaveServerUrl,
+                )
+                if qlen > 0 {
+                    serum.components.button(
+                        mut v,
+                        "cfg_flush",
+                        "Flush Queue",
+                        serum.components.ButtonSpec { kind: .Secondary, size: .Sm },
+                        p,
+                        .FlushQueue,
+                    )
                 }
-            }
-            v.space()
-            v.row("cfg_close", ui.Box { w: .Hug, h: .Hug, style: sec_st }) { mut v =>
-                v.text("cfg_closet", "Close", sec_txt)
-                v.on_click(.ToggleSettings)
+                v.space()
+                v.text("cfg_hint", if m.server_url.len() > 0 { "Tailscale ready" } else { "Same origin" }, ver_st)
+                serum.components.button(
+                    mut v,
+                    "cfg_close",
+                    "Close",
+                    serum.components.ButtonSpec { kind: .Ghost, size: .Sm },
+                    p,
+                    .ToggleSettings,
+                )
             }
         }
     }
 }
 
-pub fn draw_placeholder(title: str, desc: str, mut v: ui.View<Msg>) {
-    let card_st = v.style(ui.Style {
-        bg: .Some(c_card()),
-        radius: 12.0,
-        corners: .Squircle,
-        border_w: 1.0,
-        border: .Some(c_border()),
-        pad: ui.Insets.all(16.0),
-    })
-    let title_st = v.style(ui.Style { font: font_semi(18.0), color: .Some(c_text()) })
-    let body_st = v.style(ui.Style { font: font_body(13.0), color: .Some(c_text_soft()) })
-    v.col("ph_card", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }) { mut v =>
-        v.text("ph_title", title, title_st)
+priv fn draw_theme_chip(m: AppModel, p: serum.Palette, key: str, label: str, mut v: ui.View<Msg>) {
+    let active = m.theme_pack == key
+    let bg = if active { p.accent_soft } else { p.raised }
+    let fg = if active { p.accent } else { p.muted }
+    let st = v.style(serum.pill_style(p, bg, fg))
+    let txt_st = v.style(ui.Style { font: font_mono(10.5), color: .Some(fg) })
+    v.row("th_$key", ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
+        v.text("tht_$key", label, txt_st)
+        v.on_click(.SetThemePack(key.clone()))
+    }
+}
+
+pub fn draw_placeholder(title: str, desc: str, p: serum.Palette, mut v: ui.View<Msg>) {
+    serum.components.card(mut v, "ph_card", title, "", p) { mut v =>
+        let body_st = v.style(ui.Style { font: font_body(13.0), color: .Some(p.muted) })
         v.text("ph_body", desc, body_st)
     }
 }
 
-priv fn draw_bottom_nav(m: AppModel, mut v: ui.View<Msg>) {
-    let pad = ui.Insets { left: 8.0, right: 8.0, top: 8.0, bottom: 10.0 + m.inset_bottom }
-    let nav_st = v.style(ui.Style {
-        bg: .Some(c_card()),
-        border_w: 1.0,
-        border: .Some(c_border()),
-    })
-    v.row("bottom_nav", ui.Box { w: .Fill, h: .Hug, pad, gap: 6.0, style: nav_st }) { mut v =>
-        draw_tab_btn("tab_today", "TODAY", m.tab == .Today, .Today, mut v)
-        draw_tab_btn("tab_prog", "PROGRAMS", m.tab == .Programs, .Programs, mut v)
-        draw_tab_btn("tab_ex", "EXERCISES", m.tab == .Exercises, .Exercises, mut v)
-        draw_tab_btn("tab_hist", "HISTORY", m.tab == .History, .History, mut v)
+priv fn draw_floating_nav(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
+    let active_ix: u64 = match m.tab {
+        .Today => 0u64,
+        .Programs => 1u64,
+        .Exercises => 2u64,
+        .History => 3u64,
+        .Cardio => 0u64,
     }
-}
-
-priv fn draw_tab_btn(key: str, label: str, active: bool, target: Tab, mut v: ui.View<Msg>) {
-    let bg = if active { c_crimson_bg() } else { c_card() }
-    let bd = if active { c_crimson_border() } else { c_card() }
-    let fg = if active { c_crimson_soft() } else { c_text_dim() }
-    let st = v.style(ui.Style {
-        bg: .Some(bg),
-        radius: 8.0,
-        corners: .Squircle,
-        border_w: 1.0,
-        border: .Some(bd),
-        pad: ui.Insets.xy(4.0, 9.0),
-    })
-    let txt_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(fg) })
-    v.row(key, ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, style: st }) { mut v =>
-        v.text("${key}_t", label, txt_st)
-        v.on_click(.SelectTab(target))
+    let labels: [str; 4] = ["Today", "Programs", "Exercises", "History"]
+    let pad = ui.Insets { left: 8.0, right: 8.0, top: 8.0, bottom: 10.0 + m.inset_bottom }
+    let tray_st = v.style(ui.Style { bg: .Some(p.bg) })
+    v.col("dock_wrap", ui.Box { w: .Fill, h: .Hug, style: tray_st }) { mut v =>
+        serum.hairline(mut v, "dock_line", p)
+        v.row("dock_tray", ui.Box { w: .Fill, h: .Hug, pad, align: .Center, justify: .Center }) { mut v =>
+            serum.components.floating_dock(mut v, "bottom_dock", labels, active_ix, p) { ix =>
+                match ix {
+                    1u64 => Msg.SelectTab(.Programs),
+                    2u64 => Msg.SelectTab(.Exercises),
+                    3u64 => Msg.SelectTab(.History),
+                    _ => Msg.SelectTab(.Today),
+                }
+            }
+        }
     }
 }

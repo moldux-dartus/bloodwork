@@ -91,6 +91,7 @@ pub struct InitStateDto {
     pub outbox_json: str = "",
     pub cached_today_json: str = "",
     pub show_info: str = "",
+    pub theme_pack: str = "crimson",
 }
 
 @derive(Eq, Show)
@@ -118,9 +119,12 @@ pub enum Msg {
     SetWorkoutNotes(str),
     SaveWorkoutNotes,
     FinishWorkout,
+    ArmSkipDay,
     SkipDay,
     ResolveReview,
     StartProgram(str),
+    SetThemePack(str),
+    DismissToast,
     OpenCardio,
     CloseCardio,
     SelectCardioProtocol(i64),
@@ -180,6 +184,7 @@ pub const STORAGE_KEY_SERVER_URL: str = "bloodwork_server_url"
 pub const STORAGE_KEY_OUTBOX: str = "bloodwork_outbox"
 pub const STORAGE_KEY_CACHED_TODAY: str = "bloodwork_cached_today"
 pub const STORAGE_KEY_SHOW_INFO: str = "bloodwork_show_info"
+pub const STORAGE_KEY_THEME_PACK: str = "bloodwork_theme_pack"
 
 @derive(Eq)
 pub struct AppModel {
@@ -204,6 +209,8 @@ pub struct AppModel {
     pub pending_review_text: str = "",
     pub auto_closed_notice: str = "",
     pub toast_msg: str = "",
+    pub theme_pack: str = "crimson",
+    pub skip_armed: bool = false,
     pub show_info: bool = false,
     pub show_settings: bool = false,
     pub server_url_draft: str = "",
@@ -294,6 +301,7 @@ pub fn AppModel.apply_init_state(
     outbox_json: str,
     cached_today_json: str,
     show_info_val: str,
+    theme_pack: str = "crimson",
 ) {
     // Discard pre-init commands created by AppModel.new before local state hydrated.
     m.pending_cmds = []
@@ -304,6 +312,9 @@ pub fn AppModel.apply_init_state(
     if server_url.len() > 0 {
         m.server_url = server_url.trim()
         m.server_url_draft = m.server_url.clone()
+    }
+    if theme_pack.len() > 0 {
+        m.theme_pack = theme_pack.trim()
     }
     m.show_info = show_info_val == "1" || show_info_val == "true"
 
@@ -978,6 +989,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.tab = t
             m.swap_card_idx = .None
             m.show_settings = false
+            m.skip_armed = false
             if t == .History {
                 enqueue_history_refresh(mut m)
             } else if t == .Exercises {
@@ -1127,6 +1139,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         }
         .FinishWorkout => {
             if m.run_id > 0 && m.day_slot_id > 0 {
+                m.skip_armed = false
                 let req = bloodwork.shared.CompleteDayReqDto {
                     mutation_id: next_mut_id(mut m),
                     run_id: m.run_id,
@@ -1142,7 +1155,11 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 enqueue_mutation(mut m, "POST", "/api/workouts/complete-day", body, "", true)
             }
         }
+        .ArmSkipDay => {
+            m.skip_armed = true
+        }
         .SkipDay => {
+            m.skip_armed = false
             if m.run_id > 0 {
                 let req = bloodwork.shared.SkipDayReqDto { mutation_id: next_mut_id(mut m) }
                 let body = std.json.encode(req)
@@ -1150,6 +1167,14 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 m.toast_msg = "Day skipped"
                 enqueue_mutation(mut m, "POST", "/api/runs/$rid/skip", body, "", true)
             }
+        }
+        .SetThemePack(pack_key) => {
+            m.theme_pack = pack_key.clone()
+            push_save_storage(mut m, STORAGE_KEY_THEME_PACK, pack_key)
+            m.toast_msg = "Theme updated"
+        }
+        .DismissToast => {
+            m.toast_msg = ""
         }
         .ResolveReview => {
             if m.pending_review_id > 0 {

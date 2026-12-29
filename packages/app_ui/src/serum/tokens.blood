@@ -1,0 +1,196 @@
+// Serum theme tokens — anchored on the official Blood pkg/ui/tokens/theme.blood
+// DARK_TONES / DARK_INKS and LIGHT_TONES / LIGHT_INKS palette.
+namespace serum
+
+@derive(Copy, Eq) pub enum Pack { CrimsonNocturne, ArterialLight, SlateLab, Ember, HighContrast, PlasmaNord }
+
+pub struct Palette {
+    pub bg: ui.Color,
+    pub sunken: ui.Color,
+    pub surface: ui.Color,
+    pub raised: ui.Color,
+    pub overlay: ui.Color,
+    pub selected: ui.Color,
+    pub border: ui.Color,
+    pub subtle: ui.Color,
+    pub text: ui.Color,
+    pub muted: ui.Color,
+    pub faint: ui.Color,
+    pub accent: ui.Color,
+    pub accent_soft: ui.Color,
+    pub link: ui.Color,
+    pub ok: ui.Color,
+    pub warn: ui.Color,
+    pub danger: ui.Color,
+    pub border_w: f32
+}
+
+pub fn palette(theme: ui.tokens.Theme, pack: Pack) -> Palette {
+    match pack {
+        Pack.CrimsonNocturne => match theme {
+            ui.tokens.Theme.Dark => crimson_nocturne()
+            ui.tokens.Theme.Light => arterial_light()
+        }
+        Pack.ArterialLight => arterial_light()
+        Pack.SlateLab => slate_lab()
+        Pack.Ember => ember()
+        Pack.HighContrast => high_contrast()
+        Pack.PlasmaNord => plasma_nord()
+    }
+}
+
+// Default pack: official DARK_TONES / DARK_INKS with Blood red 0xe8605b.
+priv fn crimson_nocturne() -> Palette {
+    let surface = ui.Color.from_rgb(0x15191eu32, 1.0)
+    let accent = ui.Color.from_rgb(0xe8605bu32, 1.0)
+    Palette {
+        bg: ui.Color.from_rgb(0x080b0fu32, 1.0)
+        sunken: ui.Color.from_rgb(0x080b0fu32, 1.0)
+        surface
+        raised: ui.Color.from_rgb(0x1d2126u32, 1.0)
+        overlay: ui.Color.from_rgb(0x1d2126u32, 1.0)
+        selected: ui.Color.from_rgb(0x232930u32, 1.0)
+        border: ui.Color.from_rgb(0x2b323bu32, 1.0)
+        subtle: ui.Color.from_rgb(0x2b323bu32, 0.40)
+        text: ui.Color.from_rgb(0xdee2e7u32, 1.0)
+        muted: ui.Color.from_rgb(0x9a9fa6u32, 1.0)
+        faint: ui.Color.from_rgb(0x73787fu32, 1.0)
+        accent
+        accent_soft: ui.Color.over_srgb(surface, accent, 0.14)
+        link: ui.Color.from_rgb(0x93baedu32, 1.0)
+        ok: ui.Color.from_rgb(0x7ccd8eu32, 1.0)
+        warn: ui.Color.from_rgb(0xe0ae57u32, 1.0)
+        danger: ui.Color.from_rgb(0xfb9890u32, 1.0)
+        border_w: 1.0
+    }
+}
+
+// Official LIGHT_TONES / LIGHT_INKS with light Blood red 0xc52b30.
+priv fn arterial_light() -> Palette {
+    let surface = ui.Color.from_rgb(0xebeff4u32, 1.0)
+    let accent = ui.Color.from_rgb(0xc52b30u32, 1.0)
+    Palette {
+        bg: ui.Color.from_rgb(0xffffffu32, 1.0)
+        sunken: ui.Color.from_rgb(0xf4f7fbu32, 1.0)
+        surface
+        raised: ui.Color.from_rgb(0xe2e7edu32, 1.0)
+        overlay: ui.Color.from_rgb(0xe2e7edu32, 1.0)
+        selected: ui.Color.from_rgb(0xd4dbe5u32, 1.0)
+        border: ui.Color.from_rgb(0xc3ccd8u32, 1.0)
+        subtle: ui.Color.from_rgb(0xc3ccd8u32, 0.40)
+        text: ui.Color.from_rgb(0x1e2227u32, 1.0)
+        muted: ui.Color.from_rgb(0x4e5359u32, 1.0)
+        faint: ui.Color.from_rgb(0x73787fu32, 1.0)
+        accent
+        accent_soft: ui.Color.over_srgb(surface, accent, 0.14)
+        link: ui.Color.from_rgb(0x215da5u32, 1.0)
+        ok: ui.Color.from_rgb(0x206b38u32, 1.0)
+        warn: ui.Color.from_rgb(0x7e4f04u32, 1.0)
+        danger: ui.Color.from_rgb(0x8e3e3au32, 1.0)
+        border_w: 1.0
+    }
+}
+
+// Cooler dark ladder #0a0d12 -> #252c36.
+priv fn slate_lab() -> Palette {
+    let surface = ui.Color.from_rgb(0x141a22u32, 1.0)
+    let accent = ui.Color.from_rgb(0xe8605bu32, 1.0)
+    Palette {
+        bg: ui.Color.from_rgb(0x0a0d12u32, 1.0)
+        sunken: ui.Color.from_rgb(0x0a0d12u32, 1.0)
+        surface
+        raised: ui.Color.from_rgb(0x1b222cu32, 1.0)
+        overlay: ui.Color.from_rgb(0x1b222cu32, 1.0)
+        selected: ui.Color.from_rgb(0x252c36u32, 1.0)
+        border: ui.Color.from_rgb(0x323b47u32, 1.0)
+        subtle: ui.Color.from_rgb(0x323b47u32, 0.40)
+        text: ui.Color.from_rgb(0xe2e8f0u32, 1.0)
+        muted: ui.Color.from_rgb(0x9aa7b8u32, 1.0)
+        faint: ui.Color.from_rgb(0x6b7889u32, 1.0)
+        accent
+        accent_soft: ui.Color.over_srgb(surface, accent, 0.14)
+        link: ui.Color.from_rgb(0x93baedu32, 1.0)
+        ok: ui.Color.from_rgb(0x7ccd8eu32, 1.0)
+        warn: ui.Color.from_rgb(0xe0ae57u32, 1.0)
+        danger: ui.Color.from_rgb(0xfb9890u32, 1.0)
+        border_w: 1.0
+    }
+}
+
+// Warm dark ladder #100c0b -> #2b211d with ember accent.
+priv fn ember() -> Palette {
+    let surface = ui.Color.from_rgb(0x1c1513u32, 1.0)
+    let accent = ui.Color.from_rgb(0xf0663eu32, 1.0)
+    Palette {
+        bg: ui.Color.from_rgb(0x100c0bu32, 1.0)
+        sunken: ui.Color.from_rgb(0x100c0bu32, 1.0)
+        surface
+        raised: ui.Color.from_rgb(0x231a17u32, 1.0)
+        overlay: ui.Color.from_rgb(0x231a17u32, 1.0)
+        selected: ui.Color.from_rgb(0x2b211du32, 1.0)
+        border: ui.Color.from_rgb(0x3a2c26u32, 1.0)
+        subtle: ui.Color.from_rgb(0x3a2c26u32, 0.40)
+        text: ui.Color.from_rgb(0xf0e6e0u32, 1.0)
+        muted: ui.Color.from_rgb(0xb5a39au32, 1.0)
+        faint: ui.Color.from_rgb(0x827168u32, 1.0)
+        accent
+        accent_soft: ui.Color.over_srgb(surface, accent, 0.14)
+        link: ui.Color.from_rgb(0x9ec0e8u32, 1.0)
+        ok: ui.Color.from_rgb(0x82c98fu32, 1.0)
+        warn: ui.Color.from_rgb(0xe8b35au32, 1.0)
+        danger: ui.Color.from_rgb(0xf28f82u32, 1.0)
+        border_w: 1.0
+    }
+}
+
+// Accessibility ladder #000000 -> #1a1a1a with 2 pt borders.
+priv fn high_contrast() -> Palette {
+    let surface = ui.Color.from_rgb(0x0d0d0du32, 1.0)
+    let accent = ui.Color.from_rgb(0xff6b63u32, 1.0)
+    Palette {
+        bg: ui.Color.from_rgb(0x000000u32, 1.0)
+        sunken: ui.Color.from_rgb(0x000000u32, 1.0)
+        surface
+        raised: ui.Color.from_rgb(0x141414u32, 1.0)
+        overlay: ui.Color.from_rgb(0x141414u32, 1.0)
+        selected: ui.Color.from_rgb(0x1a1a1au32, 1.0)
+        border: ui.Color.from_rgb(0xc8c8c8u32, 1.0)
+        subtle: ui.Color.from_rgb(0xc8c8c8u32, 0.55)
+        text: ui.Color.from_rgb(0xffffffu32, 1.0)
+        muted: ui.Color.from_rgb(0xd6d6d6u32, 1.0)
+        faint: ui.Color.from_rgb(0xa8a8a8u32, 1.0)
+        accent
+        accent_soft: ui.Color.over_srgb(surface, accent, 0.14)
+        link: ui.Color.from_rgb(0x9ecbffu32, 1.0)
+        ok: ui.Color.from_rgb(0x80ffa0u32, 1.0)
+        warn: ui.Color.from_rgb(0xffd166u32, 1.0)
+        danger: ui.Color.from_rgb(0xff9992u32, 1.0)
+        border_w: 2.0
+    }
+}
+
+// Nordic dark ladder #0e1218 -> #28303c.
+priv fn plasma_nord() -> Palette {
+    let surface = ui.Color.from_rgb(0x19202au32, 1.0)
+    let accent = ui.Color.from_rgb(0xd96b8au32, 1.0)
+    Palette {
+        bg: ui.Color.from_rgb(0x0e1218u32, 1.0)
+        sunken: ui.Color.from_rgb(0x0e1218u32, 1.0)
+        surface
+        raised: ui.Color.from_rgb(0x202834u32, 1.0)
+        overlay: ui.Color.from_rgb(0x202834u32, 1.0)
+        selected: ui.Color.from_rgb(0x28303cu32, 1.0)
+        border: ui.Color.from_rgb(0x374252u32, 1.0)
+        subtle: ui.Color.from_rgb(0x374252u32, 0.40)
+        text: ui.Color.from_rgb(0xe4e9f0u32, 1.0)
+        muted: ui.Color.from_rgb(0xa0adbdu32, 1.0)
+        faint: ui.Color.from_rgb(0x718096u32, 1.0)
+        accent
+        accent_soft: ui.Color.over_srgb(surface, accent, 0.14)
+        link: ui.Color.from_rgb(0x88c0d0u32, 1.0)
+        ok: ui.Color.from_rgb(0xa3be8cu32, 1.0)
+        warn: ui.Color.from_rgb(0xebcb8bu32, 1.0)
+        danger: ui.Color.from_rgb(0xbf616au32, 1.0)
+        border_w: 1.0
+    }
+}

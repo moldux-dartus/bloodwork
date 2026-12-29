@@ -1,0 +1,50 @@
+/// Capsule badges and status dots with semantic tone colors.
+namespace serum.components
+
+@derive(Copy, Eq) pub enum BadgeTone { Accent, Neutral, Ok, Warn, Danger, Link }
+
+priv fn badge_pair(tone: BadgeTone, p: serum.Palette) -> (ui.Color, ui.Color) {
+    match tone {
+        BadgeTone.Accent => (p.accent_soft, p.accent)
+        BadgeTone.Neutral => (p.selected, p.muted)
+        BadgeTone.Ok => (p.ok.with_alpha(0.14), p.ok)
+        BadgeTone.Warn => (p.warn.with_alpha(0.14), p.warn)
+        BadgeTone.Danger => (p.danger.with_alpha(0.14), p.danger)
+        BadgeTone.Link => (p.link.with_alpha(0.14), p.link)
+    }
+}
+
+pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, label: str, tone: BadgeTone, p: serum.Palette) {
+    let (bg, fg) = badge_pair(tone, p)
+    let st = v.style(ui.Style {
+        bg: .Some(bg)
+        corners: .Capsule
+        border_w: p.border_w
+        border: .Some(p.subtle.with_alpha(0.18))
+        pad: ui.Insets.xy(8.0, 3.0)
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Hug, align: .Center, style: st }, |mut v| {
+        let text_st = v.style(ui.Style {
+            font: ui.Font.sized(11.5, ui.FACE_MEDIUM)
+            color: .Some(fg)
+        })
+        v.text("label", label, text_st)
+    })
+}
+
+pub fn status_dot<Msg>(mut v: ui.View<Msg>, key: str, label: str, tone: BadgeTone, p: serum.Palette) {
+    let (_, dot) = badge_pair(tone, p)
+    let dot_st = v.style(ui.Style {
+        bg: .Some(dot)
+        corners: .Capsule
+    })
+    let text_st = v.style(ui.Style {
+        font: ui.Font.sized(11.5, ui.FACE_MEDIUM)
+        color: .Some(p.text)
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }, |mut v| {
+        v.rect("dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot_st })
+        v.decorative()
+        v.text("label", label, text_st)
+    })
+}

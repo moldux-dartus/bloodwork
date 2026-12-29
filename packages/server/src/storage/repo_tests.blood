@@ -807,3 +807,89 @@ test "bodyweight upsert, idempotency, bulk JSON+CSV import, delete, and export" 
         assert list_bodyweight_entries(10)?.len() == 2
     }
 }
+
+test "nutrition USDA seeding, FTS5 search, goals, chronological logs, copy-day, and 14d summary" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+        init_db("seeds")?
+
+        let all_foods = search_foods("", 100)?
+        assert all_foods.len() >= 100
+
+        // FTS5 + partial prefix LIKE search
+        let chicken = search_foods("chicken breast", 10)?
+        assert chicken.len() >= 1
+        assert chicken[0].name.contains("Chicken")
+        let partial = search_foods("chick", 10)?
+        assert partial.len() >= 1
+
+        // Default & updated goals (idempotent)
+        let g0 = get_nutrition_goal()?
+        assert g0.calories == 2400
+        let g1 = save_nutrition_goal(heem.shared.SaveNutritionGoalReqDto {
+            mutation_id: "ng-1",
+            calories: 2150,
+            protein_x10: 1900,
+            carbs_x10: 2100,
+            fat_x10: 600,
+        })?
+        assert g1.calories == 2150
+
+        // Custom food created per serving
+        let custom = create_food_item(heem.shared.CreateFoodItemReqDto {
+            mutation_id: "cf-1",
+            name: "Protein Bar Test",
+            brand: "GymCo",
+            barcode: "012345678905",
+            serving_label: "1 bar (60g)",
+            serving_grams_x10: 600,
+            calories: 210,
+            protein_x10: 200,
+            carbs_x10: 220,
+            fat_x10: 70,
+            per_serving: true,
+        })?
+        let bc_hits = search_foods("012345678905", 5)?
+        assert bc_hits.len() == 1 && bc_hits[0].id == custom.id
+
+        // Log food + Quick Add out of order -> returned chronologically
+        let _ = add_food_log(heem.shared.AddFoodLogReqDto {
+            mutation_id: "fl-2",
+            log_date: "2026-12-28",
+            logged_time: "18:30",
+            food_id: custom.id,
+            quantity_x10: 10,
+            unit_mode: "serving",
+        })?
+        let qa = add_food_log(heem.shared.AddFoodLogReqDto {
+            mutation_id: "fl-1",
+            log_date: "2026-12-28",
+            logged_time: "08:00",
+            food_name: "Eggs & Toast",
+            calories: 420,
+            protein_x10: 280,
+            carbs_x10: 340,
+            fat_x10: 190,
+        })?
+        let day28 = get_food_day("2026-12-28")?
+        assert day28.entries.len() == 2
+        assert day28.entries[0].food_name == "Eggs & Toast"
+        assert day28.entries[1].food_name == "Protein Bar Test"
+        assert day28.totals.calories == 630
+
+        // Copy day & 14-day summary
+        let copied = copy_food_day(heem.shared.CopyFoodDayReqDto {
+            mutation_id: "cp-1",
+            from_date: "2026-12-28",
+            to_date: "2026-12-29",
+        })?
+        assert copied.copied == 2
+        let summ = get_food_summary_14d("2026-12-29", 14)?
+        assert summ.days.len() == 14
+        assert summ.logged_days == 2
+        assert summ.avg_calories == 630
+
+        assert delete_food_log(qa.id)?
+        assert get_food_day("2026-12-28")?.entries.len() == 1
+        assert export_all_json()?.food_logs.len() == 3
+    }
+}

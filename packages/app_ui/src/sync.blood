@@ -20,6 +20,85 @@ pub fn enqueue_initial_sync(mut m: AppModel) {
     push_http_get(mut m, e_id, "/api/exercises")
     push_http_get(mut m, c_id, "/api/cardio/protocols")
     push_http_get(mut m, bw_id, "/api/bodyweight?limit=365")
+    enqueue_food_day_refresh(mut m)
+    enqueue_food_14d_refresh(mut m)
+    enqueue_food_search(mut m)
+}
+
+priv fn url_encode_q(raw: str) -> str {
+    let bytes: [u8] = raw.trim()
+    let buf = std.bytes.Bytes.with_capacity(bytes.len() + 8u64)
+    for b in bytes {
+        let is_safe = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 45u8 || b == 95u8
+        if is_safe {
+            buf.push_byte(b)
+        } else if b == 32u8 {
+            buf.push_byte(43u8)
+        }
+    }
+    buf.to_str() ?? ""
+}
+
+priv fn enqueue_food_day_refresh(mut m: AppModel) {
+    let id = next_id(mut m)
+    m.pending_food_day_id = id
+    let path = if m.food_date.trim().len() > 0u64 {
+        "/api/nutrition/day?date=${m.food_date.trim()}"
+    } else {
+        "/api/nutrition/day"
+    }
+    push_http_get(mut m, id, path)
+}
+
+priv fn enqueue_food_14d_refresh(mut m: AppModel) {
+    let id = next_id(mut m)
+    m.pending_food_14d_id = id
+    let path = if m.bw_today_date.trim().len() > 0u64 {
+        "/api/nutrition/summary?end_date=${m.bw_today_date.trim()}&days=14"
+    } else {
+        "/api/nutrition/summary?days=14"
+    }
+    push_http_get(mut m, id, path)
+}
+
+priv fn enqueue_food_search(mut m: AppModel) {
+    let id = next_id(mut m)
+    m.pending_foods_id = id
+    let enc = url_encode_q(m.food_search)
+    let path = if enc.len() > 0u64 {
+        "/api/foods?q=$enc&limit=30"
+    } else {
+        "/api/foods?limit=30"
+    }
+    push_http_get(mut m, id, path)
+}
+
+priv fn apply_food_day(mut m: AppModel, fd: heem.shared.FoodDayResDto) {
+    if m.food_date.len() == 0u64 && fd.log_date.len() > 0u64 {
+        m.food_date = fd.log_date.clone()
+    }
+    if m.bw_today_date.len() == 0u64 && fd.log_date.len() > 0u64 {
+        m.bw_today_date = fd.log_date.clone()
+    }
+    m.food_goal = fd.goal
+    if !m.food_show_goals {
+        m.food_goal_kcal = "${fd.goal.calories}"
+        m.food_goal_prot = heem.shared.format_x10(fd.goal.protein_x10)
+        m.food_goal_carb = heem.shared.format_x10(fd.goal.carbs_x10)
+        m.food_goal_fat = heem.shared.format_x10(fd.goal.fat_x10)
+    }
+    m.food_entries = fd.entries.clone()
+    m.food_totals = fd.totals.clone()
+}
+
+priv fn persist_food_day_cache(mut m: AppModel) {
+    let res = heem.shared.FoodDayResDto {
+        log_date: m.food_date.clone(),
+        goal: m.food_goal,
+        entries: m.food_entries.clone(),
+        totals: m.food_totals.clone(),
+    }
+    push_save_storage(mut m, STORAGE_KEY_CACHED_FOOD_DAY, std.json.encode(res))
 }
 
 priv fn enqueue_bw_refresh(mut m: AppModel) {
@@ -244,6 +323,9 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
                 enqueue_today_reload(mut m)
                 enqueue_history_refresh(mut m)
                 enqueue_bw_refresh(mut m)
+                enqueue_food_day_refresh(mut m)
+                enqueue_food_14d_refresh(mut m)
+                enqueue_food_search(mut m)
                 let e_id = next_id(mut m)
                 m.pending_exercises_id = e_id
                 push_http_get(mut m, e_id, "/api/exercises")
@@ -364,7 +446,7 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
         try {
             let day = std.json.decode<heem.shared.ActiveDayDto>(body)?
             apply_active_day(mut m, day)
-            m.tab = .Today
+            m.tab = .Training
             m.sync_status = .Synced
         } catch {
             std.json.Bad { .. } => { m.status_note = "Could not load past workout" },
@@ -424,6 +506,38 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
             }
         } else {
             m.bw_import_status = if ok { "Import failed (HTTP $status)" } else { "Offline — could not import time series" }
+        }
+        return
+    }
+    if m.pending_food_day_id != 0 && req_id == m.pending_food_day_id {
+        m.pending_food_day_id = 0
+        try {
+            let fd = std.json.decode<heem.shared.FoodDayResDto>(body)?
+            apply_food_day(mut m, fd)
+            push_save_storage(mut m, STORAGE_KEY_CACHED_FOOD_DAY, body)
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Could not parse food day" },
+        }
+        return
+    }
+    if m.pending_food_14d_id != 0 && req_id == m.pending_food_14d_id {
+        m.pending_food_14d_id = 0
+        try {
+            let s14 = std.json.decode<heem.shared.FoodSummary14dDto>(body)?
+            m.food_14d = s14
+            push_save_storage(mut m, STORAGE_KEY_CACHED_FOOD_14D, body)
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Could not parse 14-day nutrition" },
+        }
+        return
+    }
+    if m.pending_foods_id != 0 && req_id == m.pending_foods_id {
+        m.pending_foods_id = 0
+        try {
+            let items = std.json.decode<Vec<heem.shared.FoodItemDto>>(body)?
+            m.food_results = items
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Could not parse food search results" },
         }
         return
     }

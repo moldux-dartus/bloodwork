@@ -1,0 +1,444 @@
+namespace heem.storage
+
+pub fn NutritionGoalRow.to_dto(r: NutritionGoalRow) -> heem.shared.NutritionGoalDto {
+    heem.shared.NutritionGoalDto {
+        calories: r.calories,
+        protein_x10: r.protein_x10,
+        carbs_x10: r.carbs_x10,
+        fat_x10: r.fat_x10,
+        updated_at: r.updated_at,
+    }
+}
+
+pub fn FoodItemRow.to_dto(r: FoodItemRow) -> heem.shared.FoodItemDto {
+    heem.shared.FoodItemDto {
+        id: r.id,
+        name: r.name.clone(),
+        brand: r.brand.clone(),
+        barcode: r.barcode.clone(),
+        source: r.source.clone(),
+        serving_label: r.serving_label.clone(),
+        serving_grams_x10: r.serving_grams_x10,
+        kcal_per_100g: r.kcal_per_100g,
+        protein_x10_per_100g: r.protein_x10_per_100g,
+        carbs_x10_per_100g: r.carbs_x10_per_100g,
+        fat_x10_per_100g: r.fat_x10_per_100g,
+        use_count: r.use_count,
+        last_used_at: r.last_used_at,
+    }
+}
+
+pub fn FoodLogRow.to_dto(r: FoodLogRow) -> heem.shared.FoodLogEntryDto {
+    heem.shared.FoodLogEntryDto {
+        id: r.id,
+        log_date: r.log_date.clone(),
+        logged_time: r.logged_time.clone(),
+        food_id: r.food_id,
+        food_name: r.food_name.clone(),
+        brand: r.brand.clone(),
+        quantity_x10: r.quantity_x10,
+        unit_mode: r.unit_mode.clone(),
+        grams_x10: r.grams_x10,
+        calories: r.calories,
+        protein_x10: r.protein_x10,
+        carbs_x10: r.carbs_x10,
+        fat_x10: r.fat_x10,
+        notes: r.notes.clone(),
+        logged_at: r.logged_at,
+    }
+}
+
+priv struct InsertFoodSpec {
+    name: str,
+    brand: str = "",
+    barcode: str = "",
+    source: str = "custom",
+    serving_label: str = "100 g",
+    serving_grams_x10: i64 = 1000,
+    kcal_per_100g: i64 = 0,
+    protein_x10_per_100g: i64 = 0,
+    carbs_x10_per_100g: i64 = 0,
+    fat_x10_per_100g: i64 = 0,
+}
+
+priv fn insert_food_row(spec: InsertFoodSpec) -> FoodItemRow needs { sql.Db } fails { sql.Error } {
+    let row = sql"INSERT INTO food_items(name, brand, barcode, source, serving_label, serving_grams_x10, kcal_per_100g, protein_x10_per_100g, carbs_x10_per_100g, fat_x10_per_100g) VALUES(${spec.name}, ${spec.brand}, ${spec.barcode}, ${spec.source}, ${spec.serving_label}, ${spec.serving_grams_x10}, ${spec.kcal_per_100g}, ${spec.protein_x10_per_100g}, ${spec.carbs_x10_per_100g}, ${spec.fat_x10_per_100g}) RETURNING id, name, brand, barcode, source, serving_label, serving_grams_x10, kcal_per_100g, protein_x10_per_100g, carbs_x10_per_100g, fat_x10_per_100g, use_count, last_used_at".returning_one<FoodItemRow>()?
+    let _ = sql"INSERT INTO food_items_fts(rowid, name, brand) VALUES(${row.id}, ${spec.name}, ${spec.brand})".exec()?
+    row
+}
+
+/// Seeds bundled public-domain USDA Foundation / SR Legacy staples if none exist yet.
+pub fn seed_usda_foods(
+    seeds_dir: str,
+) needs { sql.Db, std.sys.Fs } fails { sql.Error, std.sys.IoError, std.Malformed, std.json.Bad } {
+    let existing = sql"SELECT count(*) FROM food_items WHERE source = 'usda'".scalar<i64>()?
+    if existing > 0 { return }
+    let path = std.path.join(seeds_dir, "foods_usda.json")
+    if !(std.sys.Fs.exists(path) ?? false) { return }
+    let raw = std.sys.Fs.read_text(path)?
+    let items = std.json.decode<Vec<heem.shared.FoodSeedItem>>(raw)?
+    sql.tx_write<i64>({ mut tx: sql.Tx =>
+        provide { sql.InTx(tx.id()) } {
+            for item in items {
+                let name = item.name.trim()
+                if name.len() == 0u64 { continue }
+                let sg = if item.serving_grams_x10 > 0 { item.serving_grams_x10 } else { 1000 }
+                let sl = if item.serving_label.trim().len() > 0u64 { item.serving_label.trim() } else { "100 g" }
+                let _ = insert_food_row(InsertFoodSpec {
+                    name,
+                    brand: item.brand.trim(),
+                    source: "usda",
+                    serving_label: sl,
+                    serving_grams_x10: sg,
+                    kcal_per_100g: item.kcal_per_100g,
+                    protein_x10_per_100g: item.protein_x10_per_100g,
+                    carbs_x10_per_100g: item.carbs_x10_per_100g,
+                    fat_x10_per_100g: item.fat_x10_per_100g,
+                })?
+            }
+            0
+        }
+    })?
+    ()
+}
+
+/// Auto-imports optional `<extra_seeds_dir>/foods_custom.json` without duplicating existing names.
+pub fn seed_optional_foods(
+    extra_seeds_dir: str,
+) needs { sql.Db, std.sys.Fs } fails { sql.Error, std.sys.IoError, std.Malformed, std.json.Bad } {
+    if extra_seeds_dir.len() == 0u64 { return }
+    let path = std.path.join(extra_seeds_dir, "foods_custom.json")
+    if !(std.sys.Fs.exists(path) ?? false) { return }
+    let raw = std.sys.Fs.read_text(path)?
+    if raw.trim().len() == 0u64 { return }
+    let items = std.json.decode<Vec<heem.shared.FoodSeedItem>>(raw)?
+    sql.tx_write<i64>({ mut tx: sql.Tx =>
+        provide { sql.InTx(tx.id()) } {
+            for item in items {
+                let name = item.name.trim()
+                if name.len() == 0u64 { continue }
+                let brand = item.brand.trim()
+                let seen = sql"SELECT id FROM food_items WHERE name = $name AND brand = $brand LIMIT 1".scalar_opt<i64>()?
+                if seen.is_some() { continue }
+                let sg = if item.serving_grams_x10 > 0 { item.serving_grams_x10 } else { 1000 }
+                let sl = if item.serving_label.trim().len() > 0u64 { item.serving_label.trim() } else { "100 g" }
+                let _ = insert_food_row(InsertFoodSpec {
+                    name,
+                    brand,
+                    source: "custom",
+                    serving_label: sl,
+                    serving_grams_x10: sg,
+                    kcal_per_100g: item.kcal_per_100g,
+                    protein_x10_per_100g: item.protein_x10_per_100g,
+                    carbs_x10_per_100g: item.carbs_x10_per_100g,
+                    fat_x10_per_100g: item.fat_x10_per_100g,
+                })?
+            }
+            0
+        }
+    })?
+    ()
+}
+
+pub fn get_nutrition_goal() -> heem.shared.NutritionGoalDto needs { sql.Db } fails { sql.Error } {
+    let row = sql"SELECT calories, protein_x10, carbs_x10, fat_x10, updated_at FROM nutrition_goals WHERE id = 1".query_opt<NutritionGoalRow>()?
+    match row {
+        .Some(r) => r.to_dto(),
+        .None => heem.shared.NutritionGoalDto {},
+    }
+}
+
+pub fn save_nutrition_goal(
+    req: heem.shared.SaveNutritionGoalReqDto,
+) -> heem.shared.NutritionGoalDto needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let kcal = if req.calories > 0 && req.calories <= 20000 { req.calories } else { fail sql.Error.Usage }
+    let prot = if req.protein_x10 >= 0 && req.protein_x10 <= 10000 { req.protein_x10 } else { fail sql.Error.Usage }
+    let carb = if req.carbs_x10 >= 0 && req.carbs_x10 <= 20000 { req.carbs_x10 } else { fail sql.Error.Usage }
+    let fat = if req.fat_x10 >= 0 && req.fat_x10 <= 10000 { req.fat_x10 } else { fail sql.Error.Usage }
+    let ts = now_epoch_sec()
+
+    sql.tx_write<heem.shared.NutritionGoalDto>({ mut tx: sql.Tx =>
+        provide { sql.InTx(tx.id()) } {
+            if req.mutation_id.len() > 0u64 {
+                let seen = sql"SELECT mutation_id FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
+                if seen.is_some() {
+                    return get_nutrition_goal()?
+                }
+                let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES(${req.mutation_id}, 'save_nutrition_goal', $ts)".exec()?
+            }
+            let _ = sql"INSERT INTO nutrition_goals(id, calories, protein_x10, carbs_x10, fat_x10, updated_at) VALUES(1, $kcal, $prot, $carb, $fat, $ts) ON CONFLICT(id) DO UPDATE SET calories = excluded.calories, protein_x10 = excluded.protein_x10, carbs_x10 = excluded.carbs_x10, fat_x10 = excluded.fat_x10, updated_at = excluded.updated_at".exec()?
+            heem.shared.NutritionGoalDto {
+                calories: kcal,
+                protein_x10: prot,
+                carbs_x10: carb,
+                fat_x10: fat,
+                updated_at: ts,
+            }
+        }
+    })?
+}
+
+priv fn sanitize_fts_query(raw: str) -> str {
+    let bytes: [u8] = raw.trim()
+    let buf = std.bytes.Bytes.with_capacity(bytes.len() + 8u64)
+    let in_tok = false
+    for b in bytes {
+        let is_alnum = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8)
+        if is_alnum {
+            let low = if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+            buf.push_byte(low)
+            in_tok = true
+        } else if in_tok {
+            buf.push_byte(32u8)
+            in_tok = false
+        }
+    }
+    (buf.to_str() ?? "").trim()
+}
+
+priv fn has_food_id(items: [heem.shared.FoodItemDto], target_id: i64) -> bool {
+    for it in items {
+        if it.id == target_id { return true }
+    }
+    false
+}
+
+pub fn search_foods(
+    raw_query: str,
+    limit_n: i64,
+) -> Vec<heem.shared.FoodItemDto> needs { sql.Db } fails { sql.Error } {
+    let lim: i64 = if limit_n > 0 && limit_n <= 100 { limit_n } else { 30 }
+    let q = raw_query.trim()
+    if q.len() == 0u64 {
+        let rows = sql"SELECT id, name, brand, barcode, source, serving_label, serving_grams_x10, kcal_per_100g, protein_x10_per_100g, carbs_x10_per_100g, fat_x10_per_100g, use_count, last_used_at FROM food_items ORDER BY last_used_at DESC, use_count DESC, name ASC LIMIT $lim".query_as<FoodItemRow>()?
+        return [r.to_dto() for r in rows]
+    }
+
+    let out: Vec<heem.shared.FoodItemDto> = []
+    // 1. Exact barcode match first
+    let bc_rows = sql"SELECT id, name, brand, barcode, source, serving_label, serving_grams_x10, kcal_per_100g, protein_x10_per_100g, carbs_x10_per_100g, fat_x10_per_100g, use_count, last_used_at FROM food_items WHERE barcode = $q AND barcode != '' LIMIT $lim".query_as<FoodItemRow>()?
+    for r in bc_rows {
+        out.push(r.to_dto())
+    }
+
+    // 2. FTS5 full-text match ranked by bm25()
+    let fts_q = sanitize_fts_query(q)
+    if fts_q.len() > 0u64 && out.len().to_i64() < lim {
+        let fts_res = sql"SELECT f.id, f.name, f.brand, f.barcode, f.source, f.serving_label, f.serving_grams_x10, f.kcal_per_100g, f.protein_x10_per_100g, f.carbs_x10_per_100g, f.fat_x10_per_100g, f.use_count, f.last_used_at FROM food_items_fts ft JOIN food_items f ON f.id = ft.rowid WHERE food_items_fts MATCH $fts_q ORDER BY bm25(food_items_fts), f.use_count DESC LIMIT $lim".query_as<FoodItemRow>()?
+        for r in fts_res {
+            if out.len().to_i64() >= lim { break }
+            if !has_food_id(out.view_of(), r.id) {
+                out.push(r.to_dto())
+            }
+        }
+    }
+
+    // 3. Substring LIKE fallback for partial prefixes (e.g. "chick" -> "Chicken Breast")
+    if out.len().to_i64() < lim {
+        let pat = "%$q%"
+        let like_rows = sql"SELECT id, name, brand, barcode, source, serving_label, serving_grams_x10, kcal_per_100g, protein_x10_per_100g, carbs_x10_per_100g, fat_x10_per_100g, use_count, last_used_at FROM food_items WHERE name LIKE $pat OR brand LIKE $pat ORDER BY last_used_at DESC, use_count DESC, name ASC LIMIT $lim".query_as<FoodItemRow>()?
+        for r in like_rows {
+            if out.len().to_i64() >= lim { break }
+            if !has_food_id(out.view_of(), r.id) {
+                out.push(r.to_dto())
+            }
+        }
+    }
+    out
+}
+
+pub fn create_food_item(
+    req: heem.shared.CreateFoodItemReqDto,
+) -> heem.shared.FoodItemDto needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let name = req.name.trim()
+    if name.len() == 0u64 { fail sql.Error.Usage }
+    let brand = req.brand.trim()
+    let barcode = req.barcode.trim()
+    let sg = if req.serving_grams_x10 > 0 { req.serving_grams_x10 } else { 1000 }
+    let sl = if req.serving_label.trim().len() > 0u64 { req.serving_label.trim() } else { "1 serving" }
+    let (kcal_100, p_100, c_100, f_100) = if req.per_serving {
+        (
+            (req.calories * 1000 + sg / 2) / sg,
+            (req.protein_x10 * 1000 + sg / 2) / sg,
+            (req.carbs_x10 * 1000 + sg / 2) / sg,
+            (req.fat_x10 * 1000 + sg / 2) / sg,
+        )
+    } else {
+        (req.calories, req.protein_x10, req.carbs_x10, req.fat_x10)
+    }
+    let ts = now_epoch_sec()
+
+    sql.tx_write<heem.shared.FoodItemDto>({ mut tx: sql.Tx =>
+        provide { sql.InTx(tx.id()) } {
+            if req.mutation_id.len() > 0u64 {
+                let seen = sql"SELECT mutation_id FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
+                if seen.is_some() {
+                    let existing = sql"SELECT id, name, brand, barcode, source, serving_label, serving_grams_x10, kcal_per_100g, protein_x10_per_100g, carbs_x10_per_100g, fat_x10_per_100g, use_count, last_used_at FROM food_items WHERE name = $name AND brand = $brand ORDER BY id DESC LIMIT 1".query_opt<FoodItemRow>()?
+                    if existing is .Some(r) { return r.to_dto() }
+                } else {
+                    let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES(${req.mutation_id}, 'create_food', $ts)".exec()?
+                }
+            }
+            let row = insert_food_row(InsertFoodSpec {
+                name,
+                brand,
+                barcode,
+                source: "custom",
+                serving_label: sl,
+                serving_grams_x10: sg,
+                kcal_per_100g: kcal_100,
+                protein_x10_per_100g: p_100,
+                carbs_x10_per_100g: c_100,
+                fat_x10_per_100g: f_100,
+            })?
+            row.to_dto()
+        }
+    })?
+}
+
+pub fn get_food_day(raw_date: str) -> heem.shared.FoodDayResDto needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let ts = now_epoch_sec()
+    let d = if raw_date.trim().len() > 0u64 { raw_date.trim() } else { heem.shared.epoch_days_to_ymd(ts / 86400) }
+    if heem.shared.parse_ymd_to_epoch_days(d).is_none() { fail sql.Error.Usage }
+    let goal = get_nutrition_goal()?
+    let rows = sql"SELECT id, log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at FROM food_log_entries WHERE log_date = $d ORDER BY logged_time ASC, id ASC".query_as<FoodLogRow>()?
+    let entries = [r.to_dto() for r in rows]
+    let totals = heem.shared.compute_day_totals(d, entries.view_of())
+    heem.shared.FoodDayResDto { log_date: d, goal, entries, totals }
+}
+
+pub fn add_food_log(
+    req: heem.shared.AddFoodLogReqDto,
+) -> heem.shared.FoodLogEntryDto needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let ts = now_epoch_sec()
+    let log_date = if req.log_date.trim().len() > 0u64 { req.log_date.trim() } else { heem.shared.epoch_days_to_ymd(ts / 86400) }
+    if heem.shared.parse_ymd_to_epoch_days(log_date).is_none() { fail sql.Error.Usage }
+    let logged_time = if req.logged_time.trim().len() > 0u64 {
+        req.logged_time.trim()
+    } else {
+        let secs_day = ts % 86400
+        let hh = secs_day / 3600
+        let mm = (secs_day % 3600) / 60
+        let hs = if hh < 10 { "0$hh" } else { "$hh" }
+        let ms = if mm < 10 { "0$mm" } else { "$mm" }
+        "$hs:$ms"
+    }
+    let notes = req.notes.trim()
+
+    sql.tx_write<heem.shared.FoodLogEntryDto>({ mut tx: sql.Tx =>
+        provide { sql.InTx(tx.id()) } {
+            if req.mutation_id.len() > 0u64 {
+                let seen = sql"SELECT mutation_id FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
+                if seen.is_some() {
+                    let prev = sql"SELECT id, log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at FROM food_log_entries WHERE log_date = $log_date ORDER BY id DESC LIMIT 1".query_opt<FoodLogRow>()?
+                    if prev is .Some(r) { return r.to_dto() }
+                } else {
+                    let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES(${req.mutation_id}, 'add_food_log', $ts)".exec()?
+                }
+            }
+
+            let food_id = req.food_id
+            let food_name = req.food_name.trim()
+            let brand = req.brand.trim()
+            let qty_x10 = if req.quantity_x10 > 0 { req.quantity_x10 } else { 1000 }
+            let unit_mode = if req.unit_mode.trim().len() > 0u64 { req.unit_mode.trim() } else { "g" }
+            let grams_x10 = qty_x10
+            let kcal = req.calories
+            let prot = req.protein_x10
+            let carb = req.carbs_x10
+            let fat = req.fat_x10
+
+            if food_id > 0 {
+                let frow = sql"SELECT id, name, brand, barcode, source, serving_label, serving_grams_x10, kcal_per_100g, protein_x10_per_100g, carbs_x10_per_100g, fat_x10_per_100g, use_count, last_used_at FROM food_items WHERE id = $food_id".query_opt<FoodItemRow>()?
+                if frow is .Some(fr) {
+                    let fdto = fr.to_dto()
+                    food_name = fdto.name.clone()
+                    brand = fdto.brand.clone()
+                    grams_x10 = heem.shared.compute_grams_x10(fdto, qty_x10, unit_mode)
+                    let (sk, sp, sc, sf) = heem.shared.scale_food_macros(fdto, grams_x10)
+                    kcal = sk
+                    prot = sp
+                    carb = sc
+                    fat = sf
+                    let _ = sql"UPDATE food_items SET use_count = use_count + 1, last_used_at = $ts WHERE id = $food_id".exec()?
+                } else {
+                    fail sql.Error.Usage
+                }
+            } else if food_name.len() == 0u64 {
+                food_name = "Quick Add"
+            }
+
+            let row = sql"INSERT INTO food_log_entries(log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at) VALUES($log_date, $logged_time, $food_id, $food_name, $brand, $qty_x10, $unit_mode, $grams_x10, $kcal, $prot, $carb, $fat, $notes, $ts) RETURNING id, log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at".returning_one<FoodLogRow>()?
+            row.to_dto()
+        }
+    })?
+}
+
+pub fn delete_food_log(entry_id: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    let affected = sql"DELETE FROM food_log_entries WHERE id = $entry_id".exec()?
+    affected > 0
+}
+
+pub fn copy_food_day(
+    req: heem.shared.CopyFoodDayReqDto,
+) -> heem.shared.CopyFoodDayResDto needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let from_d = req.from_date.trim()
+    let to_d = req.to_date.trim()
+    if heem.shared.parse_ymd_to_epoch_days(from_d).is_none() || heem.shared.parse_ymd_to_epoch_days(to_d).is_none() {
+        fail sql.Error.Usage
+    }
+    let ts = now_epoch_sec()
+    sql.tx_write<heem.shared.CopyFoodDayResDto>({ mut tx: sql.Tx =>
+        provide { sql.InTx(tx.id()) } {
+            if req.mutation_id.len() > 0u64 {
+                let seen = sql"SELECT mutation_id FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
+                if seen.is_some() {
+                    return heem.shared.CopyFoodDayResDto { copied: 0 }
+                }
+                let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES(${req.mutation_id}, 'copy_food_day', $ts)".exec()?
+            }
+            let src_rows = sql"SELECT id, log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at FROM food_log_entries WHERE log_date = $from_d ORDER BY logged_time ASC, id ASC".query_as<FoodLogRow>()?
+            let copied: i64 = 0
+            for r in src_rows {
+                let _ = sql"INSERT INTO food_log_entries(log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at) VALUES($to_d, ${r.logged_time}, ${r.food_id}, ${r.food_name}, ${r.brand}, ${r.quantity_x10}, ${r.unit_mode}, ${r.grams_x10}, ${r.calories}, ${r.protein_x10}, ${r.carbs_x10}, ${r.fat_x10}, ${r.notes}, $ts)".exec()?
+                copied += 1
+            }
+            heem.shared.CopyFoodDayResDto { copied }
+        }
+    })?
+}
+
+pub fn get_food_summary_14d(
+    raw_end_date: str,
+    days_in: i64,
+) -> heem.shared.FoodSummary14dDto needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let ts = now_epoch_sec()
+    let end_date = if raw_end_date.trim().len() > 0u64 { raw_end_date.trim() } else { heem.shared.epoch_days_to_ymd(ts / 86400) }
+    let .Some(end_ep) = heem.shared.parse_ymd_to_epoch_days(end_date) else { fail sql.Error.Usage }
+    let span: i64 = if days_in > 0 && days_in <= 90 { days_in } else { 14 }
+    let start_ep = end_ep - (span - 1)
+    let start_date = heem.shared.epoch_days_to_ymd(start_ep)
+
+    let agg_rows = sql"SELECT log_date, CAST(SUM(calories) AS INTEGER) AS calories, CAST(SUM(protein_x10) AS INTEGER) AS protein_x10, CAST(SUM(carbs_x10) AS INTEGER) AS carbs_x10, CAST(SUM(fat_x10) AS INTEGER) AS fat_x10, COUNT(*) AS entry_count FROM food_log_entries WHERE log_date >= $start_date AND log_date <= $end_date GROUP BY log_date ORDER BY log_date ASC".query_as<FoodDayAggRow>()?
+
+    let daily: Vec<heem.shared.FoodDayTotalsDto> = []
+    for i in 0..span {
+        let d_str = heem.shared.epoch_days_to_ymd(start_ep + i)
+        let matched = for r in agg_rows {
+            if r.log_date == d_str {
+                break heem.shared.FoodDayTotalsDto {
+                    log_date: d_str.clone(),
+                    calories: r.calories,
+                    protein_x10: r.protein_x10,
+                    carbs_x10: r.carbs_x10,
+                    fat_x10: r.fat_x10,
+                    entry_count: r.entry_count,
+                }
+            }
+        } else {
+            heem.shared.FoodDayTotalsDto { log_date: d_str }
+        }
+        daily.push(matched)
+    }
+    heem.shared.compute_14d_summary(end_date, daily.view_of())
+}

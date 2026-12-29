@@ -2,12 +2,18 @@ namespace heem.ui
 
 @derive(Copy, Eq, Show)
 pub enum Tab {
-    Today,
+    Training,
+    Food,
     Weight,
     Programs,
-    Exercises,
     History,
     Cardio,
+}
+
+@derive(Copy, Eq, Show)
+pub enum ProgramsSubTab {
+    Programs,
+    Exercises,
 }
 
 @derive(Copy, Eq, Show)
@@ -106,6 +112,9 @@ pub struct InitStateDto {
     pub is_native: bool = false,
     pub cached_bodyweight_json: str = "",
     pub today_date: str = "",
+    pub cached_food_day_json: str = "",
+    pub cached_food_14d_json: str = "",
+    pub now_time: str = "",
 }
 
 @derive(Eq, Show)
@@ -211,6 +220,43 @@ pub enum Msg {
     ToggleBwImport,
     SetBwImportText(str),
     SubmitBwImport,
+    SetProgramsSubTab(ProgramsSubTab),
+    FoodPrevDay,
+    FoodNextDay,
+    ToggleFoodGoals,
+    SetFoodGoalKcal(str),
+    SetFoodGoalProt(str),
+    SetFoodGoalCarb(str),
+    SetFoodGoalFat(str),
+    SaveFoodGoals,
+    ToggleFoodQuick,
+    SetFoodQuickName(str),
+    SetFoodQuickKcal(str),
+    SetFoodQuickProt(str),
+    SetFoodQuickCarb(str),
+    SetFoodQuickFat(str),
+    SubmitFoodQuick,
+    OpenFoodPicker,
+    CloseFoodPicker,
+    SetFoodSearch(str),
+    SearchFoodsNow,
+    SelectFoodItem(i64),
+    ClearFoodSelection,
+    SetFoodQtyText(str),
+    SetFoodUnitMode(str),
+    SubmitFoodLog,
+    DeleteFoodLog(i64),
+    CopyPrevFoodDay,
+    ToggleFoodCustom,
+    SetCustomFoodName(str),
+    SetCustomFoodBrand(str),
+    SetCustomFoodServingLabel(str),
+    SetCustomFoodServingGrams(str),
+    SetCustomFoodKcal(str),
+    SetCustomFoodProt(str),
+    SetCustomFoodCarb(str),
+    SetCustomFoodFat(str),
+    SubmitCustomFood,
 }
 
 pub const STORAGE_KEY_SERVER_URL: str = "heem_server_url"
@@ -219,13 +265,16 @@ pub const STORAGE_KEY_CACHED_TODAY: str = "heem_cached_today"
 pub const STORAGE_KEY_SHOW_INFO: str = "heem_show_info"
 pub const STORAGE_KEY_THEME_PACK: str = "heem_theme_pack"
 pub const STORAGE_KEY_CACHED_BODYWEIGHT: str = "heem_cached_bodyweight"
+pub const STORAGE_KEY_CACHED_FOOD_DAY: str = "heem_cached_food_day"
+pub const STORAGE_KEY_CACHED_FOOD_14D: str = "heem_cached_food_14d"
 
 @derive(Eq)
 pub struct AppModel {
     pub server_url: str,
     pub is_native: bool = false,
     pub ime_open: bool = false,
-    pub tab: Tab = .Today,
+    pub tab: Tab = .Training,
+    pub programs_sub_tab: ProgramsSubTab = .Programs,
     pub sync_status: SyncStatus = .Checking,
     pub health_version: str = "",
     pub run_id: i64 = 0,
@@ -291,7 +340,7 @@ pub struct AppModel {
     pub rest_end_ns: u64 = 0u64,
     pub rest_label: str = "",
     pub rest_timer_gen: u64 = 0u64,
-    pub cardio_return_tab: Tab = .Today,
+    pub cardio_return_tab: Tab = .Training,
     pub history_mode: HistoryMode = .Workouts,
     pub recent_workouts: Vec<heem.shared.RecentWorkoutSummary> = [],
     pub cardio_logs: Vec<heem.shared.CardioLogDto> = [],
@@ -343,6 +392,41 @@ pub struct AppModel {
     pub bw_import_status: str = "",
     pub pending_bw_id: i64 = 0,
     pub pending_bw_import_id: i64 = 0,
+    pub now_time: str = "12:00",
+    pub food_date: str = "",
+    pub food_goal: heem.shared.NutritionGoalDto = heem.shared.NutritionGoalDto {},
+    pub food_entries: Vec<heem.shared.FoodLogEntryDto> = [],
+    pub food_totals: heem.shared.FoodDayTotalsDto = heem.shared.FoodDayTotalsDto { log_date: "" },
+    pub food_14d: heem.shared.FoodSummary14dDto = heem.shared.FoodSummary14dDto { end_date: "", days: [] },
+    pub food_results: Vec<heem.shared.FoodItemDto> = [],
+    pub food_search: str = "",
+    pub food_picker_open: bool = false,
+    pub food_selected: Option<heem.shared.FoodItemDto> = .None,
+    pub food_qty_text: str = "1",
+    pub food_unit_mode: str = "serving",
+    pub food_show_goals: bool = false,
+    pub food_goal_kcal: str = "2400",
+    pub food_goal_prot: str = "180",
+    pub food_goal_carb: str = "250",
+    pub food_goal_fat: str = "75",
+    pub food_show_quick: bool = false,
+    pub food_quick_name: str = "",
+    pub food_quick_kcal: str = "",
+    pub food_quick_prot: str = "",
+    pub food_quick_carb: str = "",
+    pub food_quick_fat: str = "",
+    pub food_show_custom: bool = false,
+    pub custom_food_name: str = "",
+    pub custom_food_brand: str = "",
+    pub custom_food_serv_lbl: str = "1 serving",
+    pub custom_food_serv_g: str = "100",
+    pub custom_food_kcal: str = "",
+    pub custom_food_prot: str = "",
+    pub custom_food_carb: str = "",
+    pub custom_food_fat: str = "",
+    pub pending_food_day_id: i64 = 0,
+    pub pending_food_14d_id: i64 = 0,
+    pub pending_foods_id: i64 = 0,
     pub pending_cmds: Vec<PlatformCmd> = [],
 }
 
@@ -409,12 +493,30 @@ pub fn AppModel.apply_init_state(mut m: AppModel, init: InitStateDto) {
     if init.today_date.trim().len() > 0 {
         m.bw_today_date = init.today_date.trim()
         m.bw_date_text = m.bw_today_date.clone()
+        m.food_date = m.bw_today_date.clone()
+    }
+    if init.now_time.trim().len() > 0 {
+        m.now_time = init.now_time.trim()
     }
     if init.cached_bodyweight_json.len() > 0 {
         if decode_json_opt<Vec<heem.shared.BodyweightEntryDto>>(init.cached_bodyweight_json) is .Some(rows) {
             apply_bodyweight_rows(mut m, rows)
         } else {
             m.status_note = "Could not load cached bodyweight"
+        }
+    }
+    if init.cached_food_day_json.len() > 0 {
+        if decode_json_opt<heem.shared.FoodDayResDto>(init.cached_food_day_json) is .Some(fd) {
+            apply_food_day(mut m, fd)
+        } else {
+            m.status_note = "Could not load cached food log"
+        }
+    }
+    if init.cached_food_14d_json.len() > 0 {
+        if decode_json_opt<heem.shared.FoodSummary14dDto>(init.cached_food_14d_json) is .Some(s14) {
+            m.food_14d = s14
+        } else {
+            m.status_note = "Could not load cached 14-day nutrition"
         }
     }
 
@@ -500,7 +602,13 @@ pub fn AppModel.has_back_target(m: AppModel) -> bool {
         || m.sched_cat_open
         || m.show_settings
         || m.bw_show_import
+        || m.food_show_custom
+        || m.food_selected.is_some()
+        || m.food_picker_open
+        || m.food_show_quick
+        || m.food_show_goals
         || m.tab == .Cardio
+        || m.tab == .Food
         || m.tab == .Weight
         || m.swap_card_idx.is_some()
         || m.editing_exercise.is_some()
@@ -526,8 +634,28 @@ pub fn AppModel.handle_back(mut m: AppModel) -> bool {
         m.bw_show_import = false
         return true
     }
-    if m.tab == .Weight {
-        m.tab = .Today
+    if m.food_show_custom {
+        m.food_show_custom = false
+        return true
+    }
+    if m.food_selected.is_some() {
+        m.food_selected = .None
+        return true
+    }
+    if m.food_picker_open {
+        m.food_picker_open = false
+        return true
+    }
+    if m.food_show_quick {
+        m.food_show_quick = false
+        return true
+    }
+    if m.food_show_goals {
+        m.food_show_goals = false
+        return true
+    }
+    if m.tab == .Food || m.tab == .Weight {
+        m.tab = .Training
         return true
     }
     if m.tab == .Cardio {

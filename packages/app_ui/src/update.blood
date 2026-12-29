@@ -13,12 +13,16 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.sched_cat_open = false
             if t == .History {
                 enqueue_history_refresh(mut m)
-            } else if t == .Exercises {
+            } else if t == .Programs && m.programs_sub_tab == .Exercises {
                 let e_id = next_id(mut m)
                 m.pending_exercises_id = e_id
                 push_http_get(mut m, e_id, "/api/exercises")
             } else if t == .Weight {
                 enqueue_bw_refresh(mut m)
+                enqueue_food_14d_refresh(mut m)
+            } else if t == .Food {
+                enqueue_food_day_refresh(mut m)
+                enqueue_food_search(mut m)
             }
         }
         .Refresh => {
@@ -232,11 +236,11 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         .StartProgram(slug) => {
             let req = heem.shared.StartRunReqDto { program_slug: slug.clone(), block_order: [] }
             let body = std.json.encode(req)
-            m.tab = .Today
+            m.tab = .Training
             enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/runs", body: body, reload_after: true })
         }
         .OpenCardio => {
-            m.cardio_return_tab = if m.tab == .Cardio { .Today } else { m.tab }
+            m.cardio_return_tab = if m.tab == .Cardio { .Training } else { m.tab }
             if m.cardio_phases.len() == 0 {
                 if m.cardio_protocols.len() > 0 {
                     load_protocol_into_editor(mut m, m.cardio_protocols[0])
@@ -844,6 +848,287 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 target: "/api/bodyweight/import",
                 body: raw,
             })
+        }
+        .SetProgramsSubTab(sub) => {
+            m.programs_sub_tab = sub
+            m.ex_cat_open = false
+            m.sched_cat_open = false
+            if sub == .Exercises {
+                let e_id = next_id(mut m)
+                m.pending_exercises_id = e_id
+                push_http_get(mut m, e_id, "/api/exercises")
+            }
+        }
+        .FoodPrevDay => {
+            if m.food_date.len() > 0u64 {
+                m.food_date = heem.shared.shift_ymd(m.food_date, -1)
+                enqueue_food_day_refresh(mut m)
+            }
+        }
+        .FoodNextDay => {
+            if m.food_date.len() > 0u64 {
+                m.food_date = heem.shared.shift_ymd(m.food_date, 1)
+                enqueue_food_day_refresh(mut m)
+            }
+        }
+        .ToggleFoodGoals => {
+            m.food_show_goals = !m.food_show_goals
+            if m.food_show_goals {
+                m.food_show_quick = false
+                m.food_goal_kcal = "${m.food_goal.calories}"
+                m.food_goal_prot = heem.shared.format_x10(m.food_goal.protein_x10)
+                m.food_goal_carb = heem.shared.format_x10(m.food_goal.carbs_x10)
+                m.food_goal_fat = heem.shared.format_x10(m.food_goal.fat_x10)
+            }
+        }
+        .SetFoodGoalKcal(t) => { m.food_goal_kcal = t }
+        .SetFoodGoalProt(t) => { m.food_goal_prot = t }
+        .SetFoodGoalCarb(t) => { m.food_goal_carb = t }
+        .SetFoodGoalFat(t) => { m.food_goal_fat = t }
+        .SaveFoodGoals => {
+            let kcal = (heem.shared.parse_x10(m.food_goal_kcal) + 5) / 10
+            let prot = heem.shared.parse_x10(m.food_goal_prot)
+            let carb = heem.shared.parse_x10(m.food_goal_carb)
+            let fat = heem.shared.parse_x10(m.food_goal_fat)
+            if kcal <= 0 {
+                m.status_note = "Enter a positive calorie goal"
+                return move cmds
+            }
+            m.food_goal = heem.shared.NutritionGoalDto {
+                calories: kcal,
+                protein_x10: prot,
+                carbs_x10: carb,
+                fat_x10: fat,
+                updated_at: m.food_goal.updated_at,
+            }
+            m.food_show_goals = false
+            m.status_note = ""
+            persist_food_day_cache(mut m)
+            let req = heem.shared.SaveNutritionGoalReqDto {
+                mutation_id: next_mut_id(mut m),
+                calories: kcal,
+                protein_x10: prot,
+                carbs_x10: carb,
+                fat_x10: fat,
+            }
+            enqueue_mutation(mut m, MutationSpec { method: "PUT", path: "/api/nutrition/goals", body: std.json.encode(req), coalesce_key: "food_goal", reload_after: true })
+        }
+        .ToggleFoodQuick => {
+            m.food_show_quick = !m.food_show_quick
+            if m.food_show_quick {
+                m.food_show_goals = false
+            }
+        }
+        .SetFoodQuickName(t) => { m.food_quick_name = t }
+        .SetFoodQuickKcal(t) => { m.food_quick_kcal = t }
+        .SetFoodQuickProt(t) => { m.food_quick_prot = t }
+        .SetFoodQuickCarb(t) => { m.food_quick_carb = t }
+        .SetFoodQuickFat(t) => { m.food_quick_fat = t }
+        .SubmitFoodQuick => {
+            let kcal = (heem.shared.parse_x10(m.food_quick_kcal) + 5) / 10
+            let prot = heem.shared.parse_x10(m.food_quick_prot)
+            let carb = heem.shared.parse_x10(m.food_quick_carb)
+            let fat = heem.shared.parse_x10(m.food_quick_fat)
+            if kcal <= 0 && prot == 0 && carb == 0 && fat == 0 {
+                m.status_note = "Enter calories or macros for Quick Add"
+                return move cmds
+            }
+            let name = if m.food_quick_name.trim().len() > 0u64 { m.food_quick_name.trim() } else { "Quick Add" }
+            let d = if m.food_date.trim().len() > 0u64 { m.food_date.trim() } else { m.bw_today_date.trim() }
+            let entry = heem.shared.FoodLogEntryDto {
+                id: 0,
+                log_date: d.clone(),
+                logged_time: m.now_time.clone(),
+                food_name: name.clone(),
+                calories: kcal,
+                protein_x10: prot,
+                carbs_x10: carb,
+                fat_x10: fat,
+            }
+            m.food_entries.push(entry)
+            m.food_totals = heem.shared.compute_day_totals(d, m.food_entries.view_of())
+            m.food_show_quick = false
+            m.food_quick_name = ""
+            m.food_quick_kcal = ""
+            m.food_quick_prot = ""
+            m.food_quick_carb = ""
+            m.food_quick_fat = ""
+            m.status_note = ""
+            persist_food_day_cache(mut m)
+            let req = heem.shared.AddFoodLogReqDto {
+                mutation_id: next_mut_id(mut m),
+                log_date: d,
+                logged_time: m.now_time.clone(),
+                food_id: 0,
+                food_name: name,
+                calories: kcal,
+                protein_x10: prot,
+                carbs_x10: carb,
+                fat_x10: fat,
+            }
+            enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/nutrition/logs", body: std.json.encode(req), reload_after: true })
+        }
+        .OpenFoodPicker => {
+            m.food_picker_open = true
+            m.food_selected = .None
+            m.food_show_custom = false
+            m.food_show_quick = false
+            m.food_show_goals = false
+            enqueue_food_search(mut m)
+        }
+        .CloseFoodPicker => {
+            m.food_picker_open = false
+            m.food_selected = .None
+            m.food_show_custom = false
+        }
+        .SetFoodSearch(t) => {
+            m.food_search = t
+            enqueue_food_search(mut m)
+        }
+        .SearchFoodsNow => {
+            enqueue_food_search(mut m)
+        }
+        .SelectFoodItem(fid) => {
+            if m.food_results.len() > 0u64 {
+                for f in m.food_results {
+                    if f.id == fid {
+                        m.food_selected = .Some(f.clone())
+                        m.food_unit_mode = "serving"
+                        m.food_qty_text = "1"
+                        m.food_show_custom = false
+                        break
+                    }
+                }
+            }
+        }
+        .ClearFoodSelection => {
+            m.food_selected = .None
+        }
+        .SetFoodQtyText(t) => { m.food_qty_text = t }
+        .SetFoodUnitMode(mode) => {
+            if mode == "g" && m.food_unit_mode != "g" {
+                m.food_qty_text = "100"
+            } else if mode == "oz" && m.food_unit_mode != "oz" {
+                m.food_qty_text = "4"
+            } else if mode == "serving" && m.food_unit_mode != "serving" {
+                m.food_qty_text = "1"
+            }
+            m.food_unit_mode = mode
+        }
+        .SubmitFoodLog => {
+            if m.food_selected is .Some(f_ref) {
+                let f = f_ref.clone()
+                let qty = heem.shared.parse_x10(m.food_qty_text)
+                if qty <= 0 {
+                    m.status_note = "Enter a positive quantity"
+                    return move cmds
+                }
+                let grams = heem.shared.compute_grams_x10(f, qty, m.food_unit_mode)
+                let (kcal, prot, carb, fat) = heem.shared.scale_food_macros(f, grams)
+                let d = if m.food_date.trim().len() > 0u64 { m.food_date.trim() } else { m.bw_today_date.trim() }
+                m.food_entries.push(heem.shared.FoodLogEntryDto {
+                    id: 0,
+                    log_date: d.clone(),
+                    logged_time: m.now_time.clone(),
+                    food_id: f.id,
+                    food_name: f.name.clone(),
+                    brand: f.brand.clone(),
+                    quantity_x10: qty,
+                    unit_mode: m.food_unit_mode.clone(),
+                    grams_x10: grams,
+                    calories: kcal,
+                    protein_x10: prot,
+                    carbs_x10: carb,
+                    fat_x10: fat,
+                })
+                m.food_totals = heem.shared.compute_day_totals(d, m.food_entries.view_of())
+                m.food_selected = .None
+                m.food_picker_open = false
+                m.status_note = ""
+                persist_food_day_cache(mut m)
+                let req = heem.shared.AddFoodLogReqDto {
+                    mutation_id: next_mut_id(mut m),
+                    log_date: d,
+                    logged_time: m.now_time.clone(),
+                    food_id: f.id,
+                    food_name: f.name.clone(),
+                    brand: f.brand.clone(),
+                    quantity_x10: qty,
+                    unit_mode: m.food_unit_mode.clone(),
+                }
+                enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/nutrition/logs", body: std.json.encode(req), reload_after: true })
+            }
+        }
+        .DeleteFoodLog(eid) => {
+            let kept = [e.clone() for e in m.food_entries if e.id != eid]
+            m.food_entries = kept
+            m.food_totals = heem.shared.compute_day_totals(m.food_date.clone(), m.food_entries.view_of())
+            persist_food_day_cache(mut m)
+            if eid > 0 {
+                enqueue_mutation(mut m, MutationSpec { method: "DELETE", path: "/api/nutrition/logs/$eid", reload_after: true })
+            }
+        }
+        .CopyPrevFoodDay => {
+            if m.food_date.trim().len() > 0u64 {
+                let prev = heem.shared.shift_ymd(m.food_date, -1)
+                let req = heem.shared.CopyFoodDayReqDto {
+                    mutation_id: next_mut_id(mut m),
+                    from_date: prev,
+                    to_date: m.food_date.trim(),
+                }
+                m.status_note = ""
+                enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/nutrition/copy-day", body: std.json.encode(req), reload_after: true })
+            }
+        }
+        .ToggleFoodCustom => {
+            m.food_show_custom = !m.food_show_custom
+            if m.food_show_custom {
+                m.food_selected = .None
+            }
+        }
+        .SetCustomFoodName(t) => { m.custom_food_name = t }
+        .SetCustomFoodBrand(t) => { m.custom_food_brand = t }
+        .SetCustomFoodServingLabel(t) => { m.custom_food_serv_lbl = t }
+        .SetCustomFoodServingGrams(t) => { m.custom_food_serv_g = t }
+        .SetCustomFoodKcal(t) => { m.custom_food_kcal = t }
+        .SetCustomFoodProt(t) => { m.custom_food_prot = t }
+        .SetCustomFoodCarb(t) => { m.custom_food_carb = t }
+        .SetCustomFoodFat(t) => { m.custom_food_fat = t }
+        .SubmitCustomFood => {
+            let name = m.custom_food_name.trim()
+            if name.len() == 0u64 {
+                m.status_note = "Custom food name cannot be empty"
+                return move cmds
+            }
+            let sg = heem.shared.parse_x10(m.custom_food_serv_g)
+            let serv_g = if sg > 0 { sg } else { 1000 }
+            let serv_lbl = if m.custom_food_serv_lbl.trim().len() > 0u64 { m.custom_food_serv_lbl.trim() } else { "1 serving" }
+            let kcal = (heem.shared.parse_x10(m.custom_food_kcal) + 5) / 10
+            let prot = heem.shared.parse_x10(m.custom_food_prot)
+            let carb = heem.shared.parse_x10(m.custom_food_carb)
+            let fat = heem.shared.parse_x10(m.custom_food_fat)
+            let req = heem.shared.CreateFoodItemReqDto {
+                mutation_id: next_mut_id(mut m),
+                name: name.clone(),
+                brand: m.custom_food_brand.trim(),
+                serving_label: serv_lbl,
+                serving_grams_x10: serv_g,
+                calories: kcal,
+                protein_x10: prot,
+                carbs_x10: carb,
+                fat_x10: fat,
+                per_serving: true,
+            }
+            m.food_search = name
+            m.food_show_custom = false
+            m.custom_food_name = ""
+            m.custom_food_brand = ""
+            m.custom_food_kcal = ""
+            m.custom_food_prot = ""
+            m.custom_food_carb = ""
+            m.custom_food_fat = ""
+            m.status_note = ""
+            enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/foods", body: std.json.encode(req), reload_after: true })
         }
     }
     move cmds

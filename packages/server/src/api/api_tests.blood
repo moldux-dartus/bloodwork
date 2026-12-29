@@ -325,6 +325,41 @@ test "API health, programs, workout save, idempotency, history, and export" {
             assert bw_del.status == 200
             let bw_list2 = std.json.decode<Vec<heem.storage.BodyweightRow>>(resp_text(http.call(.Get, "/api/bodyweight?limit=30"))?)?
             assert bw_list2.len() == 2
+
+            // Nutrition API: goals, foods search, create food, log, day, summary, copy-day, delete
+            let ng_resp = http.call(.Put, "/api/nutrition/goals", "", r#"{"mutation_id":"api-ng1","calories":2200,"protein_x10":1800,"carbs_x10":2200,"fat_x10":650}"#)
+            assert ng_resp.status == 200
+            let ng = std.json.decode<heem.shared.NutritionGoalDto>(resp_text(ng_resp)?)?
+            assert ng.calories == 2200
+
+            let f_search = http.call(.Get, "/api/foods?q=chicken%20breast&limit=10")
+            assert f_search.status == 200
+            let f_list = std.json.decode<Vec<heem.shared.FoodItemDto>>(resp_text(f_search)?)?
+            assert f_list.len() >= 1
+
+            let fl_post = http.call(.Post, "/api/nutrition/logs", "", r#"{"mutation_id":"api-fl1","log_date":"2026-12-29","logged_time":"12:15","food_name":"Quick Lunch","calories":600,"protein_x10":450,"carbs_x10":600,"fat_x10":180}"#)
+            assert fl_post.status == 200
+            let fl = std.json.decode<heem.shared.FoodLogEntryDto>(resp_text(fl_post)?)?
+            assert fl.calories == 600
+
+            let day_resp = http.call(.Get, "/api/nutrition/day?date=2026-12-29")
+            assert day_resp.status == 200
+            let day = std.json.decode<heem.shared.FoodDayResDto>(resp_text(day_resp)?)?
+            assert day.entries.len() == 1 && day.totals.calories == 600
+
+            let sum_resp = http.call(.Get, "/api/nutrition/summary?end_date=2026-12-29&days=14")
+            assert sum_resp.status == 200
+            let sum = std.json.decode<heem.shared.FoodSummary14dDto>(resp_text(sum_resp)?)?
+            assert sum.logged_days == 1 && sum.avg_calories == 600
+
+            let cp_resp = http.call(.Post, "/api/nutrition/copy-day", "", r#"{"mutation_id":"api-cp1","from_date":"2026-12-29","to_date":"2026-12-28"}"#)
+            assert cp_resp.status == 200
+            let cp = std.json.decode<heem.shared.CopyFoodDayResDto>(resp_text(cp_resp)?)?
+            assert cp.copied == 1
+
+            let del_resp = http.call(.Delete, "/api/nutrition/logs/${fl.id}")
+            assert del_resp.status == 200
+            assert std.json.decode<heem.shared.FoodDayResDto>(resp_text(http.call(.Get, "/api/nutrition/day?date=2026-12-29"))?)?.entries.len() == 0
         }
     }
 }

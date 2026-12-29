@@ -223,3 +223,58 @@ pub struct BodyweightRow {
     pub recorded_at: i64,
     pub notes: str,
 }
+
+@derive(Copy, sql.Row, Eq, Show, std.Json)
+pub struct NutritionGoalRow {
+    pub calories: i64,
+    pub protein_x10: i64,
+    pub carbs_x10: i64,
+    pub fat_x10: i64,
+    pub updated_at: i64,
+}
+
+@derive(sql.Row, Eq, Show, std.Json)
+pub struct FoodItemRow {
+    pub id: i64,
+    pub name: str,
+    pub brand: str,
+    pub barcode: str,
+    pub source: str,
+    pub serving_label: str,
+    pub serving_grams_x10: i64,
+    pub kcal_per_100g: i64,
+    pub protein_x10_per_100g: i64,
+    pub carbs_x10_per_100g: i64,
+    pub fat_x10_per_100g: i64,
+    pub use_count: i64,
+    pub last_used_at: i64,
+}
+
+@derive(sql.Row, Eq, Show, std.Json)
+pub struct FoodLogRow {
+    pub id: i64,
+    pub log_date: str,
+    pub logged_time: str,
+    pub food_id: i64,
+    pub food_name: str,
+    pub brand: str,
+    pub quantity_x10: i64,
+    pub unit_mode: str,
+    pub grams_x10: i64,
+    pub calories: i64,
+    pub protein_x10: i64,
+    pub carbs_x10: i64,
+    pub fat_x10: i64,
+    pub notes: str,
+    pub logged_at: i64,
+}
+
+@derive(sql.Row, Eq, Show, std.Json)
+pub struct FoodDayAggRow {
+    pub log_date: str,
+    pub calories: i64,
+    pub protein_x10: i64,
+    pub carbs_x10: i64,
+    pub fat_x10: i64,
+    pub entry_count: i64,
+}

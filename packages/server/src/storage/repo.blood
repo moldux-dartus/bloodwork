@@ -21,6 +21,8 @@ pub struct ExportPayload {
     pub workouts: Vec<ExportWorkout>,
     pub cardio_logs: Vec<CardioLogRow> = [],
     pub bodyweight_logs: Vec<BodyweightRow> = [],
+    pub nutrition_goal: Option<NutritionGoalRow> = .None,
+    pub food_logs: Vec<FoodLogRow> = [],
 }
 // --- Helpers ---
 
@@ -92,9 +94,11 @@ priv fn slugify_name(name: str) -> str {
 pub fn init_db(seeds_dir: str, extra_seeds_dir: str = "") needs { sql.Db, std.sys.Fs, std.sys.Clock } fails { sql.Error, std.sys.IoError, std.Malformed, std.json.Bad } {
     let _ = run_migrations()?
     let _ = seed_all_from_dir(seeds_dir)?
+    seed_usda_foods(seeds_dir)?
     if extra_seeds_dir.len() > 0 {
         let _ = seed_optional_dir(extra_seeds_dir)?
         seed_optional_bodyweight(extra_seeds_dir)?
+        seed_optional_foods(extra_seeds_dir)?
     }
     normalize_exercise_catalog()?
     seed_cardio_protocols()?
@@ -143,6 +147,8 @@ pub fn export_all_json() -> ExportPayload needs { sql.Db, std.sys.Clock } fails 
     }
     let cardio_logs = sql"SELECT id, run_id, rel_day, cycle_number, protocol_id, protocol_name, kind, modality, duration_sec, phases_json, completed_at, notes FROM cardio_logs ORDER BY completed_at DESC, id DESC".query_as<CardioLogRow>()?
     let bodyweight_logs = list_bodyweight_entries(3650)?
+    let nutrition_goal = sql"SELECT calories, protein_x10, carbs_x10, fat_x10, updated_at FROM nutrition_goals WHERE id = 1".query_opt<NutritionGoalRow>()?
+    let food_logs = sql"SELECT id, log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at FROM food_log_entries ORDER BY log_date DESC, logged_time DESC, id DESC".query_as<FoodLogRow>()?
     ExportPayload {
         version: 1,
         exported_at: now_epoch_sec(),
@@ -150,5 +156,7 @@ pub fn export_all_json() -> ExportPayload needs { sql.Db, std.sys.Clock } fails 
         workouts,
         cardio_logs,
         bodyweight_logs,
+        nutrition_goal,
+        food_logs,
     }
 }

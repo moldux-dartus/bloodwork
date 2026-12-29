@@ -6,7 +6,7 @@ priv fn sample_today_json() -> str {
 
 test "AppModel full Milestone 1 logging, offline queue, swap, settings, and headless render" {
     let m = AppModel.new("")
-    assert m.pending_cmds.len() == 6
+    assert m.pending_cmds.len() == 9
 
     // Hydrate cached Today + show_info via apply_init_state
     m.apply_init_state(InitStateDto {
@@ -101,7 +101,7 @@ test "AppModel full Milestone 1 logging, offline queue, swap, settings, and head
     // Start program queues POST /api/runs and switches to Today
     m.tab = .Programs
     let _ = app_on(mut m, .StartProgram("phat"), ui.Cmds.new<Msg>())
-    assert m.tab == .Today
+    assert m.tab == .Training
     assert m.outbox.len() == 2
     assert m.outbox[1].path == "/api/runs"
 }
@@ -157,7 +157,7 @@ test "Milestone 2 cardio timer, history modes, past workout editing, and headles
     m.outbox = []
     m.inflight_mut_req_id = 0
     let _ = app_on(mut m, .SaveCardioLog, ui.Cmds.new<Msg>())
-    assert m.tab == .Today
+    assert m.tab == .Training
     assert m.outbox.len() == 1
     assert m.outbox[0].path == "/api/cardio/logs"
 
@@ -219,7 +219,8 @@ test "Milestone 3 exercises editor, program schedule editor, and headless render
 
     let win = ui.Scene.open<Msg>(512, 390.0, 844.0)
     let sh = ui.FakeShell {}
-    m.tab = .Exercises
+    m.tab = .Programs
+    m.programs_sub_tab = .Exercises
     let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
 
     let _ = app_on(mut m, .SetEditExNotes("Keep elbows tucked"), ui.Cmds.new<Msg>())
@@ -278,7 +279,8 @@ test "SerumUI theme packs, title shortening, category dropdown, and two-step ski
     assert m.outbox[0].path == "/api/runs/1/skip"
 
     // Category single-select dropdown opens and auto-closes on selection
-    m.tab = .Exercises
+    m.tab = .Programs
+    m.programs_sub_tab = .Exercises
     assert !m.ex_cat_open
     let _ = app_on(mut m, .ToggleExCatMenu, ui.Cmds.new<Msg>())
     assert m.ex_cat_open
@@ -292,7 +294,7 @@ test "SerumUI theme packs, title shortening, category dropdown, and two-step ski
     assert !m.ex_cat_open
 
     // Cycle all 6 SerumUI palettes + headless render (no toast notifications)
-    m.tab = .Today
+    m.tab = .Training
     let packs: [str; 6] = ["crimson", "slate", "ember", "nord", "contrast", "light"]
     for pk in packs {
         let _ = app_on(mut m, .SetThemePack(pk.clone()), ui.Cmds.new<Msg>())
@@ -382,7 +384,7 @@ test "Rest timer, wall-clock cardio sync, keep_screen_on, haptic, and back stack
     assert m.handle_back() // show_settings
     assert !m.show_settings
     assert m.handle_back() // Cardio
-    assert m.tab == .Today
+    assert m.tab == .Training
     assert m.handle_back() // Swap
     assert m.swap_card_idx == .None
     assert !m.has_back_target()
@@ -483,7 +485,8 @@ test "Exercises Notes toggle keeps routine coaching notes and personal notes" {
             routine_note_count: 0,
         },
     ]
-    m.tab = .Exercises
+    m.tab = .Programs
+    m.programs_sub_tab = .Exercises
     m.ex_notes_only = true
 
     // Verify default routine_note_count = 0 when omitted and populated when present in JSON
@@ -558,9 +561,73 @@ test "Bodyweight tracking: pre-populate, step, save, delete, import, and pulsing
     assert m.handle_back()
     assert !m.bw_show_import
     assert m.handle_back()
-    assert m.tab == .Today
+    assert m.tab == .Training
 
     // Delete entry
     let _ = app_on(mut m, .DeleteBodyweight(1), ui.Cmds.new<Msg>())
     assert m.bw_entries.len() == 2
+}
+
+test "Food tab: goals, quick add, search/select/log food, copy prev, back stack, and 14d Weight review" {
+    let m = AppModel.new("")
+    m.apply_init_state(InitStateDto {
+        seed: "fd1",
+        server_url: "http://heem.local:8083",
+        show_info: "0",
+        theme_pack: "crimson",
+        today_date: "2026-12-29",
+        now_time: "08:30",
+    })
+    assert m.food_date == "2026-12-29"
+
+    // Hydrate food day, search results, and 14-day summary
+    let fd_json = r#"{"log_date":"2026-12-29","goal":{"calories":2400,"protein_x10":1800,"carbs_x10":2500,"fat_x10":750,"updated_at":1},"entries":[],"totals":{"log_date":"2026-12-29","calories":0,"protein_x10":0,"carbs_x10":0,"fat_x10":0,"entry_count":0}}"#
+    apply_http_response(mut m, m.pending_food_day_id, true, 200, fd_json)
+    let foods_json = r#"[{"id":1,"name":"Chicken Breast, Cooked","brand":"USDA","barcode":"","source":"usda","serving_label":"4 oz (113g)","serving_grams_x10":1134,"kcal_per_100g":165,"protein_x10_per_100g":310,"carbs_x10_per_100g":0,"fat_x10_per_100g":36,"use_count":0,"last_used_at":0}]"#
+    apply_http_response(mut m, m.pending_foods_id, true, 200, foods_json)
+    let s14_json = r#"{"end_date":"2026-12-29","days":[{"log_date":"2026-12-28","calories":2200,"protein_x10":1750,"carbs_x10":2300,"fat_x10":650,"entry_count":3},{"log_date":"2026-12-29","calories":2400,"protein_x10":1850,"carbs_x10":2500,"fat_x10":750,"entry_count":4}],"logged_days":2,"avg_calories":2300,"avg_protein_x10":1800,"avg_carbs_x10":2400,"avg_fat_x10":700,"total_calories":4600}"#
+    apply_http_response(mut m, m.pending_food_14d_id, true, 200, s14_json)
+
+    m.pending_cmds = []
+    m.outbox = []
+    m.inflight_mut_req_id = 0
+    m.tab = .Food
+
+    let win = ui.Scene.open<Msg>(512, 390.0, 844.0)
+    let sh = ui.FakeShell {}
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    // Quick add updates totals immediately & enqueues POST /api/nutrition/logs
+    let _ = app_on(mut m, .ToggleFoodQuick, ui.Cmds.new<Msg>())
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+    let _ = app_on(mut m, .SetFoodQuickName("Morning Shake"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SetFoodQuickKcal("320"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SetFoodQuickProt("40"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SubmitFoodQuick, ui.Cmds.new<Msg>())
+    assert m.food_entries.len() == 1
+    assert m.food_totals.calories == 320
+    assert m.outbox.len() == 1 && m.outbox[0].path == "/api/nutrition/logs"
+
+    // Open picker, select food, switch unit, scale, log
+    let _ = app_on(mut m, .OpenFoodPicker, ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SelectFoodItem(1), ui.Cmds.new<Msg>())
+    assert m.food_selected.is_some()
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+    let _ = app_on(mut m, .SetFoodUnitMode("g"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SetFoodQtyText("200"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SubmitFoodLog, ui.Cmds.new<Msg>())
+    assert m.food_entries.len() == 2
+    assert m.food_totals.calories == 650
+
+    // Goals editor + back stack
+    let _ = app_on(mut m, .ToggleFoodGoals, ui.Cmds.new<Msg>())
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+    assert m.handle_back()
+    assert !m.food_show_goals
+    assert m.handle_back()
+    assert m.tab == .Training
+
+    // Weight screen renders both 7-day bodyweight chart and 14-day nutrition card
+    m.tab = .Weight
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
 }

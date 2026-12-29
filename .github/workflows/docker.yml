@@ -151,6 +151,14 @@ jobs:
           echo "Bodyweight logs on clean DB: $BW"
           test "$BW" = "[]"
 
+          FOODS="$(curl -fsS 'http://127.0.0.1:18080/api/foods?limit=100')"
+          FOOD_COUNT="$(python3 -c 'import json,sys; print(len(json.loads(sys.argv[1])))' "$FOODS")"
+          echo "Seeded foods: $FOOD_COUNT"
+          test "$FOOD_COUNT" -ge 100
+
+          NUTR="$(curl -fsS http://127.0.0.1:18080/api/nutrition/day)"
+          python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["goal"]["calories"] == 2400 and d["entries"] == []' "$NUTR"
+
           ROOT_HTML="$(curl -fsS http://127.0.0.1:18080/)"
           echo "$ROOT_HTML" | grep -q 'bridge.js'
           WASM_HTML="$(curl -fsS http://127.0.0.1:18080/wasm)"

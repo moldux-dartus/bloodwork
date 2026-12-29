@@ -1,0 +1,368 @@
+namespace heem.ui
+
+priv fn draw_slim_bar(key: str, ratio: f32, fill_col: ui.Color, p: serum.Palette, mut v: ui.View<Msg>) {
+    let clamped: f32 = if ratio < 0.0 { 0.0 } else if ratio > 1.0 { 1.0 } else { ratio }
+    let cw: f32 = 88.0
+    let ch: f32 = 5.0
+    let track_col = p.border.with_alpha(0.55)
+    v.canvas_static(key, ui.Size { w: cw, h: ch }) { mut c =>
+        let tr = ui.canvas.StrokeStyle { width: 4.5, ink: track_col, caps: 1u32 }
+        c.line(ui.canvas.Pt.new(2.5, 2.5), ui.canvas.Pt.new(cw - 2.5, 2.5), tr)
+        if clamped > 0.01 {
+            let end_x = 2.5 + (cw - 5.0) * clamped
+            let fl = ui.canvas.StrokeStyle { width: 4.5, ink: fill_col, caps: 1u32 }
+            c.line(ui.canvas.Pt.new(2.5, 2.5), ui.canvas.Pt.new(end_x, 2.5), fl)
+        }
+    }
+}
+
+priv fn draw_kcal_bar(key: str, ratio: f32, p: serum.Palette, mut v: ui.View<Msg>) {
+    let clamped: f32 = if ratio < 0.0 { 0.0 } else if ratio > 1.0 { 1.0 } else { ratio }
+    let vp_w = v.width()
+    let cw: f32 = if vp_w > 324.0 { vp_w - 64.0 } else { 260.0 }
+    let ch: f32 = 8.0
+    let track_col = p.border.with_alpha(0.55)
+    let fill_col = p.accent
+    v.canvas_static(key, ui.Size { w: cw, h: ch }) { mut c =>
+        let tr = ui.canvas.StrokeStyle { width: 7.0, ink: track_col, caps: 1u32 }
+        c.line(ui.canvas.Pt.new(4.0, 4.0), ui.canvas.Pt.new(cw - 4.0, 4.0), tr)
+        if clamped > 0.01 {
+            let end_x = 4.0 + (cw - 8.0) * clamped
+            let fl = ui.canvas.StrokeStyle { width: 7.0, ink: fill_col, caps: 1u32 }
+            c.line(ui.canvas.Pt.new(4.0, 4.0), ui.canvas.Pt.new(end_x, 4.0), fl)
+        }
+    }
+}
+
+priv fn draw_unit_chip(key: str, label: str, mode: str, active: bool, p: serum.Palette, mut v: ui.View<Msg>) {
+    let bg = if active { p.accent_soft } else { p.raised }
+    let fg = if active { p.accent } else { p.muted }
+    let (hv, pr) = serum.hover_pair(bg, fg)
+    let st = v.style(ui.Style {
+        bg: .Some(bg),
+        hover_bg: hv,
+        pressed_bg: pr,
+        corners: .Capsule,
+        border_w: p.border_w,
+        border: .Some(if active { p.accent.with_alpha(0.45) } else { p.border.with_alpha(0.45) }),
+        pad: ui.Insets.xy(11.0, 4.0),
+        animate: true,
+    })
+    let t_st = v.style(ui.Style { font: font_mono(10.5), color: .Some(fg) })
+    v.row(key, ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
+        v.on_click(.SetFoodUnitMode(mode.clone()))
+        v.text("${key}_t", label, t_st)
+    }
+}
+
+pub fn draw_food(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
+    if m.food_picker_open {
+        draw_food_picker(m, p, mut v)
+        return
+    }
+
+    let title_st = v.style(ui.Style { font: font_semi(15.0), color: .Some(p.text) })
+    let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
+    let muted_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.muted) })
+    let val_st = v.style(ui.Style { font: font_semi(14.0), color: .Some(p.text) })
+    let big_st = v.style(ui.Style { font: font_mono(22.0), color: .Some(p.text) })
+    let accent_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.accent) })
+    let err_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.danger) })
+    let f_st = v.style(field_style(p, p.border))
+
+    let date_lbl = if m.food_date.len() > 0u64 { heem.shared.format_short_date(m.food_date) } else { "Today" }
+
+    // --- Header: FOOD + Date Stepper + Goals ---
+    v.row("fd_hdr", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+        v.text("fd_title", "FOOD", title_st)
+        v.space()
+        serum.components.button(mut v, "fd_prev", "‹", serum.components.ButtonSpec { kind: .Ghost, size: .Sm }, p, .FoodPrevDay)
+        v.text("fd_dt", date_lbl, val_st)
+        serum.components.button(mut v, "fd_next", "›", serum.components.ButtonSpec { kind: .Ghost, size: .Sm }, p, .FoodNextDay)
+        serum.components.button(
+            mut v,
+            "fd_gbtn",
+            if m.food_show_goals { "Close" } else { "Goals" },
+            serum.components.ButtonSpec { kind: if m.food_show_goals { .Secondary } else { .Ghost }, size: .Sm },
+            p,
+            .ToggleFoodGoals,
+        )
+    }
+
+    // --- Collapsible Daily Macro Goals Card ---
+    if m.food_show_goals {
+        serum.components.card(mut v, "fd_gcard", "Daily Macro Goals", "", p) { mut v =>
+            let kspec = ui.FieldSpec { w: .Fill, h: .Fixed(36.0), font: .Some(font_mono(13.0)), style: f_st }
+            v.row("fd_gr1", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                v.col("fd_gk", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("fd_gkl", "CALORIES", lbl_st)
+                    v.field("fd_gki", "kcal", m.food_goal_kcal, kspec) { move t => Msg.SetFoodGoalKcal(move t) }
+                }
+                v.col("fd_gp", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("fd_gpl", "PROTEIN (G)", lbl_st)
+                    v.field("fd_gpi", "p", m.food_goal_prot, kspec) { move t => Msg.SetFoodGoalProt(move t) }
+                }
+            }
+            v.row("fd_gr2", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                v.col("fd_gc", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("fd_gcl", "CARBS (G)", lbl_st)
+                    v.field("fd_gci", "c", m.food_goal_carb, kspec) { move t => Msg.SetFoodGoalCarb(move t) }
+                }
+                v.col("fd_gf", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("fd_gfl", "FAT (G)", lbl_st)
+                    v.field("fd_gfi", "f", m.food_goal_fat, kspec) { move t => Msg.SetFoodGoalFat(move t) }
+                }
+            }
+            serum.components.button(mut v, "fd_gsave", "Save Goals", serum.components.ButtonSpec { kind: .Primary, size: .Md, fill: true }, p, .SaveFoodGoals)
+        }
+    }
+
+    // --- Daily Macro Progress Card (Adherence-Neutral) ---
+    let kcal_cur = m.food_totals.calories
+    let kcal_goal = if m.food_goal.calories > 0 { m.food_goal.calories } else { 2400 }
+    let kcal_diff = kcal_goal - kcal_cur
+    let kcal_ratio = kcal_cur.to_f32() / kcal_goal.to_f32()
+    let diff_txt = if kcal_diff >= 0 {
+        "${heem.shared.format_kcal(kcal_diff)} left"
+    } else {
+        "+${heem.shared.format_kcal(-kcal_diff)} over"
+    }
+
+    let p_goal = if m.food_goal.protein_x10 > 0 { m.food_goal.protein_x10 } else { 1800 }
+    let c_goal = if m.food_goal.carbs_x10 > 0 { m.food_goal.carbs_x10 } else { 2500 }
+    let f_goal = if m.food_goal.fat_x10 > 0 { m.food_goal.fat_x10 } else { 750 }
+
+    serum.components.card(mut v, "fd_prog_card", "", "", p) { mut v =>
+        v.row("fd_krow", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+            v.col("fd_kcol", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+                v.text("fd_klbl", "CALORIES", lbl_st)
+                v.text("fd_kval", "${heem.shared.format_kcal(kcal_cur)} / ${heem.shared.format_kcal(kcal_goal)}", big_st)
+            }
+            v.text("fd_kdiff", diff_txt, accent_st)
+        }
+        draw_kcal_bar("fd_kbar", kcal_ratio, p, mut v)
+
+        v.row("fd_mrow", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            v.col("fd_mp", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                v.text("fd_mpl", "PROTEIN", lbl_st)
+                v.text("fd_mpv", "${heem.shared.format_x10(m.food_totals.protein_x10)}/${heem.shared.format_x10(p_goal)}g", val_st)
+                draw_slim_bar("fd_mpb", m.food_totals.protein_x10.to_f32() / p_goal.to_f32(), p.ok, p, mut v)
+            }
+            v.col("fd_mc", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                v.text("fd_mcl", "CARBS", lbl_st)
+                v.text("fd_mcv", "${heem.shared.format_x10(m.food_totals.carbs_x10)}/${heem.shared.format_x10(c_goal)}g", val_st)
+                draw_slim_bar("fd_mcb", m.food_totals.carbs_x10.to_f32() / c_goal.to_f32(), p.warn, p, mut v)
+            }
+            v.col("fd_mf", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                v.text("fd_mfl", "FAT", lbl_st)
+                v.text("fd_mfv", "${heem.shared.format_x10(m.food_totals.fat_x10)}/${heem.shared.format_x10(f_goal)}g", val_st)
+                draw_slim_bar("fd_mfb", m.food_totals.fat_x10.to_f32() / f_goal.to_f32(), p.muted, p, mut v)
+            }
+        }
+    }
+
+    // --- Fast Logging Action Row ---
+    v.row("fd_acts", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        serum.components.button(mut v, "fd_add_btn", "+ Add Food", serum.components.ButtonSpec { kind: .Primary, size: .Md, fill: true }, p, .OpenFoodPicker)
+        serum.components.button(
+            mut v,
+            "fd_qa_btn",
+            if m.food_show_quick { "Close" } else { "Quick Add" },
+            serum.components.ButtonSpec { kind: .Secondary, size: .Md },
+            p,
+            .ToggleFoodQuick,
+        )
+        serum.components.button(mut v, "fd_cp_btn", "Copy Prev", serum.components.ButtonSpec { kind: .Ghost, size: .Sm }, p, .CopyPrevFoodDay)
+    }
+
+    if m.status_note.len() > 0u64 {
+        v.text("fd_err", m.status_note, err_st)
+    }
+
+    // --- Collapsible Quick Add Card ---
+    if m.food_show_quick {
+        serum.components.card(mut v, "fd_qcard", "Quick Add", "", p) { mut v =>
+            let qspec = ui.FieldSpec { w: .Fill, h: .Fixed(36.0), font: .Some(font_mono(13.0)), style: f_st }
+            let nspec = ui.FieldSpec { w: .Fill, h: .Fixed(36.0), font: .Some(font_body(13.0)), style: f_st }
+            v.field("fd_qn", "Label (optional, e.g. Chipotle bowl)", m.food_quick_name, nspec) { move t => Msg.SetFoodQuickName(move t) }
+            v.row("fd_qr1", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                v.col("fd_qk", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("fd_qkl", "KCAL", lbl_st)
+                    v.field("fd_qki", "kcal", m.food_quick_kcal, qspec) { move t => Msg.SetFoodQuickKcal(move t) }
+                }
+                v.col("fd_qp", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("fd_qpl", "PROTEIN", lbl_st)
+                    v.field("fd_qpi", "p", m.food_quick_prot, qspec) { move t => Msg.SetFoodQuickProt(move t) }
+                }
+                v.col("fd_qc", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("fd_qcl", "CARBS", lbl_st)
+                    v.field("fd_qci", "c", m.food_quick_carb, qspec) { move t => Msg.SetFoodQuickCarb(move t) }
+                }
+                v.col("fd_qf", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("fd_qfl", "FAT", lbl_st)
+                    v.field("fd_qfi", "f", m.food_quick_fat, qspec) { move t => Msg.SetFoodQuickFat(move t) }
+                }
+            }
+            serum.components.button(mut v, "fd_qgo", "Log Quick Add", serum.components.ButtonSpec { kind: .Primary, size: .Md, fill: true }, p, .SubmitFoodQuick)
+        }
+    }
+
+    // --- Chronological Daily Food Timeline ---
+    v.row("fd_lhdr", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+        v.text("fd_llbl", "TODAY'S LOG", lbl_st)
+        v.space()
+        v.text("fd_lcnt", "${m.food_entries.len()} items", lbl_st)
+    }
+
+    if m.food_entries.len() == 0u64 {
+        serum.components.card(mut v, "fd_empty", "", "", p) { mut v =>
+            v.text("fd_et", "Nothing logged yet for $date_lbl. Tap + Add Food, Quick Add, or Copy Prev.", muted_st)
+        }
+        return
+    }
+
+    for i in 0u64..m.food_entries.len() {
+        let e = m.food_entries[i]
+        let eid = e.id
+        let row_st = v.style(serum.surface_style(p, p.raised, 9.0, 10.0))
+        let qty_str = if e.food_id > 0 {
+            let u_lbl = if e.unit_mode == "serving" { "srv" } else { e.unit_mode }
+            "${heem.shared.format_x10(e.quantity_x10)} $u_lbl"
+        } else {
+            "quick"
+        }
+        let time_prefix = if e.logged_time.len() > 0u64 { "${e.logged_time} · " } else { "" }
+        let meta = "$time_prefix$qty_str · P ${heem.shared.format_x10(e.protein_x10)} · C ${heem.shared.format_x10(e.carbs_x10)} · F ${heem.shared.format_x10(e.fat_x10)}"
+
+        v.row("fde_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
+            v.col("fdec_$i", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                v.row("fdet_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    v.text("fden_$i", e.food_name, val_st)
+                    v.space()
+                    v.text("fdek_$i", "${e.calories}", accent_st)
+                }
+                v.text("fdem_$i", meta, lbl_st)
+            }
+            serum.components.button(mut v, "fded_$i", "×", serum.components.ButtonSpec { kind: .Ghost, size: .Sm }, p, .DeleteFoodLog(eid))
+        }
+    }
+}
+
+priv fn draw_food_picker(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
+    let title_st = v.style(ui.Style { font: font_semi(15.0), color: .Some(p.text) })
+    let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
+    let muted_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.muted) })
+    let val_st = v.style(ui.Style { font: font_semi(13.5), color: .Some(p.text) })
+    let accent_st = v.style(ui.Style { font: font_mono(11.5), color: .Some(p.accent) })
+    let err_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.danger) })
+    let f_st = v.style(field_style(p, p.border))
+
+    v.row("fp_hdr", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        serum.components.button(mut v, "fp_back", "← Food", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .CloseFoodPicker)
+        v.text("fp_title", "ADD FOOD", title_st)
+        v.space()
+        serum.components.button(
+            mut v,
+            "fp_cust",
+            if m.food_show_custom { "Close" } else { "+ Custom" },
+            serum.components.ButtonSpec { kind: .Ghost, size: .Sm },
+            p,
+            .ToggleFoodCustom,
+        )
+    }
+
+    if m.food_show_custom {
+        serum.components.card(mut v, "fp_ccard", "Create Custom Food", "Macros per serving (stored locally).", p) { mut v =>
+            let nspec = ui.FieldSpec { w: .Fill, h: .Fixed(36.0), font: .Some(font_body(13.0)), style: f_st }
+            let mspec = ui.FieldSpec { w: .Fill, h: .Fixed(36.0), font: .Some(font_mono(13.0)), style: f_st }
+            v.field("cf_name", "Food name", m.custom_food_name, nspec) { move t => Msg.SetCustomFoodName(move t) }
+            v.field("cf_brand", "Brand (optional)", m.custom_food_brand, nspec) { move t => Msg.SetCustomFoodBrand(move t) }
+            v.row("cf_sr", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                v.col("cf_slc", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("cf_sll", "SERVING LABEL", lbl_st)
+                    v.field("cf_sl", "1 bar", m.custom_food_serv_lbl, nspec) { move t => Msg.SetCustomFoodServingLabel(move t) }
+                }
+                v.col("cf_sgc", ui.Box { w: .Fixed(100.0), h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("cf_sgl", "GRAMS", lbl_st)
+                    v.field("cf_sg", "serv_g", m.custom_food_serv_g, mspec) { move t => Msg.SetCustomFoodServingGrams(move t) }
+                }
+            }
+            v.row("cf_mr", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                v.col("cf_kc", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("cf_kl", "KCAL", lbl_st)
+                    v.field("cf_k", "kcal", m.custom_food_kcal, mspec) { move t => Msg.SetCustomFoodKcal(move t) }
+                }
+                v.col("cf_pc", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("cf_pl", "P (G)", lbl_st)
+                    v.field("cf_p", "p", m.custom_food_prot, mspec) { move t => Msg.SetCustomFoodProt(move t) }
+                }
+                v.col("cf_cc", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("cf_cl", "C (G)", lbl_st)
+                    v.field("cf_c", "c", m.custom_food_carb, mspec) { move t => Msg.SetCustomFoodCarb(move t) }
+                }
+                v.col("cf_fc", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("cf_fl", "F (G)", lbl_st)
+                    v.field("cf_f", "f", m.custom_food_fat, mspec) { move t => Msg.SetCustomFoodFat(move t) }
+                }
+            }
+            serum.components.button(mut v, "cf_save", "Save Food", serum.components.ButtonSpec { kind: .Primary, size: .Md, fill: true }, p, .SubmitCustomFood)
+        }
+    }
+
+    // --- Selected Food Quantity Scaler Card ---
+    if m.food_selected is .Some(f) {
+        let qty = heem.shared.parse_x10(m.food_qty_text)
+        let grams = heem.shared.compute_grams_x10(f, qty, m.food_unit_mode)
+        let (sk, sp, sc, sf) = heem.shared.scale_food_macros(f, grams)
+
+        serum.components.card(mut v, "fp_sel_card", f.name, "${f.serving_label} · ${heem.shared.format_x10(f.serving_grams_x10)} g", p) { mut v =>
+            v.row("fp_units", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                draw_unit_chip("fpu_srv", "Serving", "serving", m.food_unit_mode == "serving", p, mut v)
+                draw_unit_chip("fpu_g", "Grams", "g", m.food_unit_mode == "g", p, mut v)
+                draw_unit_chip("fpu_oz", "oz", "oz", m.food_unit_mode == "oz", p, mut v)
+                v.space()
+                serum.components.button(mut v, "fpu_clr", "×", serum.components.ButtonSpec { kind: .Ghost, size: .Sm }, p, .ClearFoodSelection)
+            }
+            let qspec = ui.FieldSpec { w: .Fill, h: .Fixed(38.0), font: .Some(font_mono(15.0)), style: f_st }
+            v.field("fp_qty", "qty", m.food_qty_text, qspec) { move t => Msg.SetFoodQtyText(move t) }
+            v.text("fp_prev", "$sk kcal · P ${heem.shared.format_x10(sp)}g · C ${heem.shared.format_x10(sc)}g · F ${heem.shared.format_x10(sf)}g  (${heem.shared.format_x10(grams)}g)", accent_st)
+            serum.components.button(mut v, "fp_log", "Log Food", serum.components.ButtonSpec { kind: .Primary, size: .Lg, fill: true }, p, .SubmitFoodLog)
+        }
+    }
+
+    // --- Live Search Box ---
+    v.row("fp_srow", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+        let sspec = ui.FieldSpec { w: .Fill, h: .Fixed(36.0), font: .Some(font_body(13.0)), style: f_st }
+        v.field("fp_sinp", "Search foods or barcode...", m.food_search, sspec) { move t => Msg.SetFoodSearch(move t) }
+        serum.components.button(mut v, "fp_sgo", "Go", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .SearchFoodsNow)
+    }
+
+    if m.status_note.len() > 0u64 {
+        v.text("fp_err", m.status_note, err_st)
+    }
+
+    v.text("fp_rlbl", if m.food_search.trim().len() > 0u64 { "RESULTS" } else { "RECENT & STAPLES" }, lbl_st)
+
+    if m.food_results.len() == 0u64 {
+        serum.components.card(mut v, "fp_none", "", "", p) { mut v =>
+            v.text("fp_nt", "No matching foods. Try another search or tap + Custom to add it.", muted_st)
+        }
+        return
+    }
+
+    for i in 0u64..m.food_results.len() {
+        let f = m.food_results[i]
+        let fid = f.id
+        let (sk, sp, sc, sf) = heem.shared.scale_food_macros(f, f.serving_grams_x10)
+        let row_st = v.style(serum.interactive_surface_style(p, p.raised, p.text, 9.0, 10.0))
+        let sub = "$sk kcal · P ${heem.shared.format_x10(sp)} · C ${heem.shared.format_x10(sc)} · F ${heem.shared.format_x10(sf)} / ${f.serving_label}"
+        v.row("fpr_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
+            v.on_click(.SelectFoodItem(fid))
+            v.col("fprc_$i", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                v.text("fprn_$i", f.name, val_st)
+                v.text("fprs_$i", sub, lbl_st)
+            }
+            v.text("fprp_$i", "+", accent_st)
+        }
+    }
+}

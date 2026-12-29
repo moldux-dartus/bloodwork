@@ -9,6 +9,8 @@ const KEY_CACHED_TODAY = 'heem_cached_today'
 const KEY_SHOW_INFO = 'heem_show_info'
 const KEY_THEME_PACK = 'heem_theme_pack'
 const KEY_CACHED_BODYWEIGHT = 'heem_cached_bodyweight'
+const KEY_CACHED_FOOD_DAY = 'heem_cached_food_day'
+const KEY_CACHED_FOOD_14D = 'heem_cached_food_14d'
 
 function localTodayYmd() {
   const d = new Date()
@@ -16,6 +18,13 @@ function localTodayYmd() {
   const m = String(d.getMonth() + 1).padStart(2, '0')
   const day = String(d.getDate()).padStart(2, '0')
   return `${y}-${m}-${day}`
+}
+
+function localNowHm() {
+  const d = new Date()
+  const h = String(d.getHours()).padStart(2, '0')
+  const m = String(d.getMinutes()).padStart(2, '0')
+  return `${h}:${m}`
 }
 
 let serverUrl = ''
@@ -62,6 +71,9 @@ function initState(ui, triggerRender) {
     is_native: false,
     cached_bodyweight_json: readStorage(KEY_CACHED_BODYWEIGHT),
     today_date: localTodayYmd(),
+    cached_food_day_json: readStorage(KEY_CACHED_FOOD_DAY),
+    cached_food_14d_json: readStorage(KEY_CACHED_FOOD_14D),
+    now_time: localNowHm(),
   })
   const bytes = encoder.encode(payload)
   const allocLen = Math.max(bytes.length, 1)

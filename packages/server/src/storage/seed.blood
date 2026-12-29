@@ -108,8 +108,9 @@ pub fn seed_all_from_dir(seeds_dir: str) -> u64 needs { sql.Db, std.sys.Fs } fai
     let entries = std.sys.Fs.list(seeds_dir)?
     let files: Vec<str> = []
     for entry in entries {
-        if entry.name.ends_with(".json") {
-            files.push(entry.name.clone())
+        let name = entry.name
+        if name.ends_with(".json") && name != "foods_usda.json" && name != "foods_custom.json" && name != "bodyweight.json" {
+            files.push(name.clone())
         }
     }
     files.sort()

@@ -36,6 +36,36 @@ pub fn draw_programs(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         draw_schedule_view(m, sched, p, mut v)
         return
     }
+    if m.editing_exercise is .Some(_) {
+        draw_exercises(m, p, mut v)
+        return
+    }
+
+    // Sub-tab toggle: Programs | Exercises
+    v.row("prog_subtabs", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+        let is_prog = m.programs_sub_tab == .Programs
+        serum.components.button(
+            mut v,
+            "pst_prog",
+            "Programs",
+            serum.components.ButtonSpec { kind: if is_prog { .Primary } else { .Secondary }, size: .Sm, fill: true },
+            p,
+            .SetProgramsSubTab(.Programs),
+        )
+        serum.components.button(
+            mut v,
+            "pst_ex",
+            "Exercises",
+            serum.components.ButtonSpec { kind: if !is_prog { .Primary } else { .Secondary }, size: .Sm, fill: true },
+            p,
+            .SetProgramsSubTab(.Exercises),
+        )
+    }
+
+    if m.programs_sub_tab == .Exercises {
+        draw_exercises(m, p, mut v)
+        return
+    }
 
     let title_st = v.style(ui.Style { font: font_semi(15.5), color: .Some(p.text) })
     let meta_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.accent) })

@@ -81,8 +81,8 @@ priv fn draw_hist_workouts(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
             "No Workouts Yet",
             "Finish a training day to review or edit it here.",
             p,
-            .SelectTab(.Today),
-            "Go to Today",
+            .SelectTab(.Training),
+            "Go to Training",
         )
         return
     }
@@ -235,10 +235,10 @@ priv fn draw_hist_by_exercise(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>
             mut v,
             "he_empty",
             "No Rounds Logged",
-            "Complete a set on Today to log history here.",
+            "Complete a set on Training to log history here.",
             p,
-            .SelectTab(.Today),
-            "Go to Today",
+            .SelectTab(.Training),
+            "Go to Training",
         )
         return
     }

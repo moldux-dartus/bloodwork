@@ -1,0 +1,303 @@
+namespace heem.shared
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct NutritionGoalDto {
+    pub calories: i64 = 2400,
+    pub protein_x10: i64 = 1800,
+    pub carbs_x10: i64 = 2500,
+    pub fat_x10: i64 = 750,
+    pub updated_at: i64 = 0,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct FoodItemDto {
+    pub id: i64 = 0,
+    pub name: str,
+    pub brand: str = "",
+    pub barcode: str = "",
+    pub source: str = "custom",
+    pub serving_label: str = "100 g",
+    pub serving_grams_x10: i64 = 1000,
+    pub kcal_per_100g: i64 = 0,
+    pub protein_x10_per_100g: i64 = 0,
+    pub carbs_x10_per_100g: i64 = 0,
+    pub fat_x10_per_100g: i64 = 0,
+    pub use_count: i64 = 0,
+    pub last_used_at: i64 = 0,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct FoodLogEntryDto {
+    pub id: i64 = 0,
+    pub log_date: str,
+    pub logged_time: str = "",
+    pub food_id: i64 = 0,
+    pub food_name: str,
+    pub brand: str = "",
+    pub quantity_x10: i64 = 1000,
+    pub unit_mode: str = "g",
+    pub grams_x10: i64 = 1000,
+    pub calories: i64 = 0,
+    pub protein_x10: i64 = 0,
+    pub carbs_x10: i64 = 0,
+    pub fat_x10: i64 = 0,
+    pub notes: str = "",
+    pub logged_at: i64 = 0,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct FoodDayTotalsDto {
+    pub log_date: str,
+    pub calories: i64 = 0,
+    pub protein_x10: i64 = 0,
+    pub carbs_x10: i64 = 0,
+    pub fat_x10: i64 = 0,
+    pub entry_count: i64 = 0,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct FoodDayResDto {
+    pub log_date: str,
+    pub goal: NutritionGoalDto,
+    pub entries: Vec<FoodLogEntryDto>,
+    pub totals: FoodDayTotalsDto,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct FoodSummary14dDto {
+    pub end_date: str,
+    pub days: Vec<FoodDayTotalsDto>,
+    pub logged_days: i64 = 0,
+    pub avg_calories: i64 = 0,
+    pub avg_protein_x10: i64 = 0,
+    pub avg_carbs_x10: i64 = 0,
+    pub avg_fat_x10: i64 = 0,
+    pub total_calories: i64 = 0,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SaveNutritionGoalReqDto {
+    pub mutation_id: str = "",
+    pub calories: i64,
+    pub protein_x10: i64,
+    pub carbs_x10: i64,
+    pub fat_x10: i64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct CreateFoodItemReqDto {
+    pub mutation_id: str = "",
+    pub name: str,
+    pub brand: str = "",
+    pub barcode: str = "",
+    pub serving_label: str = "1 serving",
+    pub serving_grams_x10: i64 = 1000,
+    pub calories: i64 = 0,
+    pub protein_x10: i64 = 0,
+    pub carbs_x10: i64 = 0,
+    pub fat_x10: i64 = 0,
+    pub per_serving: bool = true,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct AddFoodLogReqDto {
+    pub mutation_id: str = "",
+    pub log_date: str = "",
+    pub logged_time: str = "",
+    pub food_id: i64 = 0,
+    pub food_name: str = "",
+    pub brand: str = "",
+    pub quantity_x10: i64 = 1000,
+    pub unit_mode: str = "g",
+    pub calories: i64 = 0,
+    pub protein_x10: i64 = 0,
+    pub carbs_x10: i64 = 0,
+    pub fat_x10: i64 = 0,
+    pub notes: str = "",
+}
+
+@derive(Eq, Show, std.Json)
+pub struct CopyFoodDayReqDto {
+    pub mutation_id: str = "",
+    pub from_date: str,
+    pub to_date: str,
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct CopyFoodDayResDto {
+    pub copied: i64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct FoodSeedItem {
+    pub name: str,
+    pub brand: str = "",
+    pub serving_label: str = "100 g",
+    pub serving_grams_x10: i64 = 1000,
+    pub kcal_per_100g: i64 = 0,
+    pub protein_x10_per_100g: i64 = 0,
+    pub carbs_x10_per_100g: i64 = 0,
+    pub fat_x10_per_100g: i64 = 0,
+}
+
+// --- Pure math & formatting helpers ---
+
+/// Parses a non-negative decimal string into tenths (e.g. `"180"` -> `1800`, `"180.5"` -> `1805`).
+pub fn parse_x10(raw: str) -> i64 {
+    let s = raw.trim()
+    if s.len() == 0u64 { return 0 }
+    let bytes: [u8] = s
+    if bytes[0u64] == 45u8 { return 0 }
+    let whole: i64 = 0
+    let frac: i64 = 0
+    let frac_digits: i64 = 0
+    let seen_dot = false
+    let saw_digit = false
+    for b in bytes {
+        if b == 46u8 {
+            if seen_dot { break }
+            seen_dot = true
+        } else if b >= 48u8 && b <= 57u8 {
+            let d = (b - 48u8).to_i64()
+            saw_digit = true
+            if !seen_dot {
+                if whole < 10_000_000 {
+                    whole = whole * 10 + d
+                }
+            } else if frac_digits == 0 {
+                frac = d
+                frac_digits = 1
+            } else if frac_digits == 1 {
+                if d >= 5 { frac += 1 }
+                frac_digits = 2
+            }
+        } else {
+            break
+        }
+    }
+    if !saw_digit { 0 } else { whole * 10 + frac }
+}
+
+/// Formats tenths cleanly without trailing `.0` (e.g. `1800` -> `"180"`, `1805` -> `"180.5"`).
+pub fn format_x10(v: i64) -> str {
+    let neg = v < 0
+    let abs_v = if neg { -v } else { v }
+    let whole = abs_v / 10
+    let frac = abs_v % 10
+    let sign = if neg && abs_v > 0 { "-" } else { "" }
+    if frac == 0 {
+        "$sign$whole"
+    } else {
+        "$sign$whole.$frac"
+    }
+}
+
+/// Formats an integer with ASCII thousands commas (e.g. `2400` -> `"2,400"`).
+pub fn format_kcal(v: i64) -> str {
+    let neg = v < 0
+    let abs_v = if neg { -v } else { v }
+    let sign = if neg && abs_v > 0 { "-" } else { "" }
+    if abs_v < 1000 {
+        return "$sign$abs_v"
+    }
+    let hi = abs_v / 1000
+    let lo = abs_v % 1000
+    let lo_s = if lo < 10 {
+        "00$lo"
+    } else if lo < 100 {
+        "0$lo"
+    } else {
+        "$lo"
+    }
+    "$sign$hi,$lo_s"
+}
+
+/// Converts a quantity in `"g"`, `"oz"`, or `"serving"` into tenths of a gram.
+pub fn compute_grams_x10(food: FoodItemDto, quantity_x10: i64, unit_mode: str) -> i64 {
+    if quantity_x10 <= 0 { return 0 }
+    match unit_mode {
+        "serving" => {
+            let sg = if food.serving_grams_x10 > 0 { food.serving_grams_x10 } else { 1000 }
+            (quantity_x10 * sg + 5) / 10
+        }
+        "oz" => (quantity_x10 * 2835 + 50) / 100,
+        _ => quantity_x10,
+    }
+}
+
+/// Scales per-100g nutrition values to `grams_x10`, returning `(kcal, protein_x10, carbs_x10, fat_x10)`.
+pub fn scale_food_macros(food: FoodItemDto, grams_x10: i64) -> (i64, i64, i64, i64) {
+    if grams_x10 <= 0 { return (0, 0, 0, 0) }
+    let kcal = (food.kcal_per_100g * grams_x10 + 500) / 1000
+    let prot = (food.protein_x10_per_100g * grams_x10 + 500) / 1000
+    let carb = (food.carbs_x10_per_100g * grams_x10 + 500) / 1000
+    let fat = (food.fat_x10_per_100g * grams_x10 + 500) / 1000
+    (kcal, prot, carb, fat)
+}
+
+/// Sums daily nutrition totals across all logged entries for `log_date`.
+pub fn compute_day_totals(log_date: str, entries: [FoodLogEntryDto]) -> FoodDayTotalsDto {
+    let kcal: i64 = 0
+    let prot: i64 = 0
+    let carb: i64 = 0
+    let fat: i64 = 0
+    let count: i64 = 0
+    for e in entries {
+        kcal += e.calories
+        prot += e.protein_x10
+        carb += e.carbs_x10
+        fat += e.fat_x10
+        count += 1
+    }
+    FoodDayTotalsDto {
+        log_date: log_date.clone(),
+        calories: kcal,
+        protein_x10: prot,
+        carbs_x10: carb,
+        fat_x10: fat,
+        entry_count: count,
+    }
+}
+
+/// Computes the 14-day review summary averaging only over days with at least one entry.
+pub fn compute_14d_summary(end_date: str, daily: [FoodDayTotalsDto]) -> FoodSummary14dDto {
+    let logged_days: i64 = 0
+    let sum_kcal: i64 = 0
+    let sum_p: i64 = 0
+    let sum_c: i64 = 0
+    let sum_f: i64 = 0
+    let out_days: Vec<FoodDayTotalsDto> = []
+    for d in daily {
+        if d.entry_count > 0 {
+            logged_days += 1
+            sum_kcal += d.calories
+            sum_p += d.protein_x10
+            sum_c += d.carbs_x10
+            sum_f += d.fat_x10
+        }
+        out_days.push(d.clone())
+    }
+    let avg_kcal = if logged_days > 0 { (sum_kcal + logged_days / 2) / logged_days } else { 0 }
+    let avg_p = if logged_days > 0 { (sum_p + logged_days / 2) / logged_days } else { 0 }
+    let avg_c = if logged_days > 0 { (sum_c + logged_days / 2) / logged_days } else { 0 }
+    let avg_f = if logged_days > 0 { (sum_f + logged_days / 2) / logged_days } else { 0 }
+    FoodSummary14dDto {
+        end_date: end_date.clone(),
+        days: out_days,
+        logged_days,
+        avg_calories: avg_kcal,
+        avg_protein_x10: avg_p,
+        avg_carbs_x10: avg_c,
+        avg_fat_x10: avg_f,
+        total_calories: sum_kcal,
+    }
+}
+
+/// Shifts a valid `YYYY-MM-DD` date by `delta_days`. Falls back to trimmed input if invalid.
+pub fn shift_ymd(ymd: str, delta_days: i64) -> str {
+    if parse_ymd_to_epoch_days(ymd) is .Some(d) {
+        epoch_days_to_ymd(d + delta_days)
+    } else {
+        ymd.trim()
+    }
+}

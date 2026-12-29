@@ -81,6 +81,9 @@ pub fn draw_bodyweight(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     // --- Top: Bodyweight Graph (Raw Dotted + 7-Day Moving Avg Solid + Pulsing Glow Dot) ---
     draw_bw_graph_card(m, all_pts.view_of(), p, mut v)
 
+    // --- 14-Day Nutrition Review (Calories & Macros alongside Bodyweight Trend) ---
+    draw_nutrition_14d_card(m, p, mut v)
+
     // --- Middle: Entry Dialogue (prepopulated with last weight & today's date) ---
     let (step_hv, step_pr) = serum.hover_pair(p.surface, p.text)
     let step_st = v.style(ui.Style {
@@ -543,6 +546,104 @@ priv fn draw_bw_graph_card(
                     }
                 }
             }
+        }
+    }
+}
+
+priv fn draw_nutrition_14d_card(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
+    let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
+    let stat_st = v.style(ui.Style { font: font_mono(18.0), color: .Some(p.text) })
+    let avg_st = v.style(ui.Style { font: font_mono(12.5), color: .Some(p.muted) })
+    let muted_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.muted) })
+
+    let s14 = m.food_14d
+    let logged = s14.logged_days
+    let goal_kcal = if m.food_goal.calories > 0 { m.food_goal.calories } else { 2400 }
+
+    serum.components.card(mut v, "bw_n14_card", "", "", p) { mut v =>
+        v.row("bw_n14_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+            v.text("bw_n14_lbl", "14-DAY NUTRITION", lbl_st)
+            v.space()
+            serum.components.badge(mut v, "bw_n14_bdg", "$logged/14 days", if logged >= 10 { .Ok } else { .Neutral }, p)
+        }
+
+        if logged == 0 {
+            v.text("bw_n14_empty", "Log meals in the Food tab to review 14-day energy intake alongside your weight trend.", muted_st)
+            return
+        }
+
+        v.row("bw_n14_stats", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 14.0 }) { mut v =>
+            v.col("bw_n14_kc", ui.Box { w: .Hug, h: .Hug, gap: 1.0 }) { mut v =>
+                v.text("bw_n14_kl", "AVG KCAL", lbl_st)
+                v.text("bw_n14_kv", heem.shared.format_kcal(s14.avg_calories), stat_st)
+            }
+            v.col("bw_n14_mc", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+                v.text("bw_n14_ml", "AVG P / C / F", lbl_st)
+                v.text("bw_n14_mv", "${heem.shared.format_x10(s14.avg_protein_x10)}g · ${heem.shared.format_x10(s14.avg_carbs_x10)}g · ${heem.shared.format_x10(s14.avg_fat_x10)}g", avg_st)
+            }
+        }
+
+        let max_kcal = goal_kcal
+        for d in s14.days {
+            if d.calories > max_kcal { max_kcal = d.calories }
+        }
+        let ceiling: f32 = ((max_kcal + 250).to_f32())
+        let vp_w = v.width()
+        let cw: f32 = if vp_w > 324.0 { vp_w - 64.0 } else { 260.0 }
+        let ch: f32 = 72.0
+        let pad_b: f32 = 8.0
+        let pad_t: f32 = 8.0
+        let plot_h = ch - pad_t - pad_b
+        let days_draw = s14.days.clone()
+        let bar_col = p.accent.with_alpha(0.85)
+        let empty_col = p.border.with_alpha(0.35)
+        let goal_col = p.muted.with_alpha(0.65)
+        let axis_col = p.border.with_alpha(0.75)
+
+        v.row("bw_n14_cvw", ui.Box { w: .Fill, h: .Hug, justify: .Center }) { mut v =>
+            v.canvas_static("bw_n14_cv", ui.Size { w: cw, h: ch }) { mut c =>
+                let base_y = pad_t + plot_h
+                c.line(ui.canvas.Pt.new(0.0, base_y), ui.canvas.Pt.new(cw, base_y), ui.canvas.StrokeStyle { width: 1.0, ink: axis_col })
+
+                let gy = base_y - (goal_kcal.to_f32() / ceiling) * plot_h
+                c.line(ui.canvas.Pt.new(0.0, gy), ui.canvas.Pt.new(cw, gy), ui.canvas.StrokeStyle {
+                    width: 1.2,
+                    ink: goal_col,
+                    dash_period: 6.0,
+                    dash_duty: 0.45,
+                    caps: 16u32,
+                })
+
+                let dn = days_draw.len()
+                if dn > 0u64 {
+                    let slot_w = cw / dn.to_f32()
+                    let bw = if slot_w > 8.0 { slot_w * 0.56 } else { 4.0 }
+                    for i in 0u64..dn {
+                        let d = days_draw[i]
+                        let cx = (i.to_f32() + 0.5) * slot_w
+                        if d.entry_count > 0 && d.calories > 0 {
+                            let h = (d.calories.to_f32() / ceiling) * plot_h
+                            let top_y = base_y - h
+                            c.line(ui.canvas.Pt.new(cx, base_y - 1.0), ui.canvas.Pt.new(cx, top_y), ui.canvas.StrokeStyle {
+                                width: bw,
+                                ink: bar_col,
+                                caps: 0u32,
+                            })
+                        } else {
+                            c.line(ui.canvas.Pt.new(cx, base_y - 1.0), ui.canvas.Pt.new(cx, base_y - 3.0), ui.canvas.StrokeStyle {
+                                width: bw,
+                                ink: empty_col,
+                                caps: 0u32,
+                            })
+                        }
+                    }
+                }
+            }
+        }
+        v.row("bw_n14_ft", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+            v.text("bw_n14_gl", "⋯ Goal: ${heem.shared.format_kcal(goal_kcal)} kcal", lbl_st)
+            v.space()
+            v.text("bw_n14_tot", "${heem.shared.format_kcal(s14.total_calories)} total", lbl_st)
         }
     }
 }

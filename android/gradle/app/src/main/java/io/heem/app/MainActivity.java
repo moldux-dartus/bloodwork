@@ -47,6 +47,8 @@ public final class MainActivity extends Activity {
     private static final String KEY_SHOW_INFO = "heem_show_info";
     private static final String KEY_THEME_PACK = "heem_theme_pack";
     private static final String KEY_CACHED_BODYWEIGHT = "heem_cached_bodyweight";
+    private static final String KEY_CACHED_FOOD_DAY = "heem_cached_food_day";
+    private static final String KEY_CACHED_FOOD_14D = "heem_cached_food_14d";
     private static final String DEFAULT_SERVER_URL = "";
 
     private static final int EV_HTTP_RESP = 1001;
@@ -110,6 +112,9 @@ public final class MainActivity extends Activity {
                 init.put("is_native", true);
                 init.put("cached_bodyweight_json", prefs.getString(KEY_CACHED_BODYWEIGHT, ""));
                 init.put("today_date", new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()));
+                init.put("cached_food_day_json", prefs.getString(KEY_CACHED_FOOD_DAY, ""));
+                init.put("cached_food_14d_json", prefs.getString(KEY_CACHED_FOOD_14D, ""));
+                init.put("now_time", new SimpleDateFormat("HH:mm", Locale.US).format(new Date()));
                 bloodView.postEvent(EV_INIT_STATE, init.toString().getBytes(StandardCharsets.UTF_8));
                 bloodView.requestFrame();
             } catch (Exception ignored) {

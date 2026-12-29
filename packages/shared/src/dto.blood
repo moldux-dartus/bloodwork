@@ -215,14 +215,6 @@ pub struct SaveSessionReqDto {
 }
 
 @derive(Eq, Show, std.Json)
-pub struct SaveSessionResDto {
-    pub workout_log_id: i64,
-    pub session_id: i64,
-    pub duplicate: bool,
-    pub summary: str,
-}
-
-@derive(Eq, Show, std.Json)
 pub struct SaveWorkoutContextReqDto {
     pub mutation_id: str,
     pub run_id: i64,
@@ -243,14 +235,6 @@ pub struct CompleteDayReqDto {
     pub has_context: bool = false,
     pub tags: Vec<str> = [],
     pub notes: str = "",
-}
-
-@derive(Copy, Eq, Show, std.Json)
-pub struct CompleteWorkoutResDto {
-    pub workout_log_id: i64,
-    pub next_rel_day: i64,
-    pub next_cycle_number: i64,
-    pub duplicate: bool,
 }
 
 @derive(Eq, Show, std.Json)

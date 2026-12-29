@@ -207,12 +207,24 @@ pub fn heem_poll_cmd(handle: u64, mut out: [u8]) -> u32 {
     ret
 }
 
+priv fn decode_utf8_opt(bytes: [u8]) -> Option<str> {
+    try {
+        .Some(std.text.from_utf8_slice(bytes)?)
+    } catch {
+        std.Malformed => .None,
+    }
+}
+
 /// Delivers an HTTP response from JS `fetch()` back into AppModel.
 @export("heem_deliver_http")
 pub fn heem_deliver_http(handle: u64, req_id: u64, ok: u32, status: u32, body: [u8]) -> u32 {
     let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
-    let text = try { std.text.from_utf8_slice(body)? } catch { std.Malformed => "" }
-    heem.ui.apply_http_response(mut slot.model, req_id.to_i64(), ok != 0u32, status.to_i64(), text)
+    if decode_utf8_opt(body) is .Some(text) {
+        heem.ui.apply_http_response(mut slot.model, req_id.to_i64(), ok != 0u32, status.to_i64(), text)
+    } else {
+        heem.ui.apply_http_response(mut slot.model, req_id.to_i64(), false, status.to_i64(), "")
+        slot.model.status_note = "Malformed UTF-8 in server response"
+    }
     slot.surface.win.invalidate()
     std.hot.box_put<Slot>(handle, move slot)
     1u32
@@ -221,24 +233,15 @@ pub fn heem_deliver_http(handle: u64, req_id: u64, ok: u32, status: u32, body: [
 @export("heem_init_state")
 pub fn heem_init_state(handle: u64, payload: [u8]) -> u32 {
     let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
-    let text = try { std.text.from_utf8_slice(payload)? } catch { std.Malformed => "" }
-    if text.len() > 0 {
+    if decode_utf8_opt(payload) is .Some(text) && text.len() > 0 {
         try {
             let init = std.json.decode<heem.ui.InitStateDto>(text)?
-            slot.model.apply_init_state(
-                init.seed,
-                init.server_url,
-                init.outbox_json,
-                init.cached_today_json,
-                init.show_info,
-                init.theme_pack,
-                init.is_native,
-                init.cached_bodyweight_json,
-                init.today_date,
-            )
+            slot.model.apply_init_state(init)
             slot.surface.win.invalidate()
         } catch {
-            std.json.Bad { .. } => {},
+            std.json.Bad { .. } => {
+                slot.model.status_note = "Could not load saved state"
+            },
         }
     }
     std.hot.box_put<Slot>(handle, move slot)

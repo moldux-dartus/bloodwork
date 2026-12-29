@@ -1,28 +1,5 @@
 namespace heem.ui
 
-priv fn sched_contains_ci(haystack: str, needle: str) -> bool {
-    let q = needle.trim()
-    if q.len() == 0 { return true }
-    let hn = haystack.len()
-    let qn = q.len()
-    if qn > hn { return false }
-    for start in 0u64..(hn - qn + 1) {
-        let matched = true
-        for j in 0u64..qn {
-            let hb = haystack.byte(start + j)
-            let qb = q.byte(j)
-            let hl = if hb >= 65u8 && hb <= 90u8 { hb + 32u8 } else { hb }
-            let ql = if qb >= 65u8 && qb <= 90u8 { qb + 32u8 } else { qb }
-            if hl != ql {
-                matched = false
-                break
-            }
-        }
-        if matched { return true }
-    }
-    false
-}
-
 priv fn truncate_words(s: str, max_len: u64) -> str {
     let clean = s.trim()
     if clean.len() <= max_len { return clean }
@@ -257,7 +234,7 @@ priv fn draw_sched_picker(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
             if shown >= 25 { break }
             let ex = m.exercises[i]
             let mus_ok = m.sched_picker_muscle == "All" || ex.primary_muscle == m.sched_picker_muscle
-            let q_ok = sched_contains_ci(ex.name, m.sched_picker_search)
+            let q_ok = heem.shared.contains_ci(ex.name, m.sched_picker_search)
             if mus_ok && q_ok {
                 shown += 1
                 let eid = ex.id

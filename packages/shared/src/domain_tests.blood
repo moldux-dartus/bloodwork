@@ -275,3 +275,16 @@ test "bodyweight date math, leap years, 7-day moving average, and CSV parsing" {
     assert format_axis_date(d1, true) == "Dec '26"
     assert compute_bw_x_ticks(d1, d1).len() == 1
 }
+
+test "LoadMode.label and case-insensitive substring search" {
+    assert LoadMode.External.label() == "Weighted"
+    assert LoadMode.Bodyweight.label() == "Bodyweight"
+    assert LoadMode.Assisted.label() == "Assisted"
+
+    assert contains_ci("Flat Dumbbell Press", "")
+    assert contains_ci("Flat Dumbbell Press", "   ")
+    assert contains_ci("Flat Dumbbell Press", "dumbbell")
+    assert contains_ci("Flat Dumbbell Press", "  PRESS ")
+    assert !contains_ci("Flat Dumbbell Press", "squat")
+    assert !contains_ci("RDL", "romanian deadlift")
+}

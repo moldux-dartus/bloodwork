@@ -9,7 +9,12 @@ test "AppModel full Milestone 1 logging, offline queue, swap, settings, and head
     assert m.pending_cmds.len() == 6
 
     // Hydrate cached Today + show_info via apply_init_state
-    m.apply_init_state("test1", "http://heem.local:8083", "", sample_today_json(), "1")
+    m.apply_init_state(InitStateDto {
+        seed: "test1",
+        server_url: "http://heem.local:8083",
+        cached_today_json: sample_today_json(),
+        show_info: "1",
+    })
     assert m.server_url == "http://heem.local:8083"
     assert m.show_info
     assert m.cards.len() == 1
@@ -103,7 +108,12 @@ test "AppModel full Milestone 1 logging, offline queue, swap, settings, and head
 
 test "Milestone 2 cardio timer, history modes, past workout editing, and headless dial render" {
     let m = AppModel.new("")
-    m.apply_init_state("m2", "http://heem.local:8083", "", sample_today_json(), "0")
+    m.apply_init_state(InitStateDto {
+        seed: "m2",
+        server_url: "http://heem.local:8083",
+        cached_today_json: sample_today_json(),
+        show_info: "0",
+    })
     m.pending_cmds = []
 
     // Seed cardio protocols response
@@ -178,7 +188,12 @@ test "Milestone 2 cardio timer, history modes, past workout editing, and headles
 
 test "Milestone 3 exercises editor, program schedule editor, and headless render" {
     let m = AppModel.new("")
-    m.apply_init_state("m3", "http://heem.local:8083", "", sample_today_json(), "0")
+    m.apply_init_state(InitStateDto {
+        seed: "m3",
+        server_url: "http://heem.local:8083",
+        cached_today_json: sample_today_json(),
+        show_info: "0",
+    })
     m.pending_cmds = []
 
     // Seed exercise catalog
@@ -242,7 +257,13 @@ test "SerumUI theme packs, title shortening, category dropdown, and two-step ski
     assert short_program_title("PHAT (Power Hypertrophy Adaptive Training)", 32u64) == "PHAT"
 
     let m = AppModel.new("")
-    m.apply_init_state("sr", "http://heem.local:8083", "", sample_today_json(), "0", "ember")
+    m.apply_init_state(InitStateDto {
+        seed: "sr",
+        server_url: "http://heem.local:8083",
+        cached_today_json: sample_today_json(),
+        show_info: "0",
+        theme_pack: "ember",
+    })
     assert m.theme_pack == "ember"
 
     // Two-step destructive skip guard
@@ -286,7 +307,13 @@ test "SerumUI theme packs, title shortening, category dropdown, and two-step ski
 
 test "Rest timer, wall-clock cardio sync, keep_screen_on, haptic, and back stack" {
     let m = AppModel.new("")
-    m.apply_init_state("rt", "http://heem.local:8083", "", sample_today_json(), "0", "crimson")
+    m.apply_init_state(InitStateDto {
+        seed: "rt",
+        server_url: "http://heem.local:8083",
+        cached_today_json: sample_today_json(),
+        show_info: "0",
+        theme_pack: "crimson",
+    })
     let protos_json = r#"[{"id":2,"slug":"hiit-simple","name":"Simple HIIT","kind":"hiit","description":"Classic HIIT","phases_json":"[{\"kind\":\"warmup\",\"label\":\"Warm-Up\",\"duration_sec\":10}]","is_builtin":true}]"#
     apply_http_response(mut m, m.pending_cardio_protos_id, true, 200, protos_json)
     m.pending_cmds = []
@@ -368,7 +395,12 @@ test "Rest timer, wall-clock cardio sync, keep_screen_on, haptic, and back stack
 
 test "Native first-run server onboarding and auto-flush on reconnect" {
     let m = AppModel.new("")
-    m.apply_init_state("onb", "", "", "", "0", "crimson", true)
+    m.apply_init_state(InitStateDto {
+        seed: "onb",
+        show_info: "0",
+        theme_pack: "crimson",
+        is_native: true,
+    })
     assert m.needs_server_setup()
     assert m.pending_cmds.len() == 0
 
@@ -408,7 +440,11 @@ test "Native first-run server onboarding and auto-flush on reconnect" {
 
 test "Exercises Notes toggle keeps routine coaching notes and personal notes" {
     let m = AppModel.new("")
-    m.apply_init_state("nt", "", "", "", "0", "crimson", false)
+    m.apply_init_state(InitStateDto {
+        seed: "nt",
+        show_info: "0",
+        theme_pack: "crimson",
+    })
     m.exercises = [
         heem.shared.ExerciseCatalogDto {
             id: 1,
@@ -471,7 +507,13 @@ test "Exercises Notes toggle keeps routine coaching notes and personal notes" {
 
 test "Bodyweight tracking: pre-populate, step, save, delete, import, and pulsing graph render" {
     let m = AppModel.new("")
-    m.apply_init_state("bw1", "http://heem.local:8083", "", "", "0", "crimson", false, "", "2026-12-29")
+    m.apply_init_state(InitStateDto {
+        seed: "bw1",
+        server_url: "http://heem.local:8083",
+        show_info: "0",
+        theme_pack: "crimson",
+        today_date: "2026-12-29",
+    })
     m.pending_cmds = []
     assert m.bw_date_text == "2026-12-29"
 

@@ -1,28 +1,5 @@
 namespace heem.ui
 
-priv fn hist_contains_ci(haystack: str, needle: str) -> bool {
-    let q = needle.trim()
-    if q.len() == 0 { return true }
-    let hn = haystack.len()
-    let qn = q.len()
-    if qn > hn { return false }
-    for start in 0u64..(hn - qn + 1) {
-        let matched = true
-        for j in 0u64..qn {
-            let hb = haystack.byte(start + j)
-            let qb = q.byte(j)
-            let hl = if hb >= 65u8 && hb <= 90u8 { hb + 32u8 } else { hb }
-            let ql = if qb >= 65u8 && qb <= 90u8 { qb + 32u8 } else { qb }
-            if hl != ql {
-                matched = false
-                break
-            }
-        }
-        if matched { return true }
-    }
-    false
-}
-
 pub fn draw_history(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     let hdr_st = v.style(ui.Style { font: font_semi(15.0), color: .Some(p.text) })
     v.row("hist_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
@@ -237,7 +214,7 @@ priv fn draw_hist_by_exercise(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>
             if shown >= 8 { break }
             let ex = m.exercises[i]
             let mus_ok = m.history_muscle == "All" || ex.primary_muscle == m.history_muscle
-            let q_ok = hist_contains_ci(ex.name, m.history_search)
+            let q_ok = heem.shared.contains_ci(ex.name, m.history_search)
             if mus_ok && q_ok {
                 shown += 1
                 let active = ex.id == m.history_exercise_id

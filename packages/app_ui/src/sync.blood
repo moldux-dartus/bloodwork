@@ -1,0 +1,686 @@
+namespace heem.ui
+
+pub fn enqueue_initial_sync(mut m: AppModel) {
+    m.sync_status = .Checking
+    let h_id = next_id(mut m)
+    let t_id = next_id(mut m)
+    let p_id = next_id(mut m)
+    let e_id = next_id(mut m)
+    let c_id = next_id(mut m)
+    let bw_id = next_id(mut m)
+    m.pending_health_id = h_id
+    m.pending_today_id = t_id
+    m.pending_programs_id = p_id
+    m.pending_exercises_id = e_id
+    m.pending_cardio_protos_id = c_id
+    m.pending_bw_id = bw_id
+    push_http_get(mut m, h_id, "/api/health")
+    push_http_get(mut m, t_id, "/api/today")
+    push_http_get(mut m, p_id, "/api/programs")
+    push_http_get(mut m, e_id, "/api/exercises")
+    push_http_get(mut m, c_id, "/api/cardio/protocols")
+    push_http_get(mut m, bw_id, "/api/bodyweight?limit=365")
+}
+
+priv fn enqueue_bw_refresh(mut m: AppModel) {
+    let bw_id = next_id(mut m)
+    m.pending_bw_id = bw_id
+    push_http_get(mut m, bw_id, "/api/bodyweight?limit=365")
+}
+
+priv fn apply_bodyweight_rows(mut m: AppModel, move rows: Vec<heem.shared.BodyweightEntryDto>) {
+    m.bw_entries = rows
+    if !m.bw_weight_dirty && m.bw_entries.len() > 0 {
+        let best_i: u64 = 0u64
+        for i in 1u64..m.bw_entries.len() {
+            if m.bw_entries[i].measured_date > m.bw_entries[best_i].measured_date {
+                best_i = i
+            }
+        }
+        m.bw_weight_text = heem.shared.format_bw_x100(m.bw_entries[best_i].weight_x100)
+    }
+}
+
+priv fn persist_bw_cache(mut m: AppModel) {
+    let encoded = std.json.encode(m.bw_entries)
+    push_save_storage(mut m, STORAGE_KEY_CACHED_BODYWEIGHT, encoded)
+}
+
+priv fn enqueue_history_refresh(mut m: AppModel) {
+    let rw_id = next_id(mut m)
+    let cl_id = next_id(mut m)
+    m.pending_recent_workouts_id = rw_id
+    m.pending_cardio_logs_id = cl_id
+    push_http_get(mut m, rw_id, "/api/workouts/recent?limit=30")
+    push_http_get(mut m, cl_id, "/api/cardio/logs?limit=50")
+}
+
+priv fn default_liss_phases() -> Vec<heem.shared.CardioPhaseSpec> {
+    [heem.shared.CardioPhaseSpec {
+        kind: "steady",
+        label: "Steady State",
+        duration_sec: 1800,
+        hint: "20-40m · 130-140 HR · RPE 3-4",
+    }]
+}
+
+priv fn load_protocol_into_editor(mut m: AppModel, proto: heem.shared.CardioProtocolDto) {
+    if m.cardio_running {
+        push_keep_screen_on(mut m, false)
+    }
+    m.cardio_protocol_id = proto.id
+    m.cardio_protocol_name = proto.name.clone()
+    m.cardio_kind = proto.kind.clone()
+    m.cardio_running = false
+    m.cardio_anchor_ns = 0u64
+    m.cardio_elapsed_sec = 0
+    m.cardio_timer_gen += 1
+    let parsed: Vec<heem.shared.CardioPhaseSpec> = try {
+        std.json.decode<Vec<heem.shared.CardioPhaseSpec>>(proto.phases_json)?
+    } catch {
+        std.json.Bad { .. } => default_liss_phases(),
+    }
+    m.cardio_phases = if parsed.len() > 0 { parsed } else { default_liss_phases() }
+}
+
+priv fn enqueue_today_reload(mut m: AppModel) {
+    let t_id = next_id(mut m)
+    m.pending_today_id = t_id
+    push_http_get(mut m, t_id, "/api/today")
+}
+
+priv fn next_id(mut m: AppModel) -> i64 {
+    let id = m.next_req_id
+    m.next_req_id += 1
+    id
+}
+
+priv fn next_mut_id(mut m: AppModel) -> str {
+    let seq = m.next_mut_seq
+    m.next_mut_seq += 1
+    "${m.session_seed}-${seq}"
+}
+
+priv fn push_http_get(mut m: AppModel, req_id: i64, target: str) {
+    m.pending_cmds.push(PlatformCmd {
+        kind: "http_req",
+        req_id,
+        method: "GET",
+        target: target.clone(),
+        body: "",
+    })
+}
+
+priv fn push_save_storage(mut m: AppModel, key: str, value: str) {
+    m.pending_cmds.push(PlatformCmd {
+        kind: "save_storage",
+        req_id: 0,
+        method: "",
+        target: key.clone(),
+        body: value.clone(),
+    })
+}
+
+priv fn push_keep_screen_on(mut m: AppModel, on: bool) {
+    m.pending_cmds.push(PlatformCmd {
+        kind: "keep_screen_on",
+        req_id: 0,
+        method: "",
+        target: if on { "1" } else { "0" },
+        body: "",
+    })
+}
+
+priv fn push_haptic(mut m: AppModel, style: str) {
+    m.pending_cmds.push(PlatformCmd {
+        kind: "haptic",
+        req_id: 0,
+        method: "",
+        target: style.clone(),
+        body: "",
+    })
+}
+
+priv fn push_rest_notif(mut m: AppModel, secs: i64, label: str) {
+    m.pending_cmds.push(PlatformCmd {
+        kind: "schedule_rest_notif",
+        req_id: 0,
+        method: "",
+        target: "$secs",
+        body: label.clone(),
+    })
+}
+
+priv fn push_cancel_rest_notif(mut m: AppModel) {
+    m.pending_cmds.push(PlatformCmd {
+        kind: "cancel_rest_notif",
+        req_id: 0,
+        method: "",
+        target: "",
+        body: "",
+    })
+}
+
+
+priv fn start_rest_timer(mut m: AppModel, move cmds: ui.Cmds<Msg>, secs: i64, label: str) -> ui.Cmds<Msg> {
+    let dur = if secs < 15 { 15 } else if secs > 600 { 600 } else { secs }
+    m.rest_total_sec = dur
+    m.rest_rem_sec = dur
+    m.rest_label = label.clone()
+    m.rest_running = true
+    m.rest_timer_gen += 1u64
+    m.rest_end_ns = if m.now_ns > 0u64 { m.now_ns + dur.to_u64() * 1_000_000_000u64 } else { 0u64 }
+    push_rest_notif(mut m, dur, m.rest_label.clone())
+    let g = m.rest_timer_gen
+    cmds.after(std.time.Duration { ns: 1_000_000_000 }, .RestTick(g))
+    move cmds
+}
+
+priv fn persist_outbox(mut m: AppModel) {
+    let encoded = std.json.encode(m.outbox)
+    push_save_storage(mut m, STORAGE_KEY_OUTBOX, encoded)
+}
+
+priv fn enqueue_mutation(mut m: AppModel, spec: MutationSpec) {
+    let mut_id = next_mut_id(mut m)
+    let item = QueuedMutation {
+        mutation_id: mut_id,
+        method: spec.method.clone(),
+        path: spec.path.clone(),
+        body: spec.body.clone(),
+        coalesce_key: spec.coalesce_key.clone(),
+        reload_after: spec.reload_after,
+    }
+
+    // Coalesce pending (not yet in-flight) mutations with the same key.
+    let start_idx: u64 = if m.inflight_mut_req_id != 0 { 1u64 } else { 0u64 }
+    let replaced = false
+    if spec.coalesce_key.len() > 0 && m.outbox.len() > start_idx {
+        for i in start_idx..m.outbox.len() {
+            if m.outbox[i].coalesce_key == spec.coalesce_key {
+                m.outbox[i] = item.clone()
+                replaced = true
+                break
+            }
+        }
+    }
+    if !replaced {
+        m.outbox.push(move item)
+    }
+    persist_outbox(mut m)
+    pump_outbox(mut m)
+}
+
+pub fn pump_outbox(mut m: AppModel) {
+    if m.inflight_mut_req_id != 0 || m.outbox.len() == 0 {
+        return
+    }
+    let req_id = next_id(mut m)
+    m.inflight_mut_req_id = req_id
+    let head = m.outbox[0]
+    m.pending_cmds.push(PlatformCmd {
+        kind: "http_req",
+        req_id,
+        method: head.method.clone(),
+        target: head.path.clone(),
+        body: head.body.clone(),
+    })
+}
+
+
+pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, body: str) {
+    // Handle queued offline mutation responses first.
+    if m.inflight_mut_req_id != 0 && req_id == m.inflight_mut_req_id {
+        m.inflight_mut_req_id = 0
+        if ok && status >= 200 && status < 300 {
+            let reload = if m.outbox.len() > 0 { m.outbox[0].reload_after } else { false }
+            let _ = pop_first(mut m.outbox)
+            persist_outbox(mut m)
+            m.sync_status = .Synced
+            m.status_note = ""
+            if m.outbox.len() > 0 {
+                pump_outbox(mut m)
+            } else if reload {
+                enqueue_today_reload(mut m)
+                enqueue_history_refresh(mut m)
+                enqueue_bw_refresh(mut m)
+                let e_id = next_id(mut m)
+                m.pending_exercises_id = e_id
+                push_http_get(mut m, e_id, "/api/exercises")
+                if m.schedule_slug.len() > 0 && m.schedule.is_some() {
+                    let s_id = next_id(mut m)
+                    m.pending_schedule_id = s_id
+                    push_http_get(mut m, s_id, "/api/programs/${m.schedule_slug}/schedule")
+                }
+                if m.editing_exercise is .Some(det) {
+                    let d_id = next_id(mut m)
+                    m.pending_ex_detail_id = d_id
+                    push_http_get(mut m, d_id, "/api/exercises/${det.exercise.id}")
+                }
+            }
+        } else if ok && status >= 400 && status < 500 {
+            let _ = pop_first(mut m.outbox)
+            persist_outbox(mut m)
+            m.status_note = "Rejected write (HTTP $status)"
+            pump_outbox(mut m)
+        } else {
+            m.sync_status = .Offline
+            m.status_note = if ok { "Server error HTTP $status — queued" } else { "Offline — saved to queue" }
+        }
+        return
+    }
+
+    if !ok || status < 200 || status >= 300 {
+        m.sync_status = .Offline
+        if m.cards.len() == 0 {
+            m.status_note = if ok { "Server returned HTTP $status" } else { "Offline — could not reach server" }
+        }
+        return
+    }
+
+    if req_id == m.pending_health_id {
+        try {
+            let h = std.json.decode<heem.shared.HealthDto>(body)?
+            m.health_version = h.version
+            m.sync_status = .Synced
+            pump_outbox(mut m)
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Invalid /api/health JSON" },
+        }
+        return
+    }
+    if req_id == m.pending_today_id {
+        try {
+            let day = std.json.decode<heem.shared.ActiveDayDto>(body)?
+            apply_active_day(mut m, day)
+            push_save_storage(mut m, STORAGE_KEY_CACHED_TODAY, body)
+            m.sync_status = .Synced
+            m.status_note = ""
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Could not parse /api/today response" },
+        }
+        return
+    }
+    if req_id == m.pending_programs_id {
+        try {
+            let progs = std.json.decode<Vec<heem.shared.ProgramSummaryDto>>(body)?
+            m.programs = progs
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Could not parse /api/programs response" },
+        }
+        return
+    }
+    if req_id == m.pending_exercises_id {
+        try {
+            let exs = std.json.decode<Vec<heem.shared.ExerciseCatalogDto>>(body)?
+            m.exercises = exs
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Could not parse /api/exercises response" },
+        }
+        return
+    }
+    if req_id == m.pending_cardio_protos_id {
+        try {
+            let protos = std.json.decode<Vec<heem.shared.CardioProtocolDto>>(body)?
+            m.cardio_protocols = protos
+            if m.cardio_phases.len() == 0 && m.cardio_protocols.len() > 0 {
+                load_protocol_into_editor(mut m, m.cardio_protocols[0])
+            }
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Could not parse cardio protocols" },
+        }
+        return
+    }
+    if req_id == m.pending_recent_workouts_id {
+        try {
+            let rows = std.json.decode<Vec<heem.shared.RecentWorkoutSummary>>(body)?
+            m.recent_workouts = rows
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Could not parse recent workouts" },
+        }
+        return
+    }
+    if req_id == m.pending_cardio_logs_id {
+        try {
+            let rows = std.json.decode<Vec<heem.shared.CardioLogDto>>(body)?
+            m.cardio_logs = rows
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Could not parse cardio logs" },
+        }
+        return
+    }
+    if m.pending_ex_history_id != 0 && req_id == m.pending_ex_history_id {
+        m.pending_ex_history_id = 0
+        try {
+            let rows = std.json.decode<Vec<heem.shared.HistoryRoundDto>>(body)?
+            m.history_rounds = rows
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Could not parse exercise history" },
+        }
+        return
+    }
+    if m.pending_edit_workout_id != 0 && req_id == m.pending_edit_workout_id {
+        m.pending_edit_workout_id = 0
+        try {
+            let day = std.json.decode<heem.shared.ActiveDayDto>(body)?
+            apply_active_day(mut m, day)
+            m.tab = .Today
+            m.sync_status = .Synced
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Could not load past workout" },
+        }
+        return
+    }
+    if m.pending_ex_detail_id != 0 && req_id == m.pending_ex_detail_id {
+        m.pending_ex_detail_id = 0
+        try {
+            let det = std.json.decode<heem.shared.ExerciseDetailDto>(body)?
+            m.edit_ex_name = det.exercise.name.clone()
+            m.edit_ex_muscle = det.exercise.primary_muscle.clone()
+            m.edit_ex_load_mode = heem.shared.LoadMode.from_code(det.exercise.default_load_mode)
+            m.edit_ex_notes = det.exercise.custom_notes.clone()
+            m.edit_ex_video_url = det.exercise.custom_video_url.clone()
+            m.editing_exercise = .Some(det)
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Could not load exercise detail" },
+        }
+        return
+    }
+    if m.pending_schedule_id != 0 && req_id == m.pending_schedule_id {
+        m.pending_schedule_id = 0
+        try {
+            let sched = std.json.decode<heem.shared.ProgramScheduleDto>(body)?
+            if m.schedule_block_id == 0 && sched.blocks.len() > 1 {
+                m.schedule_block_id = sched.blocks[0].id
+            }
+            m.schedule = .Some(sched)
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Could not load program schedule" },
+        }
+        return
+    }
+    if m.pending_bw_id != 0 && req_id == m.pending_bw_id {
+        m.pending_bw_id = 0
+        try {
+            let rows = std.json.decode<Vec<heem.shared.BodyweightEntryDto>>(body)?
+            apply_bodyweight_rows(mut m, rows)
+            push_save_storage(mut m, STORAGE_KEY_CACHED_BODYWEIGHT, body)
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Could not parse bodyweight entries" },
+        }
+        return
+    }
+    if m.pending_bw_import_id != 0 && req_id == m.pending_bw_import_id {
+        m.pending_bw_import_id = 0
+        if ok && status >= 200 && status < 300 {
+            try {
+                let res = std.json.decode<heem.shared.ImportBodyweightResDto>(body)?
+                m.bw_import_status = "Imported ${res.inserted} new, ${res.updated} updated (${res.skipped} skipped · ${res.total} total)"
+                m.bw_import_text = ""
+                m.bw_weight_dirty = false
+                enqueue_bw_refresh(mut m)
+            } catch {
+                std.json.Bad { .. } => { m.bw_import_status = "Import succeeded; refresh to view entries." },
+            }
+        } else {
+            m.bw_import_status = if ok { "Import failed (HTTP $status)" } else { "Offline — could not import time series" }
+        }
+        return
+    }
+    if m.pending_swap_bm_req_id != 0 && req_id == m.pending_swap_bm_req_id {
+        m.pending_swap_bm_req_id = 0
+        let ci = m.pending_swap_bm_card_idx
+        if ci < m.cards.len() {
+            try {
+                let res = std.json.decode<heem.shared.BenchmarkResDto>(body)?
+                apply_swap_benchmark(mut m, ci, res.benchmark)
+                enqueue_save_session(mut m, ci)
+            } catch {
+                std.json.Bad { .. } => { m.status_note = "Could not parse swap benchmark" },
+            }
+        }
+        return
+    }
+}
+
+priv fn apply_swap_benchmark(mut m: AppModel, ci: u64, bm_opt: Option<heem.shared.RoundBenchmark>) {
+    match bm_opt {
+        .None => {
+            m.cards[ci].benchmark_summary = ""
+            m.cards[ci].benchmark_clean_summary = ""
+            m.cards[ci].benchmark_compromised = false
+            m.cards[ci].benchmark_sub_note = ""
+            m.cards[ci].benchmark_tags = []
+        }
+        .Some(bm) => {
+            m.cards[ci].benchmark_summary = bm.summary.clone()
+            m.cards[ci].benchmark_clean_summary = bm.clean_summary.clone()
+            m.cards[ci].benchmark_compromised = bm.compromised
+            m.cards[ci].benchmark_sub_note = bm.last_sub_note.clone()
+            m.cards[ci].benchmark_tags = bm.tags.clone()
+            let src = if bm.compromised && bm.clean_sets.len() > 0 { bm.clean_sets.view_of() } else { bm.sets.view_of() }
+            if src.len() > 0 {
+                for si in 0u64..m.cards[ci].sets.len() {
+                    if !m.cards[ci].sets[si].completed {
+                        let bidx = if si < src.len() { si } else { src.len() - 1 }
+                        let bs = src[bidx]
+                        m.cards[ci].sets[si].weight_text = format_weight_input(bs.weight_x100, m.cards[ci].load_mode)
+                        m.cards[ci].sets[si].reps = bs.reps
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+priv fn apply_active_day(mut m: AppModel, day: heem.shared.ActiveDayDto) {
+    m.run_id = day.run.id
+    m.active_program_slug = day.run.program_slug.clone()
+    m.program_name = day.run.program_name.clone()
+    m.logical_rel_day = day.logical_rel_day
+    m.cycle_number = day.run.cycle_number
+    let cyc = day.run.cycle_number
+    let rel = day.logical_rel_day
+    let tot = day.run.cycle_days
+    m.cycle_label = "CYCLE $cyc · DAY $rel OF $tot"
+    m.auto_closed_notice = day.auto_closed_notice.clone()
+    m.editing_workout_id = day.editing_workout_id
+    m.today_cardio_logs = day.cardio_logs.clone()
+    match day.pending_review {
+        .Some(pr) => {
+            m.pending_review_id = pr.workout_log_id
+            m.pending_review_text = "Last ${pr.title} (Day ${pr.rel_day}) only logged ${pr.logged_exercises}/${pr.total_exercises} exercises."
+        }
+        .None => {
+            m.pending_review_id = 0
+            m.pending_review_text = ""
+        }
+    }
+
+    let built: Vec<CardDraft> = []
+    if day.parts.len() > 0 {
+        let p0 = day.parts[0]
+        m.day_slot_id = p0.day_slot.id
+        m.is_rest_day = p0.day_slot.kind == "rest"
+        m.day_title = p0.day_slot.title.clone()
+        let wk = p0.day_slot.week_num
+        m.block_label = "${p0.block.name} · Week $wk"
+        m.workout_tags = p0.workout_tags.clone()
+        m.workout_notes = p0.workout_notes.clone()
+        m.prev_context_text = format_prev_context(p0.prev_day_context)
+
+        for g in p0.groups {
+            let round_idx = if g.pass_index > 0 { g.pass_index } else { 1 }
+            for rx in g.prescriptions {
+                let srange = heem.shared.format_sets_range(rx.sets_min, rx.sets_max)
+                let target_label = "$srange × ${rx.reps_display}"
+                let rest_label = heem.shared.format_rest_pair(rx.rest_min, rx.rest_max)
+                let rest_txt = if rest_label.len() > 0 { "Rest $rest_label" } else { "" }
+                let bm_summary = ""
+                let bm_clean = ""
+                let bm_comp = false
+                let bm_sub = ""
+                let bm_tags: Vec<str> = []
+                if rx.benchmark is .Some(bm) {
+                    bm_summary = bm.summary.clone()
+                    bm_clean = bm.clean_summary.clone()
+                    bm_comp = bm.compromised
+                    bm_sub = bm.last_sub_note.clone()
+                    bm_tags = bm.tags.clone()
+                }
+                let video_url = if rx.exercise_video_url.len() > 0 {
+                    rx.exercise_video_url.clone()
+                } else if rx.links.len() > 0 {
+                    rx.links[0].url.clone()
+                } else {
+                    ""
+                }
+                let ex_id = rx.primary_exercise_id
+                let ex_name = rx.primary_exercise_name.clone()
+                let load_mode = heem.shared.LoadMode.from_code(rx.default_load_mode)
+                if rx.current_session is .Some(sess) {
+                    if sess.exercise_id > 0 { ex_id = sess.exercise_id }
+                    if sess.exercise_name.len() > 0 { ex_name = sess.exercise_name.clone() }
+                    if sess.sets.len() > 0 { load_mode = heem.shared.LoadMode.from_code(sess.sets[0].load_mode) }
+                }
+                let sets = build_initial_sets(rx, load_mode)
+                built.push(CardDraft {
+                    day_slot_id: p0.day_slot.id,
+                    round_index: round_idx,
+                    prescription_id: rx.id,
+                    primary_exercise_id: rx.primary_exercise_id,
+                    exercise_id: ex_id,
+                    exercise_name: ex_name,
+                    load_mode,
+                    target_label,
+                    rest_label: rest_txt,
+                    rest_min: rx.rest_min,
+                    rest_max: rx.rest_max,
+                    cue_label: rx.short_cue.clone(),
+                    note_text: rx.exercise_notes.clone(),
+                    coaching_notes: rx.coaching_notes.clone(),
+                    benchmark_summary: bm_summary,
+                    benchmark_clean_summary: bm_clean,
+                    benchmark_compromised: bm_comp,
+                    benchmark_sub_note: bm_sub,
+                    benchmark_tags: bm_tags,
+                    video_url,
+                    alternatives: rx.alternatives.clone(),
+                    recent_swaps: rx.recent_swaps.clone(),
+                    editing_sets: false,
+                    sets,
+                })
+            }
+        }
+    } else {
+        m.day_slot_id = 0
+        m.is_rest_day = true
+        m.day_title = "Rest Day"
+        m.block_label = ""
+        m.workout_tags = []
+        m.workout_notes = ""
+        m.prev_context_text = ""
+    }
+    m.cards = built
+    m.swap_card_idx = .None
+}
+
+priv fn build_initial_sets(rx: heem.shared.PrescriptionDto, load_mode: heem.shared.LoadMode) -> Vec<SetDraft> {
+    let out: Vec<SetDraft> = []
+    if rx.current_session is .Some(sess) {
+        if sess.sets.len() > 0 {
+            for s in sess.sets {
+                let wt = format_weight_input(s.weight_x100, heem.shared.LoadMode.from_code(s.load_mode))
+                out.push(SetDraft { set_index: s.set_index, weight_text: wt, reps: s.reps, completed: s.completed })
+            }
+            return out
+        }
+    }
+    if rx.benchmark is .Some(bm) {
+        let src = if bm.compromised && bm.clean_sets.len() > 0 { bm.clean_sets.view_of() } else { bm.sets.view_of() }
+        if src.len() > 0 {
+            for s in src {
+                let wt = format_weight_input(s.weight_x100, load_mode)
+                out.push(SetDraft { set_index: s.set_index, weight_text: wt, reps: s.reps, completed: false })
+            }
+            return out
+        }
+    }
+    let count = if rx.sets_min > 0 { rx.sets_min } else { 3 }
+    for i in 0..count {
+        out.push(SetDraft { set_index: i + 1, weight_text: "", reps: 0, completed: false })
+    }
+    out
+}
+
+priv fn enqueue_save_session(mut m: AppModel, ci: u64) {
+    if ci >= m.cards.len() || m.run_id <= 0 { return }
+    let card = m.cards[ci]
+    let payload_sets: Vec<heem.shared.SetEntry> = []
+    let all_done = card.sets.len() > 0
+    for si in 0u64..card.sets.len() {
+        let s = card.sets[si]
+        if !s.completed { all_done = false }
+        let wx = if card.load_mode == .Bodyweight { 0 } else { heem.shared.parse_weight_x100(s.weight_text) }
+        payload_sets.push(heem.shared.SetEntry {
+            id: 0,
+            session_id: 0,
+            set_index: si.to_i64() + 1,
+            reps: s.reps,
+            weight_x100: wx,
+            load_mode: card.load_mode.to_code(),
+            rpe_tenth: 0,
+            completed: s.completed,
+        })
+    }
+    let status = if all_done { "completed" } else { "in_progress" }
+    let req = heem.shared.SaveSessionReqDto {
+        mutation_id: next_mut_id(mut m),
+        run_id: m.run_id,
+        day_slot_id: card.day_slot_id,
+        rel_day: m.logical_rel_day,
+        cycle_number: m.cycle_number,
+        prescription_id: card.prescription_id,
+        exercise_id: card.exercise_id,
+        round_index: card.round_index,
+        status,
+        notes: "",
+        sets: payload_sets,
+    }
+    let body = std.json.encode(req)
+    let ckey = "sess:${card.prescription_id}"
+    enqueue_mutation(mut m, MutationSpec { method: "PUT", path: "/api/workouts/session", body, coalesce_key: ckey, reload_after: false })
+}
+
+priv fn enqueue_save_context(mut m: AppModel) {
+    if m.run_id <= 0 || m.day_slot_id <= 0 { return }
+    let req = heem.shared.SaveWorkoutContextReqDto {
+        mutation_id: next_mut_id(mut m),
+        run_id: m.run_id,
+        day_slot_id: m.day_slot_id,
+        rel_day: m.logical_rel_day,
+        cycle_number: m.cycle_number,
+        tags: m.workout_tags.clone(),
+        notes: m.workout_notes.clone(),
+    }
+    let body = std.json.encode(req)
+    let ckey = "ctx:${m.day_slot_id}"
+    enqueue_mutation(mut m, MutationSpec { method: "PUT", path: "/api/workouts/context", body, coalesce_key: ckey, reload_after: false })
+}
+
+priv fn find_exercise_meta(m: AppModel, ex_id: i64) -> Option<(str, heem.shared.LoadMode)> {
+    for ex in m.exercises {
+        if ex.id == ex_id { return .Some((ex.name.clone(), heem.shared.LoadMode.from_code(ex.default_load_mode))) }
+    }
+    for card in m.cards {
+        for ex in card.alternatives {
+            if ex.id == ex_id { return .Some((ex.name.clone(), heem.shared.LoadMode.from_code(ex.default_load_mode))) }
+        }
+        for ex in card.recent_swaps {
+            if ex.id == ex_id { return .Some((ex.name.clone(), heem.shared.LoadMode.from_code(ex.default_load_mode))) }
+        }
+    }
+    .None
+}
+

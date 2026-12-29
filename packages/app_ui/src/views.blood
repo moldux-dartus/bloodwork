@@ -120,16 +120,20 @@ pub fn draw_category_trigger(
     }
 }
 
-priv fn draw_category_opt(
+priv struct CategoryOpt {
     key: str,
-    val: str,
+    value: str,
     label: str,
+}
+
+priv fn draw_category_opt(
+    opt: CategoryOpt,
     selected: str,
     p: serum.Palette,
     pick: |str| -> Msg,
     mut v: ui.View<Msg>,
 ) {
-    let active = selected == val
+    let active = selected == opt.value
     let hv_bg = if active {
         ui.Color.over_srgb(p.accent_soft, p.accent, 0.14)
     } else {
@@ -148,10 +152,10 @@ priv fn draw_category_opt(
         font: if active { font_semi(11.5) } else { font_body(11.5) },
         color: .Some(if active { p.text } else { p.muted }),
     })
-    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center, style: opt_st }) { mut v =>
-        v.on_click(pick(val.clone()))
-        v.text("${key}_d", if active { "●" } else { "○" }, dot_st)
-        v.text("${key}_t", label, txt_st)
+    v.row(opt.key, ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center, style: opt_st }) { mut v =>
+        v.on_click(pick(opt.value.clone()))
+        v.text("${opt.key}_d", if active { "●" } else { "○" }, dot_st)
+        v.text("${opt.key}_t", opt.label, txt_st)
     }
 }
 
@@ -172,24 +176,24 @@ pub fn draw_category_menu(
     })
     v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 2.0, style: menu_st }) { mut v =>
         v.row("${key}_r1", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-            draw_category_opt("${key}_all", "All", "All Categories", selected, p, pick, mut v)
-            draw_category_opt("${key}_ch", "Chest", "Chest", selected, p, pick, mut v)
+            draw_category_opt(CategoryOpt { key: "${key}_all", value: "All", label: "All Categories" }, selected, p, pick, mut v)
+            draw_category_opt(CategoryOpt { key: "${key}_ch", value: "Chest", label: "Chest" }, selected, p, pick, mut v)
         }
         v.row("${key}_r2", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-            draw_category_opt("${key}_bk", "Back", "Back", selected, p, pick, mut v)
-            draw_category_opt("${key}_sh", "Shoulders", "Shoulders", selected, p, pick, mut v)
+            draw_category_opt(CategoryOpt { key: "${key}_bk", value: "Back", label: "Back" }, selected, p, pick, mut v)
+            draw_category_opt(CategoryOpt { key: "${key}_sh", value: "Shoulders", label: "Shoulders" }, selected, p, pick, mut v)
         }
         v.row("${key}_r3", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-            draw_category_opt("${key}_qd", "Quads", "Quads", selected, p, pick, mut v)
-            draw_category_opt("${key}_hm", "Hamstrings & Glutes", "Hams & Glutes", selected, p, pick, mut v)
+            draw_category_opt(CategoryOpt { key: "${key}_qd", value: "Quads", label: "Quads" }, selected, p, pick, mut v)
+            draw_category_opt(CategoryOpt { key: "${key}_hm", value: "Hamstrings & Glutes", label: "Hams & Glutes" }, selected, p, pick, mut v)
         }
         v.row("${key}_r4", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-            draw_category_opt("${key}_bi", "Biceps", "Biceps", selected, p, pick, mut v)
-            draw_category_opt("${key}_tr", "Triceps", "Triceps", selected, p, pick, mut v)
+            draw_category_opt(CategoryOpt { key: "${key}_bi", value: "Biceps", label: "Biceps" }, selected, p, pick, mut v)
+            draw_category_opt(CategoryOpt { key: "${key}_tr", value: "Triceps", label: "Triceps" }, selected, p, pick, mut v)
         }
         v.row("${key}_r5", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-            draw_category_opt("${key}_cv", "Calves", "Calves", selected, p, pick, mut v)
-            draw_category_opt("${key}_ab", "Abs", "Abs", selected, p, pick, mut v)
+            draw_category_opt(CategoryOpt { key: "${key}_cv", value: "Calves", label: "Calves" }, selected, p, pick, mut v)
+            draw_category_opt(CategoryOpt { key: "${key}_ab", value: "Abs", label: "Abs" }, selected, p, pick, mut v)
         }
     }
 }
@@ -336,13 +340,6 @@ priv fn draw_theme_chip(m: AppModel, p: serum.Palette, key: str, label: str, mut
     v.row("th_$key", ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
         v.on_click(.SetThemePack(key.clone()))
         v.text("tht_$key", label, txt_st)
-    }
-}
-
-pub fn draw_placeholder(title: str, desc: str, p: serum.Palette, mut v: ui.View<Msg>) {
-    serum.components.card(mut v, "ph_card", title, "", p) { mut v =>
-        let body_st = v.style(ui.Style { font: font_body(13.0), color: .Some(p.muted) })
-        v.text("ph_body", desc, body_st)
     }
 }
 

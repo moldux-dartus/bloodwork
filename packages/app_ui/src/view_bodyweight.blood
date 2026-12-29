@@ -3,41 +3,25 @@ namespace heem.ui
 priv fn filter_bw_range(pts: [heem.shared.BodyweightPoint], range_days: i64) -> Vec<heem.shared.BodyweightPoint> {
     let n = pts.len()
     if n == 0u64 || range_days <= 0 {
-        let out: Vec<heem.shared.BodyweightPoint> = []
-        for p in pts { out.push(p.clone()) }
-        return out
+        return [p.clone() for p in pts]
     }
-    let last_day = pts[n - 1u64].epoch_days
-    let cutoff = last_day - (range_days - 1)
-    let out: Vec<heem.shared.BodyweightPoint> = []
-    for p in pts {
-        if p.epoch_days >= cutoff {
-            out.push(p.clone())
-        }
-    }
+    let cutoff = pts[n - 1u64].epoch_days - (range_days - 1)
+    let out = [p.clone() for p in pts if p.epoch_days >= cutoff]
     if out.len() < 2u64 && n >= 2u64 {
-        let all: Vec<heem.shared.BodyweightPoint> = []
-        for p in pts { all.push(p.clone()) }
-        return all
+        [p.clone() for p in pts]
+    } else {
+        out
     }
-    out
 }
 
 priv fn downsample_bw_points(pts: [heem.shared.BodyweightPoint], max_pts: u64) -> Vec<heem.shared.BodyweightPoint> {
     let n = pts.len()
     if n <= max_pts || max_pts < 2u64 {
-        let out: Vec<heem.shared.BodyweightPoint> = []
-        for p in pts { out.push(p.clone()) }
-        return out
+        return [p.clone() for p in pts]
     }
-    let out: Vec<heem.shared.BodyweightPoint> = []
     let last_idx = n - 1u64
     let slots = max_pts - 1u64
-    for i in 0u64..max_pts {
-        let idx = (i * last_idx) / slots
-        out.push(pts[idx].clone())
-    }
-    out
+    [pts[(i * last_idx) / slots].clone() for i in 0u64..max_pts]
 }
 
 pub fn draw_bodyweight(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {

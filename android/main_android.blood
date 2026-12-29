@@ -49,32 +49,32 @@ priv fn drain_cmds(mut m: heem.ui.AppModel) needs { Bridge } {
     }
 }
 
+priv fn decode_utf8_opt(bytes: [u8]) -> Option<str> {
+    try {
+        .Some(std.text.from_utf8_slice(bytes)?)
+    } catch {
+        std.Malformed => .None,
+    }
+}
+
 priv fn handle_http_resp(mut m: heem.ui.AppModel, text: [u8]) {
     if text.len() < 13u64 { return }
     let req_id = std.bytes.load_u64_le(text, 0u64).to_i64()
     let ok = text[8u64] != 0u8
     let status = std.bytes.load_u32_le(text, 9u64).to_i64()
-    let body_vec: Vec<u8> = []
-    for i in 13u64..text.len() {
-        body_vec.push(text[i])
+    if decode_utf8_opt(text[13u64..text.len()]) is .Some(body) {
+        heem.ui.apply_http_response(mut m, req_id, ok, status, body)
+    } else {
+        heem.ui.apply_http_response(mut m, req_id, false, status, "")
+        m.status_note = "Malformed UTF-8 in server response"
     }
-    let body = try {
-        std.text.from_utf8(body_vec)?
-    } catch {
-        std.Malformed => "",
-    }
-    heem.ui.apply_http_response(mut m, req_id, ok, status, body)
 }
 
 priv fn sem_slice_str(names: [u8], at: u32, len: u32) -> str {
     let start = at.to_u64()
     let n = len.to_u64()
     if n == 0u64 || start + n > names.len() { return "" }
-    try {
-        std.text.from_utf8_slice(names[start..start + n])?
-    } catch {
-        std.Malformed => "",
-    }
+    decode_utf8_opt(names[start..start + n]) ?? ""
 }
 
 priv fn str_starts_with(s: str, prefix: str) -> bool {
@@ -210,28 +210,15 @@ pub fn blood_android_event(
             slot.model.on_network_online()
             slot.surface.inner.window.invalidate()
         } else if a == EV_INIT_STATE {
-            let payload = try {
-                std.text.from_utf8_slice(text)?
-            } catch {
-                std.Malformed => "",
-            }
-            if payload.len() > 0 {
+            if decode_utf8_opt(text) is .Some(payload) && payload.len() > 0 {
                 try {
                     let init = std.json.decode<heem.ui.InitStateDto>(payload)?
-                    slot.model.apply_init_state(
-                        init.seed,
-                        init.server_url,
-                        init.outbox_json,
-                        init.cached_today_json,
-                        init.show_info,
-                        init.theme_pack,
-                        init.is_native,
-                        init.cached_bodyweight_json,
-                        init.today_date,
-                    )
+                    slot.model.apply_init_state(init)
                     slot.surface.inner.window.invalidate()
                 } catch {
-                    std.json.Bad { .. } => {},
+                    std.json.Bad { .. } => {
+                        slot.model.status_note = "Could not load saved state"
+                    },
                 }
             }
         }

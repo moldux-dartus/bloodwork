@@ -1,36 +1,5 @@
 namespace heem.ui
 
-priv fn ex_contains_ci(haystack: str, needle: str) -> bool {
-    let q = needle.trim()
-    if q.len() == 0 { return true }
-    let hn = haystack.len()
-    let qn = q.len()
-    if qn > hn { return false }
-    for start in 0u64..(hn - qn + 1) {
-        let matched = true
-        for j in 0u64..qn {
-            let hb = haystack.byte(start + j)
-            let qb = q.byte(j)
-            let hl = if hb >= 65u8 && hb <= 90u8 { hb + 32u8 } else { hb }
-            let ql = if qb >= 65u8 && qb <= 90u8 { qb + 32u8 } else { qb }
-            if hl != ql {
-                matched = false
-                break
-            }
-        }
-        if matched { return true }
-    }
-    false
-}
-
-priv fn load_mode_label(mode: i64) -> str {
-    match mode {
-        1 => "Bodyweight",
-        2 => "Assisted",
-        _ => "Weighted",
-    }
-}
-
 pub fn draw_exercises(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     if m.editing_exercise is .Some(det) {
         draw_exercise_editor(m, det, p, mut v)
@@ -65,9 +34,9 @@ pub fn draw_exercises(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
             draw_ex_muscle_grid("enm", m.new_ex_muscle, false, p, mut v)
             v.text("exn_llbl", "LOAD MODE", lbl_st)
             v.row("exn_lrow", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
-                draw_load_chip("enl_0", 0, "Weighted", m.new_ex_load_mode, false, p, mut v)
-                draw_load_chip("enl_1", 1, "Bodyweight", m.new_ex_load_mode, false, p, mut v)
-                draw_load_chip("enl_2", 2, "Assisted", m.new_ex_load_mode, false, p, mut v)
+                draw_load_chip("enl_0", .External, m.new_ex_load_mode, false, p, mut v)
+                draw_load_chip("enl_1", .Bodyweight, m.new_ex_load_mode, false, p, mut v)
+                draw_load_chip("enl_2", .Assisted, m.new_ex_load_mode, false, p, mut v)
             }
             serum.components.button(
                 mut v,
@@ -106,14 +75,14 @@ pub fn draw_exercises(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         if shown >= 40 { break }
         let ex = m.exercises[i]
         let mus_ok = m.ex_muscle == "All" || ex.primary_muscle == m.ex_muscle
-        let q_ok = ex_contains_ci(ex.name, m.ex_search)
+        let q_ok = heem.shared.contains_ci(ex.name, m.ex_search)
         let has_personal = ex.custom_notes.trim().len() > 0
         let has_routine = ex.routine_note_count > 0
         let note_ok = !m.ex_notes_only || has_personal || has_routine
         if mus_ok && q_ok && note_ok {
             shown += 1
             let eid = ex.id
-            let mode_s = load_mode_label(ex.default_load_mode)
+            let mode_s = heem.shared.LoadMode.from_code(ex.default_load_mode).label()
             serum.components.card(mut v, "exrow_$i", "", "", p) { mut v =>
                 v.row("exrowr_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                     v.col("exrowc_$i", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
@@ -185,9 +154,9 @@ priv fn draw_exercise_editor(
         draw_ex_muscle_grid("eem", m.edit_ex_muscle, true, p, mut v)
         v.text("exe_llbl", "LOAD MODE", lbl_st)
         v.row("exe_lrow", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
-            draw_load_chip("eel_0", 0, "Weighted", m.edit_ex_load_mode, true, p, mut v)
-            draw_load_chip("eel_1", 1, "Bodyweight", m.edit_ex_load_mode, true, p, mut v)
-            draw_load_chip("eel_2", 2, "Assisted", m.edit_ex_load_mode, true, p, mut v)
+            draw_load_chip("eel_0", .External, m.edit_ex_load_mode, true, p, mut v)
+            draw_load_chip("eel_1", .Bodyweight, m.edit_ex_load_mode, true, p, mut v)
+            draw_load_chip("eel_2", .Assisted, m.edit_ex_load_mode, true, p, mut v)
         }
         v.text("exe_notelbl", "PERSONAL NOTES", lbl_st)
         v.field("exe_notes", "Cues, setup, seat height...", m.edit_ex_notes, nspec) { move txt =>
@@ -260,21 +229,23 @@ priv fn draw_exercise_editor(
 
 priv fn draw_ex_muscle_grid(prefix: str, selected: str, is_edit: bool, p: serum.Palette, mut v: ui.View<Msg>) {
     v.row("${prefix}_r1", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
-        draw_m_chip("${prefix}_ch", "Chest", "Chest", selected, is_edit, p, mut v)
-        draw_m_chip("${prefix}_bk", "Back", "Back", selected, is_edit, p, mut v)
-        draw_m_chip("${prefix}_sh", "Shoulders", "Shoulders", selected, is_edit, p, mut v)
-        draw_m_chip("${prefix}_qd", "Quads", "Quads", selected, is_edit, p, mut v)
+        draw_m_chip("${prefix}_ch", .Chest, selected, is_edit, p, mut v)
+        draw_m_chip("${prefix}_bk", .Back, selected, is_edit, p, mut v)
+        draw_m_chip("${prefix}_sh", .Shoulders, selected, is_edit, p, mut v)
+        draw_m_chip("${prefix}_qd", .Quads, selected, is_edit, p, mut v)
     }
     v.row("${prefix}_r2", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
-        draw_m_chip("${prefix}_hm", "Hamstrings & Glutes", "Hams", selected, is_edit, p, mut v)
-        draw_m_chip("${prefix}_bi", "Biceps", "Biceps", selected, is_edit, p, mut v)
-        draw_m_chip("${prefix}_tr", "Triceps", "Triceps", selected, is_edit, p, mut v)
-        draw_m_chip("${prefix}_cv", "Calves", "Calves", selected, is_edit, p, mut v)
-        draw_m_chip("${prefix}_ab", "Abs", "Abs", selected, is_edit, p, mut v)
+        draw_m_chip("${prefix}_hm", .HamstringsGlutes, selected, is_edit, p, mut v)
+        draw_m_chip("${prefix}_bi", .Biceps, selected, is_edit, p, mut v)
+        draw_m_chip("${prefix}_tr", .Triceps, selected, is_edit, p, mut v)
+        draw_m_chip("${prefix}_cv", .Calves, selected, is_edit, p, mut v)
+        draw_m_chip("${prefix}_ab", .Abs, selected, is_edit, p, mut v)
     }
 }
 
-priv fn draw_m_chip(key: str, val: str, lbl: str, selected: str, is_edit: bool, p: serum.Palette, mut v: ui.View<Msg>) {
+priv fn draw_m_chip(key: str, muscle: heem.shared.MuscleGroup, selected: str, is_edit: bool, p: serum.Palette, mut v: ui.View<Msg>) {
+    let val = muscle.as_str()
+    let lbl = if muscle == .HamstringsGlutes { "Hams" } else { val }
     let active = selected == val
     let bg = if active { p.accent_soft } else { p.raised }
     let fg = if active { p.accent } else { p.muted }
@@ -287,7 +258,7 @@ priv fn draw_m_chip(key: str, val: str, lbl: str, selected: str, is_edit: bool, 
     }
 }
 
-priv fn draw_load_chip(key: str, mode: i64, lbl: str, selected: i64, is_edit: bool, p: serum.Palette, mut v: ui.View<Msg>) {
+priv fn draw_load_chip(key: str, mode: heem.shared.LoadMode, selected: heem.shared.LoadMode, is_edit: bool, p: serum.Palette, mut v: ui.View<Msg>) {
     let active = selected == mode
     let bg = if active { p.accent_soft } else { p.raised }
     let fg = if active { p.accent } else { p.muted }
@@ -296,6 +267,6 @@ priv fn draw_load_chip(key: str, mode: i64, lbl: str, selected: i64, is_edit: bo
     let msg = if is_edit { Msg.SetEditExLoadMode(mode) } else { Msg.SetNewExLoadMode(mode) }
     v.row(key, ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
         v.on_click(move msg)
-        v.text("${key}_t", lbl, txt_st)
+        v.text("${key}_t", mode.label(), txt_st)
     }
 }

@@ -55,6 +55,38 @@ pub fn LoadMode.from_code(c: i64) -> LoadMode {
     }
 }
 
+pub fn LoadMode.label(m: LoadMode) -> str {
+    match m {
+        .External => "Weighted",
+        .Bodyweight => "Bodyweight",
+        .Assisted => "Assisted",
+    }
+}
+
+/// Case-insensitive ASCII substring search using byte-slice views and `for ... else`.
+pub fn contains_ci(haystack: str, needle: str) -> bool {
+    let q = needle.trim()
+    if q.len() == 0u64 { return true }
+    let hb: [u8] = haystack
+    let qb: [u8] = q
+    let hn = hb.len()
+    let qn = qb.len()
+    if qn > hn { return false }
+    for start in 0u64..(hn - qn + 1u64) {
+        let matched = for j in 0u64..qn {
+            let h = hb[start + j]
+            let n = qb[j]
+            let hl = if h >= 65u8 && h <= 90u8 { h + 32u8 } else { h }
+            let nl = if n >= 65u8 && n <= 90u8 { n + 32u8 } else { n }
+            if hl != nl { break false }
+        } else {
+            true
+        }
+        if matched { return true }
+    }
+    false
+}
+
 pub fn MuscleGroup.as_str(m: MuscleGroup) -> str {
     match m {
         .Chest => "Chest",

@@ -1,28 +1,5 @@
 namespace heem.ui
 
-priv fn str_contains_ci(haystack: str, needle: str) -> bool {
-    let q = needle.trim()
-    if q.len() == 0 { return true }
-    let hn = haystack.len()
-    let qn = q.len()
-    if qn > hn { return false }
-    for start in 0u64..(hn - qn + 1) {
-        let matched = true
-        for j in 0u64..qn {
-            let hb = haystack.byte(start + j)
-            let qb = q.byte(j)
-            let hl = if hb >= 65u8 && hb <= 90u8 { hb + 32u8 } else { hb }
-            let ql = if qb >= 65u8 && qb <= 90u8 { qb + 32u8 } else { qb }
-            if hl != ql {
-                matched = false
-                break
-            }
-        }
-        if matched { return true }
-    }
-    false
-}
-
 priv fn has_tag(tags: [str], key: str) -> bool {
     for t in tags {
         if t == key { return true }
@@ -361,7 +338,7 @@ priv fn draw_exercise_card(m: AppModel, ci: u64, card: CardDraft, p: serum.Palet
     }
 }
 
-priv fn draw_set_row(ci: u64, si: u64, load_mode: i64, s: SetDraft, p: serum.Palette, mut v: ui.View<Msg>) {
+priv fn draw_set_row(ci: u64, si: u64, load_mode: heem.shared.LoadMode, s: SetDraft, p: serum.Palette, mut v: ui.View<Msg>) {
     let done = s.completed
     let row_bg = if done { p.accent_soft } else { p.raised }
     let row_bd = if done { p.accent.with_alpha(0.45) } else { p.subtle.with_alpha(0.35) }
@@ -410,7 +387,7 @@ priv fn draw_set_row(ci: u64, si: u64, load_mode: i64, s: SetDraft, p: serum.Pal
 
     v.row("sr_${ci}_${si}", ui.Box { w: .Fill, h: .Hug, gap: 7.0, align: .Center, style: row_st }) { mut v =>
         v.text("si_${ci}_${si}", "$sidx", idx_st)
-        if load_mode == 1 {
+        if load_mode == .Bodyweight {
             serum.components.badge(mut v, "sw_bw_${ci}_${si}", "BW", .Neutral, p)
         } else {
             let fspec = ui.FieldSpec {
@@ -590,7 +567,7 @@ priv fn draw_swap_panel(m: AppModel, ci: u64, p: serum.Palette, mut v: ui.View<M
             if shown >= 20 { break }
             let ex = m.exercises[i]
             let mus_ok = m.swap_muscle == "All" || ex.primary_muscle == m.swap_muscle
-            let q_ok = str_contains_ci(ex.name, m.swap_search)
+            let q_ok = heem.shared.contains_ci(ex.name, m.swap_search)
             if mus_ok && q_ok {
                 shown += 1
                 let eid = ex.id

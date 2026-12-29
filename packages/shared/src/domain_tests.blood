@@ -163,3 +163,29 @@ test "parse_weight_x100 handles whole, decimal, truncated, and invalid inputs" {
     assert parse_weight_x100("abc") == 0
     assert parse_weight_x100("12.3.4") == 0
 }
+
+test "expand_cardio_phases and time formatters handle LISS and HIIT" {
+    let phases: Vec<CardioPhaseSpec> = [
+        CardioPhaseSpec { kind: "warmup", label: "Warm-Up", duration_sec: 120 },
+        CardioPhaseSpec { kind: "intervals", label: "Sprints", rounds: 2, work_sec: 20, rest_sec: 40 },
+        CardioPhaseSpec { kind: "cooldown", label: "Cooldown", duration_sec: 60 },
+    ]
+    let (steps, total) = expand_cardio_phases(phases.view_of())
+    assert total == 300
+    assert steps.len() == 6
+    assert steps[0].badge == "WARM-UP" && steps[0].start_sec == 0 && steps[0].end_sec == 120
+    assert steps[1].badge == "SPRINT" && steps[1].round == 1 && steps[1].total_rounds == 2
+    assert steps[2].badge == "RECOVER" && steps[2].start_sec == 140 && steps[2].end_sec == 180
+    assert steps[5].badge == "COOLDOWN" && steps[5].end_sec == 300
+
+    assert format_clock_mmss(0) == "00:00"
+    assert format_clock_mmss(95) == "01:35"
+    assert format_clock_mmss(3665) == "1:01:05"
+    assert format_clock_mmss(-10) == "00:00"
+
+    assert format_duration_human(1800) == "30m"
+    assert format_duration_human(95) == "1m 35s"
+    assert format_duration_human(45) == "45s"
+    assert format_duration_human(3600) == "1h"
+    assert format_duration_human(3900) == "1h 5m"
+}

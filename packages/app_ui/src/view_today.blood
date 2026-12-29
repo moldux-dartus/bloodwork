@@ -46,9 +46,56 @@ pub fn draw_today(m: AppModel, mut v: ui.View<Msg>) {
     })
     let day_title_st = v.style(ui.Style { font: font_semi(20.0), color: .Some(c_text()) })
     let sub_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(c_text_dim()) })
+    let cardio_btn_st = v.style(ui.Style {
+        bg: .Some(c_crimson_bg()),
+        radius: 8.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_crimson_border()),
+        pad: ui.Insets.xy(11.0, 6.0),
+    })
+    let cardio_btn_txt = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_crimson_soft()) })
+
+    if m.editing_workout_id > 0 {
+        let ed_st = v.style(ui.Style {
+            bg: .Some(c_slate_bg()),
+            radius: 10.0,
+            corners: .Squircle,
+            border_w: 1.0,
+            border: .Some(c_slate_border()),
+            pad: ui.Insets.xy(12.0, 9.0),
+        })
+        let ed_txt = v.style(ui.Style { font: font_body(12.0), color: .Some(c_text_soft()) })
+        let back_st = v.style(ui.Style {
+            bg: .Some(c_raised()),
+            radius: 7.0,
+            corners: .Squircle,
+            border_w: 1.0,
+            border: .Some(c_border()),
+            pad: ui.Insets.xy(13.0, 6.0),
+        })
+        let back_txt = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text()) })
+        v.row("edit_past_bar", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: ed_st }) { mut v =>
+            v.text("edit_past_t", "Editing Past Workout", ed_txt)
+            v.space()
+            v.row("edit_past_back", ui.Box { w: .Hug, h: .Hug, style: back_st }) { mut v =>
+                v.text("edit_past_bt", "Back to Today", back_txt)
+                v.on_click(.ExitEditPastWorkout)
+            }
+        }
+    }
 
     v.col("day_banner", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: day_card_st }) { mut v =>
-        v.text("day_title", m.day_title, day_title_st)
+        v.row("day_banner_row", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+            v.text("day_title", m.day_title, day_title_st)
+            v.space()
+            if m.editing_workout_id == 0 {
+                v.row("day_cardio_btn", ui.Box { w: .Hug, h: .Hug, style: cardio_btn_st }) { mut v =>
+                    v.text("day_cardio_bt", "+ Cardio", cardio_btn_txt)
+                    v.on_click(.OpenCardio)
+                }
+            }
+        }
         if m.block_label.len() > 0 {
             v.text("day_block", m.block_label, sub_st)
         }
@@ -144,6 +191,14 @@ pub fn draw_today(m: AppModel, mut v: ui.View<Msg>) {
 
     for ci in 0..m.cards.len() {
         draw_exercise_card(m, ci, m.cards[ci], mut v)
+    }
+
+    if m.today_cardio_logs.len() > 0 {
+        let cl_lbl = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_dim()) })
+        v.text("today_cardio_lbl", "CARDIO LOGGED", cl_lbl)
+        for i in 0u64..m.today_cardio_logs.len() {
+            draw_cardio_log_card("tc_$i", m.today_cardio_logs[i], mut v)
+        }
     }
 
     if m.run_id > 0 && m.day_slot_id > 0 {
@@ -505,14 +560,16 @@ priv fn draw_context_footer(m: AppModel, mut v: ui.View<Msg>) {
                 v.on_click(.SaveWorkoutNotes)
             }
         }
-        v.row("ctx_actions", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-            v.row("btn_finish", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, style: finish_st }) { mut v =>
-                v.text("btn_finish_t", "Finish Workout → Next Day", finish_txt)
-                v.on_click(.FinishWorkout)
-            }
-            v.row("btn_skip", ui.Box { w: .Hug, h: .Hug, align: .Center, justify: .Center, style: skip_st }) { mut v =>
-                v.text("btn_skip_t", "Skip", skip_txt)
-                v.on_click(.SkipDay)
+        if m.editing_workout_id == 0 {
+            v.row("ctx_actions", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                v.row("btn_finish", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, style: finish_st }) { mut v =>
+                    v.text("btn_finish_t", "Finish Workout → Next Day", finish_txt)
+                    v.on_click(.FinishWorkout)
+                }
+                v.row("btn_skip", ui.Box { w: .Hug, h: .Hug, align: .Center, justify: .Center, style: skip_st }) { mut v =>
+                    v.text("btn_skip_t", "Skip", skip_txt)
+                    v.on_click(.SkipDay)
+                }
             }
         }
     }

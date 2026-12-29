@@ -324,3 +324,164 @@ pub fn parse_weight_x100(raw: str) -> i64 {
     let scaled_frac = if frac_digits == 1 { frac * 10 } else { frac }
     whole * 100 + scaled_frac
 }
+
+// --- Cardio & History DTOs + helpers (Milestone 2) ---
+
+@derive(Eq, Show, std.Json)
+pub struct CardioProtocolDto {
+    pub id: i64,
+    pub slug: str,
+    pub name: str,
+    pub kind: str,
+    pub description: str,
+    pub phases_json: str,
+    pub is_builtin: bool,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct CardioPhaseSpec {
+    pub kind: str,
+    pub label: str = "",
+    pub duration_sec: i64 = 0,
+    pub rounds: i64 = 0,
+    pub work_sec: i64 = 0,
+    pub rest_sec: i64 = 0,
+    pub hint: str = "",
+}
+
+@derive(Eq, Show)
+pub struct CardioStep {
+    pub kind: str,
+    pub phase_label: str,
+    pub badge: str,
+    pub round: i64,
+    pub total_rounds: i64,
+    pub duration_sec: i64,
+    pub start_sec: i64,
+    pub end_sec: i64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SaveCardioLogReqDto {
+    pub mutation_id: str = "",
+    pub run_id: i64 = 0,
+    pub rel_day: i64 = 0,
+    pub cycle_number: i64 = 0,
+    pub protocol_id: i64 = 0,
+    pub protocol_name: str,
+    pub kind: str = "liss",
+    pub modality: str = "",
+    pub duration_sec: i64,
+    pub phases_json: str = "[]",
+    pub notes: str = "",
+}
+
+@derive(Eq, Show, std.Json)
+pub struct HistoryRoundDto {
+    pub session_id: i64,
+    pub workout_log_id: i64,
+    pub exercise_id: i64,
+    pub exercise_name: str,
+    pub rel_day: i64,
+    pub cycle_number: i64,
+    pub round_index: i64,
+    pub completed_at: i64,
+    pub notes: str,
+    pub tags: Vec<str> = [],
+    pub substituted_for_name: str = "",
+    pub summary: str,
+    pub sets: Vec<SetEntry> = [],
+}
+
+pub fn expand_cardio_phases(phases: [CardioPhaseSpec]) -> (Vec<CardioStep>, i64) {
+    let steps: Vec<CardioStep> = []
+    let cursor: i64 = 0
+    for p in phases {
+        if p.kind == "intervals" {
+            let rounds: i64 = if p.rounds > 0 { p.rounds } else { 1 }
+            let w_sec: i64 = if p.work_sec > 0 { p.work_sec } else { 15 }
+            let r_sec: i64 = if p.rest_sec > 0 { p.rest_sec } else { 0 }
+            let lbl = if p.label.len() > 0 { p.label.clone() } else { "Intervals" }
+            for r in 0..rounds {
+                steps.push(CardioStep {
+                    kind: "work",
+                    phase_label: lbl.clone(),
+                    badge: "SPRINT",
+                    round: r + 1,
+                    total_rounds: rounds,
+                    duration_sec: w_sec,
+                    start_sec: cursor,
+                    end_sec: cursor + w_sec,
+                })
+                cursor += w_sec
+                if r_sec > 0 {
+                    steps.push(CardioStep {
+                        kind: "recovery",
+                        phase_label: lbl.clone(),
+                        badge: "RECOVER",
+                        round: r + 1,
+                        total_rounds: rounds,
+                        duration_sec: r_sec,
+                        start_sec: cursor,
+                        end_sec: cursor + r_sec,
+                    })
+                    cursor += r_sec
+                }
+            }
+        } else {
+            let dur: i64 = if p.duration_sec > 0 { p.duration_sec } else { 60 }
+            let (norm_k, badge, def_lbl) = match p.kind {
+                "warmup" => ("warmup", "WARM-UP", "Warm-Up"),
+                "rest" => ("rest", "REST", "Recovery"),
+                "cooldown" => ("cooldown", "COOLDOWN", "Cooldown"),
+                _ => ("steady", "LISS", "Steady State"),
+            }
+            let lbl = if p.label.len() > 0 { p.label.clone() } else { def_lbl }
+            steps.push(CardioStep {
+                kind: norm_k,
+                phase_label: lbl,
+                badge,
+                round: 0,
+                total_rounds: 0,
+                duration_sec: dur,
+                start_sec: cursor,
+                end_sec: cursor + dur,
+            })
+            cursor += dur
+        }
+    }
+    (move steps, cursor)
+}
+
+priv fn pad2(n: i64) -> str {
+    if n < 10 { "0$n" } else { "$n" }
+}
+
+pub fn format_clock_mmss(sec: i64) -> str {
+    let s = if sec < 0 { 0 } else { sec }
+    let hrs = s / 3600
+    let mins = (s % 3600) / 60
+    let rem = s % 60
+    let r2 = pad2(rem)
+    if hrs > 0 {
+        let m2 = pad2(mins)
+        "$hrs:$m2:$r2"
+    } else {
+        let m2 = pad2(mins)
+        "$m2:$r2"
+    }
+}
+
+pub fn format_duration_human(sec: i64) -> str {
+    let s = if sec < 0 { 0 } else { sec }
+    let hrs = s / 3600
+    let mins = (s % 3600) / 60
+    let rem = s % 60
+    if hrs > 0 {
+        if mins > 0 { "${hrs}h ${mins}m" } else { "${hrs}h" }
+    } else if mins > 0 {
+        if rem > 0 { "${mins}m ${rem}s" } else { "${mins}m" }
+    } else {
+        "${rem}s"
+    }
+}

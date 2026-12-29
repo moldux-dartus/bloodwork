@@ -150,7 +150,7 @@ function drainCommands(ui, triggerRender) {
       } else if (cmd.kind === 'save_storage' && typeof cmd.target === 'string') {
         writeStorage(cmd.target, typeof cmd.body === 'string' ? cmd.body : '')
       } else if (cmd.kind === 'open_url' && typeof cmd.target === 'string') {
-        window.open(cmd.target, '_blank', 'noopener')
+        window.open(resolveTarget(cmd.target), '_blank', 'noopener')
       }
     }
   } finally {

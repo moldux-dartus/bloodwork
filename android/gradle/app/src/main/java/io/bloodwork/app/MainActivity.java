@@ -126,7 +126,7 @@ public final class MainActivity extends Activity {
                         serverUrl = body.trim();
                     }
                 } else if ("open_url".equals(kind) && !target.isEmpty()) {
-                    openUrl(target);
+                    openUrl(resolveUrl(target));
                 }
             } catch (Exception ignored) {
             }

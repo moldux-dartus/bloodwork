@@ -1,0 +1,356 @@
+namespace bloodwork.ui
+
+priv fn cardio_step_color(kind: str, alpha: f32) -> ui.Color {
+    match kind {
+        "warmup" => ui.Color.srgb(185u8, 28u8, 28u8, alpha),
+        "work" => ui.Color.srgb(244u8, 244u8, 246u8, alpha),
+        "recovery" => ui.Color.srgb(248u8, 113u8, 113u8, alpha),
+        "rest" => ui.Color.srgb(161u8, 161u8, 170u8, alpha),
+        "cooldown" => ui.Color.srgb(113u8, 113u8, 122u8, alpha),
+        _ => ui.Color.srgb(220u8, 38u8, 38u8, alpha),
+    }
+}
+
+priv fn find_current_step(steps: [bloodwork.shared.CardioStep], elapsed: i64) -> (u64, i64) {
+    if steps.len() == 0 {
+        return (0u64, 0)
+    }
+    for i in 0u64..steps.len() {
+        if elapsed >= steps[i].start_sec && elapsed < steps[i].end_sec {
+            return (i, steps[i].end_sec - elapsed)
+        }
+    }
+    let last = steps.len() - 1
+    (last, 0)
+}
+
+pub fn draw_cardio(m: AppModel, mut v: ui.View<Msg>) {
+    let (steps, total_sec) = bloodwork.shared.expand_cardio_phases(m.cardio_phases.view_of())
+    let elapsed = if m.cardio_elapsed_sec > total_sec { total_sec } else { m.cardio_elapsed_sec }
+    let (cur_idx, stage_rem) = find_current_step(steps.view_of(), elapsed)
+    let cur_badge = if steps.len() > 0 { steps[cur_idx].badge.clone() } else { "READY" }
+    let cur_round = if steps.len() > 0 { steps[cur_idx].round } else { 0 }
+    let cur_total_rounds = if steps.len() > 0 { steps[cur_idx].total_rounds } else { 0 }
+    let cur_kind = if steps.len() > 0 { steps[cur_idx].kind.clone() } else { "steady" }
+    let cur_dur = if steps.len() > 0 && steps[cur_idx].duration_sec > 0 { steps[cur_idx].duration_sec } else { 1 }
+    let cur_elapsed = if steps.len() > 0 {
+        let e = elapsed - steps[cur_idx].start_sec
+        if e < 0 { 0 } else if e > cur_dur { cur_dur } else { e }
+    } else {
+        0
+    }
+    let stage_frac = cur_elapsed.to_f32() / cur_dur.to_f32()
+
+    let card_st = v.style(ui.Style {
+        bg: .Some(c_card()),
+        radius: 12.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.all(14.0),
+    })
+    let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_dim()) })
+    let title_st = v.style(ui.Style { font: font_semi(15.0), color: .Some(c_text()) })
+    let back_st = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 7.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(11.0, 6.0),
+    })
+    let back_txt = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_soft()) })
+
+    // Header row
+    v.row("cd_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0 }) { mut v =>
+        v.row("cd_back", ui.Box { w: .Hug, h: .Hug, style: back_st }) { mut v =>
+            v.text("cd_backt", "← Back", back_txt)
+            v.on_click(.CloseCardio)
+        }
+        v.text("cd_title", "GUIDED CARDIO", title_st)
+        v.space()
+        v.text("cd_tot_hdr", bloodwork.shared.format_duration_human(total_sec), lbl_st)
+    }
+
+    // Dial card
+    let badge_st = v.style(ui.Style {
+        font: font_mono(10.0),
+        color: .Some(cardio_step_color(cur_kind, 1.0)),
+    })
+    let clock_st = v.style(ui.Style { font: font_mono(34.0), color: .Some(c_text()) })
+    let round_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_soft()) })
+    let total_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_dim()) })
+
+    let primary_btn = v.style(ui.Style {
+        bg: .Some(c_crimson()),
+        radius: 9.0,
+        corners: .Squircle,
+        pad: ui.Insets.xy(16.0, 10.0),
+    })
+    let primary_txt = v.style(ui.Style { font: font_semi(13.0), color: .Some(c_text()) })
+    let sec_btn = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 9.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(12.0, 10.0),
+    })
+    let sec_txt = v.style(ui.Style { font: font_mono(11.0), color: .Some(c_text_soft()) })
+    let save_btn = v.style(ui.Style {
+        bg: .Some(c_crimson_bg()),
+        radius: 9.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_crimson_border()),
+        pad: ui.Insets.xy(14.0, 10.0),
+    })
+    let save_txt = v.style(ui.Style { font: font_semi(12.0), color: .Some(c_crimson_soft()) })
+
+    v.col("cd_dial_card", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, style: card_st }) { mut v =>
+        v.stack("cd_dial_stack", ui.Box { w: .Fixed(220.0), h: .Fixed(220.0), align: .Center, justify: .Center }) { mut v =>
+            v.canvas_static("cd_dial_cv", ui.Size { w: 220.0, h: 220.0 }) { mut c =>
+                let center = ui.canvas.Pt.new(110.0, 110.0)
+                let start_top: f32 = -1.5707963
+                let two_pi: f32 = 6.2831853
+                c.arc(center, 90.0, 0.0, two_pi, ui.canvas.StrokeStyle {
+                    width: 13.0,
+                    ink: ui.Color.srgb(34u8, 34u8, 42u8, 1.0),
+                })
+                c.arc(center, 72.0, 0.0, two_pi, ui.canvas.StrokeStyle {
+                    width: 6.0,
+                    ink: ui.Color.srgb(24u8, 24u8, 31u8, 1.0),
+                })
+                if total_sec > 0 {
+                    let tot_f = total_sec.to_f32()
+                    for s in steps {
+                        let a0 = start_top + (s.start_sec.to_f32() / tot_f) * two_pi
+                        let a1 = start_top + (s.end_sec.to_f32() / tot_f) * two_pi
+                        let sweep = a1 - a0
+                        let gap: f32 = if steps.len() > 1 && sweep > 0.06 { 0.025 } else { 0.0 }
+                        let sa0 = a0 + gap * 0.5
+                        let sa1 = a1 - gap * 0.5
+                        if sa1 > sa0 {
+                            c.arc(center, 90.0, sa0, sa1, ui.canvas.StrokeStyle {
+                                width: 13.0,
+                                ink: cardio_step_color(s.kind, 0.25),
+                            })
+                            if elapsed >= s.end_sec {
+                                c.arc(center, 90.0, sa0, sa1, ui.canvas.StrokeStyle {
+                                    width: 13.0,
+                                    ink: cardio_step_color(s.kind, 0.95),
+                                })
+                            } else if elapsed > s.start_sec {
+                                let frac = (elapsed - s.start_sec).to_f32() / s.duration_sec.to_f32()
+                                let am = sa0 + (sa1 - sa0) * frac
+                                if am > sa0 + 0.005 {
+                                    c.arc(center, 90.0, sa0, am, ui.canvas.StrokeStyle {
+                                        width: 13.0,
+                                        ink: cardio_step_color(s.kind, 1.0),
+                                    })
+                                }
+                            }
+                        }
+                    }
+                }
+                if stage_frac > 0.005 {
+                    let inner_end = start_top + stage_frac * two_pi
+                    c.arc(center, 72.0, start_top, inner_end, ui.canvas.StrokeStyle {
+                        width: 6.0,
+                        ink: cardio_step_color(cur_kind, 0.95),
+                    })
+                }
+            }
+            v.col("cd_center", ui.Box { w: .Fixed(220.0), h: .Fixed(220.0), align: .Center, justify: .Center, gap: 2.0 }) { mut v =>
+                v.text("cd_badge", cur_badge, badge_st)
+                v.text("cd_clock", bloodwork.shared.format_clock_mmss(stage_rem), clock_st)
+                if cur_total_rounds > 0 {
+                    v.text("cd_rnd", "RND $cur_round / $cur_total_rounds", round_st)
+                }
+                let el_s = bloodwork.shared.format_clock_mmss(elapsed)
+                let tot_s = bloodwork.shared.format_clock_mmss(total_sec)
+                v.text("cd_tot", "$el_s / $tot_s", total_st)
+            }
+        }
+
+        // Transport controls
+        v.row("cd_trans", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center, justify: .Center }) { mut v =>
+            v.row("cd_prev", ui.Box { w: .Hug, h: .Hug, style: sec_btn }) { mut v =>
+                v.text("cd_prevt", "Prev", sec_txt)
+                v.on_click(.CardioPrevStage)
+            }
+            v.row("cd_go", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, style: primary_btn }) { mut v =>
+                v.text("cd_got", if m.cardio_running { "Pause" } else { "Start" }, primary_txt)
+                v.on_click(.CardioStartPause)
+            }
+            v.row("cd_next", ui.Box { w: .Hug, h: .Hug, style: sec_btn }) { mut v =>
+                v.text("cd_nextt", "Next", sec_txt)
+                v.on_click(.CardioNextStage)
+            }
+            v.row("cd_rst", ui.Box { w: .Hug, h: .Hug, style: sec_btn }) { mut v =>
+                v.text("cd_rstt", "Reset", sec_txt)
+                v.on_click(.CardioReset)
+            }
+        }
+
+        let save_dur = if elapsed > 0 { elapsed } else { total_sec }
+        let save_lbl = if elapsed > 0 {
+            "Save Log (${bloodwork.shared.format_clock_mmss(save_dur)})"
+        } else {
+            "Log Planned (${bloodwork.shared.format_clock_mmss(save_dur)})"
+        }
+        v.row("cd_save", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, style: save_btn }) { mut v =>
+            v.text("cd_savet", save_lbl, save_txt)
+            v.on_click(.SaveCardioLog)
+        }
+    }
+
+    // Protocol selector
+    let chip_off = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 9.0,
+        corners: .Capsule,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(11.0, 5.0),
+    })
+    let chip_on = v.style(ui.Style {
+        bg: .Some(c_crimson_bg()),
+        radius: 9.0,
+        corners: .Capsule,
+        border_w: 1.0,
+        border: .Some(c_crimson_border()),
+        pad: ui.Insets.xy(11.0, 5.0),
+    })
+    let chip_off_t = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_text_soft()) })
+    let chip_on_t = v.style(ui.Style { font: font_mono(10.0), color: .Some(c_crimson_soft()) })
+
+    v.col("cd_proto_card", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }) { mut v =>
+        v.text("cd_plbl", "PROTOCOL", lbl_st)
+        for i in 0u64..m.cardio_protocols.len() {
+            let p = m.cardio_protocols[i]
+            let active = p.id == m.cardio_protocol_id
+            v.row("cp_$i", ui.Box { w: .Fill, h: .Hug, style: if active { chip_on } else { chip_off } }) { mut v =>
+                v.text("cpt_$i", "${p.name} (${p.kind.upper()})", if active { chip_on_t } else { chip_off_t })
+                v.on_click(.SelectCardioProtocol(p.id))
+            }
+        }
+        v.text("cd_mlbl", "MODALITY", lbl_st)
+        v.row("cd_mod_1", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            draw_mod_chip(m, "Incline Walk", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_mod_chip(m, "Bike", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_mod_chip(m, "StairMaster", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+        }
+        v.row("cd_mod_2", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            draw_mod_chip(m, "Rower", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_mod_chip(m, "Elliptical", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+            draw_mod_chip(m, "Run", chip_off, chip_on, chip_off_t, chip_on_t, mut v)
+        }
+    }
+
+    // Stylized stage editors
+    let step_btn = v.style(ui.Style {
+        bg: .Some(c_card()),
+        radius: 6.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+    })
+    let step_txt = v.style(ui.Style { font: font_mono(14.0), color: .Some(c_text_soft()) })
+    let val_txt = v.style(ui.Style { font: font_mono(12.0), color: .Some(c_text()) })
+    let stage_st = v.style(ui.Style {
+        bg: .Some(c_raised()),
+        radius: 9.0,
+        corners: .Squircle,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(12.0, 9.0),
+    })
+
+    v.col("cd_stages_card", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }) { mut v =>
+        v.text("cd_slbl", "STAGES", lbl_st)
+        for idx in 0u64..m.cardio_phases.len() {
+            let ph = m.cardio_phases[idx]
+            let ph_lbl = if ph.label.len() > 0 { ph.label.clone() } else { ph.kind.clone() }
+            v.col("ph_$idx", ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: stage_st }) { mut v =>
+                v.text("pht_$idx", ph_lbl, val_txt)
+                if ph.kind == "intervals" {
+                    draw_cardio_stepper("Rounds", "${ph.rounds}", "pr_$idx", step_btn, step_txt, lbl_st, val_txt,
+                        .AdjustCardioPhaseRounds(idx, -1), .AdjustCardioPhaseRounds(idx, 1), mut v)
+                    draw_cardio_stepper("Work", "${ph.work_sec}s", "pw_$idx", step_btn, step_txt, lbl_st, val_txt,
+                        .AdjustCardioPhaseWork(idx, -5), .AdjustCardioPhaseWork(idx, 5), mut v)
+                    draw_cardio_stepper("Rest", "${ph.rest_sec}s", "pre_$idx", step_btn, step_txt, lbl_st, val_txt,
+                        .AdjustCardioPhaseRest(idx, -5), .AdjustCardioPhaseRest(idx, 5), mut v)
+                } else {
+                    let delta = if ph.duration_sec >= 600 { 60 } else { 30 }
+                    draw_cardio_stepper("Duration", bloodwork.shared.format_duration_human(ph.duration_sec), "pd_$idx",
+                        step_btn, step_txt, lbl_st, val_txt,
+                        .AdjustCardioPhaseDur(idx, -delta), .AdjustCardioPhaseDur(idx, delta), mut v)
+                }
+            }
+        }
+        let field_st = v.style(ui.Style {
+            bg: .Some(c_void()),
+            radius: 8.0,
+            corners: .Squircle,
+            border_w: 1.0,
+            border: .Some(c_border()),
+            color: .Some(c_text()),
+            pad: ui.Insets.xy(10.0, 6.0),
+        })
+        let nspec = ui.FieldSpec {
+            w: .Fill,
+            h: .Fixed(36.0),
+            font: .Some(font_body(13.0)),
+            style: field_st,
+        }
+        v.field("cd_notes", "Optional cardio notes...", m.cardio_notes, nspec) { move txt =>
+            Msg.SetCardioNotes(move txt)
+        }
+    }
+}
+
+priv fn draw_mod_chip(
+    m: AppModel,
+    name: str,
+    off_st: ui.StyleId,
+    on_st: ui.StyleId,
+    off_t: ui.StyleId,
+    on_t: ui.StyleId,
+    mut v: ui.View<Msg>,
+) {
+    let active = m.cardio_modality == name
+    v.row("cmod_$name", ui.Box { w: .Hug, h: .Hug, style: if active { on_st } else { off_st } }) { mut v =>
+        v.text("cmodt_$name", name, if active { on_t } else { off_t })
+        v.on_click(.SelectCardioModality(name.clone()))
+    }
+}
+
+priv fn draw_cardio_stepper(
+    label: str,
+    val_label: str,
+    key: str,
+    btn_st: ui.StyleId,
+    btn_txt: ui.StyleId,
+    lbl_st: ui.StyleId,
+    val_st: ui.StyleId,
+    dec_msg: Msg,
+    inc_msg: Msg,
+    mut v: ui.View<Msg>,
+) {
+    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        v.text("${key}_l", label, lbl_st)
+        v.space()
+        v.row("${key}_m", ui.Box { w: .Fixed(32.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: btn_st }) { mut v =>
+            v.text("${key}_mt", "-", btn_txt)
+            v.on_click(dec_msg.clone())
+        }
+        v.row("${key}_vw", ui.Box { w: .Fixed(64.0), h: .Hug, align: .Center, justify: .Center }) { mut v =>
+            v.text("${key}_vt", val_label, val_st)
+        }
+        v.row("${key}_p", ui.Box { w: .Fixed(32.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: btn_st }) { mut v =>
+            v.text("${key}_pt", "+", btn_txt)
+            v.on_click(inc_msg.clone())
+        }
+    }
+}

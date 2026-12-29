@@ -6,7 +6,7 @@ priv fn sample_today_json() -> str {
 
 test "AppModel full Milestone 1 logging, offline queue, swap, settings, and headless render" {
     let m = AppModel.new("")
-    assert m.pending_cmds.len() == 4
+    assert m.pending_cmds.len() == 5
 
     // Hydrate cached Today + show_info via apply_init_state
     m.apply_init_state("test1", "http://192.168.8.2:8083", "", sample_today_json(), "1")
@@ -99,4 +99,79 @@ test "AppModel full Milestone 1 logging, offline queue, swap, settings, and head
     assert m.tab == .Today
     assert m.outbox.len() == 2
     assert m.outbox[1].path == "/api/runs"
+}
+
+test "Milestone 2 cardio timer, history modes, past workout editing, and headless dial render" {
+    let m = AppModel.new("")
+    m.apply_init_state("m2", "http://192.168.8.2:8083", "", sample_today_json(), "0")
+    m.pending_cmds = []
+
+    // Seed cardio protocols response
+    let protos_json = r#"[{"id":2,"slug":"hiit-simple","name":"Simple HIIT","kind":"hiit","description":"Classic HIIT","phases_json":"[{\"kind\":\"warmup\",\"label\":\"Warm-Up\",\"duration_sec\":10},{\"kind\":\"intervals\",\"label\":\"Sprints\",\"rounds\":2,\"work_sec\":5,\"rest_sec\":5}]","is_builtin":true}]"#
+    apply_http_response(mut m, m.pending_cardio_protos_id, true, 200, protos_json)
+    assert m.cardio_protocols.len() == 1
+    assert m.cardio_protocol_name == "Simple HIIT"
+
+    // Open cardio & start timer (schedules CardioTick via Cmds.after)
+    let _ = app_on(mut m, .OpenCardio, ui.Cmds.new<Msg>())
+    assert m.tab == .Cardio
+    let _ = app_on(mut m, .AdjustCardioPhaseRounds(1, 1), ui.Cmds.new<Msg>())
+    assert m.cardio_phases[1].rounds == 3
+    let cmds = app_on(mut m, .CardioStartPause, ui.Cmds.new<Msg>())
+    assert m.cardio_running
+    assert cmds.len() == 1
+    let gen = m.cardio_timer_gen
+
+    // Stale tick ignored
+    let stale_cmds = app_on(mut m, .CardioTick(gen - 1), ui.Cmds.new<Msg>())
+    assert m.cardio_elapsed_sec == 0
+    assert stale_cmds.len() == 0
+
+    // Valid tick advances elapsed and schedules next tick
+    let tick_cmds = app_on(mut m, .CardioTick(gen), ui.Cmds.new<Msg>())
+    assert m.cardio_elapsed_sec == 1
+    assert tick_cmds.len() == 1
+
+    // Jump to next stage & pause
+    let _ = app_on(mut m, .CardioNextStage, ui.Cmds.new<Msg>())
+    assert m.cardio_elapsed_sec == 10
+    let _ = app_on(mut m, .CardioStartPause, ui.Cmds.new<Msg>())
+    assert !m.cardio_running
+
+    // Headless render of Cardio dual-ring canvas dial
+    let win = ui.Scene.open<Msg>(512, 390.0, 844.0)
+    let sh = ui.FakeShell {}
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    // Save cardio log enqueues POST /api/cardio/logs
+    m.outbox = []
+    m.inflight_mut_req_id = 0
+    let _ = app_on(mut m, .SaveCardioLog, ui.Cmds.new<Msg>())
+    assert m.tab == .Today
+    assert m.outbox.len() == 1
+    assert m.outbox[0].path == "/api/cardio/logs"
+
+    // Switch to History tab and render all 3 modes
+    let _ = app_on(mut m, .SelectTab(.History), ui.Cmds.new<Msg>())
+    assert m.tab == .History
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    let _ = app_on(mut m, .SetHistoryMode(.Cardio), ui.Cmds.new<Msg>())
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    let _ = app_on(mut m, .SetHistoryMode(.ByExercise), ui.Cmds.new<Msg>())
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    // Export backup emits open_url command
+    m.pending_cmds = []
+    let _ = app_on(mut m, .ExportBackup("/api/export/json"), ui.Cmds.new<Msg>())
+    assert m.pending_cmds.len() == 1
+    assert m.pending_cmds[0].kind == "open_url"
+    assert m.pending_cmds[0].target == "/api/export/json"
+
+    // Open past workout sets pending_edit_workout_id & exit reloads today
+    let _ = app_on(mut m, .OpenPastWorkout(42), ui.Cmds.new<Msg>())
+    assert m.pending_edit_workout_id != 0
+    let _ = app_on(mut m, .ExitEditPastWorkout, ui.Cmds.new<Msg>())
+    assert m.editing_workout_id == 0
 }

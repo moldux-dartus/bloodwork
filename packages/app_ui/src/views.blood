@@ -17,11 +17,8 @@ pub fn app_draw(m: AppModel, mut v: ui.View<Msg>) {
                     "Exercise library, personal notes, load modes, and verified YouTube demo links are queued for Milestone 3.",
                     mut v,
                 ),
-                .History => draw_placeholder(
-                    "History",
-                    "Past workouts, editing, and single-file SQLite/JSON backups are queued for Milestone 2.",
-                    mut v,
-                ),
+                .History => draw_history(m, mut v),
+                .Cardio => draw_cardio(m, mut v),
             }
         }
         draw_bottom_nav(m, mut v)

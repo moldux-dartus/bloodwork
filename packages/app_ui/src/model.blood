@@ -6,6 +6,14 @@ pub enum Tab {
     Programs,
     Exercises,
     History,
+    Cardio,
+}
+
+@derive(Copy, Eq, Show)
+pub enum HistoryMode {
+    Workouts,
+    Cardio,
+    ByExercise,
 }
 
 @derive(Copy, Eq, Show)
@@ -105,6 +113,29 @@ pub enum Msg {
     SkipDay,
     ResolveReview,
     StartProgram(str),
+    OpenCardio,
+    CloseCardio,
+    SelectCardioProtocol(i64),
+    SelectCardioModality(str),
+    SetCardioNotes(str),
+    AdjustCardioPhaseDur(u64, i64),
+    AdjustCardioPhaseRounds(u64, i64),
+    AdjustCardioPhaseWork(u64, i64),
+    AdjustCardioPhaseRest(u64, i64),
+    CardioStartPause,
+    CardioReset,
+    CardioPrevStage,
+    CardioNextStage,
+    CardioTick(u64),
+    SaveCardioLog,
+    DeleteCardioLog(i64),
+    SetHistoryMode(HistoryMode),
+    OpenPastWorkout(i64),
+    ExitEditPastWorkout,
+    SetHistorySearch(str),
+    SetHistoryMuscle(str),
+    SelectHistoryExercise(i64),
+    ExportBackup(str),
 }
 
 pub const STORAGE_KEY_SERVER_URL: str = "bloodwork_server_url"
@@ -158,6 +189,32 @@ pub struct AppModel {
     pub pending_exercises_id: i64 = 0,
     pub pending_swap_bm_req_id: i64 = 0,
     pub pending_swap_bm_card_idx: u64 = 0,
+    pub editing_workout_id: i64 = 0,
+    pub today_cardio_logs: Vec<bloodwork.shared.CardioLogDto> = [],
+    pub cardio_protocols: Vec<bloodwork.shared.CardioProtocolDto> = [],
+    pub cardio_protocol_id: i64 = 0,
+    pub cardio_protocol_name: str = "LISS (Steady State)",
+    pub cardio_kind: str = "liss",
+    pub cardio_modality: str = "Incline Walk",
+    pub cardio_notes: str = "",
+    pub cardio_phases: Vec<bloodwork.shared.CardioPhaseSpec> = [],
+    pub cardio_running: bool = false,
+    pub cardio_elapsed_sec: i64 = 0,
+    pub cardio_timer_gen: u64 = 0,
+    pub cardio_return_tab: Tab = .Today,
+    pub history_mode: HistoryMode = .Workouts,
+    pub recent_workouts: Vec<bloodwork.shared.RecentWorkoutSummary> = [],
+    pub cardio_logs: Vec<bloodwork.shared.CardioLogDto> = [],
+    pub history_search: str = "",
+    pub history_muscle: str = "All",
+    pub history_exercise_id: i64 = 0,
+    pub history_exercise_name: str = "",
+    pub history_rounds: Vec<bloodwork.shared.HistoryRoundDto> = [],
+    pub pending_cardio_protos_id: i64 = 0,
+    pub pending_recent_workouts_id: i64 = 0,
+    pub pending_cardio_logs_id: i64 = 0,
+    pub pending_ex_history_id: i64 = 0,
+    pub pending_edit_workout_id: i64 = 0,
     pub pending_cmds: Vec<PlatformCmd> = [],
 }
 
@@ -218,14 +275,50 @@ pub fn enqueue_initial_sync(mut m: AppModel) {
     let t_id = next_id(mut m)
     let p_id = next_id(mut m)
     let e_id = next_id(mut m)
+    let c_id = next_id(mut m)
     m.pending_health_id = h_id
     m.pending_today_id = t_id
     m.pending_programs_id = p_id
     m.pending_exercises_id = e_id
+    m.pending_cardio_protos_id = c_id
     push_http_get(mut m, h_id, "/api/health")
     push_http_get(mut m, t_id, "/api/today")
     push_http_get(mut m, p_id, "/api/programs")
     push_http_get(mut m, e_id, "/api/exercises")
+    push_http_get(mut m, c_id, "/api/cardio/protocols")
+}
+
+priv fn enqueue_history_refresh(mut m: AppModel) {
+    let rw_id = next_id(mut m)
+    let cl_id = next_id(mut m)
+    m.pending_recent_workouts_id = rw_id
+    m.pending_cardio_logs_id = cl_id
+    push_http_get(mut m, rw_id, "/api/workouts/recent?limit=30")
+    push_http_get(mut m, cl_id, "/api/cardio/logs?limit=50")
+}
+
+priv fn default_liss_phases() -> Vec<bloodwork.shared.CardioPhaseSpec> {
+    [bloodwork.shared.CardioPhaseSpec {
+        kind: "steady",
+        label: "Steady State",
+        duration_sec: 1800,
+        hint: "20-40m · 130-140 HR · RPE 3-4",
+    }]
+}
+
+priv fn load_protocol_into_editor(mut m: AppModel, proto: bloodwork.shared.CardioProtocolDto) {
+    m.cardio_protocol_id = proto.id
+    m.cardio_protocol_name = proto.name.clone()
+    m.cardio_kind = proto.kind.clone()
+    m.cardio_running = false
+    m.cardio_elapsed_sec = 0
+    m.cardio_timer_gen += 1
+    let parsed: Vec<bloodwork.shared.CardioPhaseSpec> = try {
+        std.json.decode<Vec<bloodwork.shared.CardioPhaseSpec>>(proto.phases_json)?
+    } catch {
+        std.json.Bad { .. } => default_liss_phases(),
+    }
+    m.cardio_phases = if parsed.len() > 0 { parsed } else { default_liss_phases() }
 }
 
 priv fn enqueue_today_reload(mut m: AppModel) {
@@ -355,6 +448,7 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
                 pump_outbox(mut m)
             } else if reload {
                 enqueue_today_reload(mut m)
+                enqueue_history_refresh(mut m)
             }
         } else if ok && status >= 400 && status < 500 {
             let _ = try { m.outbox.remove(0)? } catch { std.NotFound => QueuedMutation { mutation_id: "", method: "", path: "", body: "" } }
@@ -415,6 +509,58 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
             m.exercises = exs
         } catch {
             std.json.Bad { .. } => {},
+        }
+        return
+    }
+    if req_id == m.pending_cardio_protos_id {
+        try {
+            let protos = std.json.decode<Vec<bloodwork.shared.CardioProtocolDto>>(body)?
+            m.cardio_protocols = protos
+            if m.cardio_phases.len() == 0 && m.cardio_protocols.len() > 0 {
+                load_protocol_into_editor(mut m, m.cardio_protocols[0])
+            }
+        } catch {
+            std.json.Bad { .. } => {},
+        }
+        return
+    }
+    if req_id == m.pending_recent_workouts_id {
+        try {
+            let rows = std.json.decode<Vec<bloodwork.shared.RecentWorkoutSummary>>(body)?
+            m.recent_workouts = rows
+        } catch {
+            std.json.Bad { .. } => {},
+        }
+        return
+    }
+    if req_id == m.pending_cardio_logs_id {
+        try {
+            let rows = std.json.decode<Vec<bloodwork.shared.CardioLogDto>>(body)?
+            m.cardio_logs = rows
+        } catch {
+            std.json.Bad { .. } => {},
+        }
+        return
+    }
+    if m.pending_ex_history_id != 0 && req_id == m.pending_ex_history_id {
+        m.pending_ex_history_id = 0
+        try {
+            let rows = std.json.decode<Vec<bloodwork.shared.HistoryRoundDto>>(body)?
+            m.history_rounds = rows
+        } catch {
+            std.json.Bad { .. } => {},
+        }
+        return
+    }
+    if m.pending_edit_workout_id != 0 && req_id == m.pending_edit_workout_id {
+        m.pending_edit_workout_id = 0
+        try {
+            let day = std.json.decode<bloodwork.shared.ActiveDayDto>(body)?
+            apply_active_day(mut m, day)
+            m.tab = .Today
+            m.sync_status = .Synced
+        } catch {
+            std.json.Bad { .. } => { m.status_note = "Could not load past workout" },
         }
         return
     }
@@ -528,6 +674,8 @@ priv fn apply_active_day(mut m: AppModel, day: bloodwork.shared.ActiveDayDto) {
     let tot = day.run.cycle_days
     m.cycle_label = "CYCLE $cyc · DAY $rel OF $tot"
     m.auto_closed_notice = day.auto_closed_notice.clone()
+    m.editing_workout_id = day.editing_workout_id
+    m.today_cardio_logs = day.cardio_logs.clone()
     match day.pending_review {
         .Some(pr) => {
             m.pending_review_id = pr.workout_log_id
@@ -729,6 +877,9 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.tab = t
             m.swap_card_idx = .None
             m.show_settings = false
+            if t == .History {
+                enqueue_history_refresh(mut m)
+            }
         }
         .Refresh => {
             pump_outbox(mut m)
@@ -916,6 +1067,239 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.tab = .Today
             m.toast_msg = "Starting program..."
             enqueue_mutation(mut m, "POST", "/api/runs", body, "", true)
+        }
+        .OpenCardio => {
+            m.cardio_return_tab = if m.tab == .Cardio { .Today } else { m.tab }
+            if m.cardio_phases.len() == 0 {
+                if m.cardio_protocols.len() > 0 {
+                    load_protocol_into_editor(mut m, m.cardio_protocols[0])
+                } else {
+                    m.cardio_phases = default_liss_phases()
+                }
+            }
+            m.tab = .Cardio
+            m.show_settings = false
+            m.swap_card_idx = .None
+        }
+        .CloseCardio => {
+            m.cardio_running = false
+            m.cardio_timer_gen += 1
+            m.tab = m.cardio_return_tab
+        }
+        .SelectCardioProtocol(pid) => {
+            for p in m.cardio_protocols {
+                if p.id == pid {
+                    load_protocol_into_editor(mut m, p)
+                    break
+                }
+            }
+        }
+        .SelectCardioModality(mod_name) => {
+            m.cardio_modality = mod_name
+        }
+        .SetCardioNotes(txt) => {
+            m.cardio_notes = txt
+        }
+        .AdjustCardioPhaseDur(idx, delta) => {
+            if idx < m.cardio_phases.len() {
+                let next = m.cardio_phases[idx].duration_sec + delta
+                m.cardio_phases[idx].duration_sec = if next < 15 { 15 } else { next }
+                m.cardio_elapsed_sec = 0
+                m.cardio_running = false
+                m.cardio_timer_gen += 1
+            }
+        }
+        .AdjustCardioPhaseRounds(idx, delta) => {
+            if idx < m.cardio_phases.len() {
+                let next = m.cardio_phases[idx].rounds + delta
+                m.cardio_phases[idx].rounds = if next < 1 { 1 } else if next > 30 { 30 } else { next }
+                m.cardio_elapsed_sec = 0
+                m.cardio_running = false
+                m.cardio_timer_gen += 1
+            }
+        }
+        .AdjustCardioPhaseWork(idx, delta) => {
+            if idx < m.cardio_phases.len() {
+                let next = m.cardio_phases[idx].work_sec + delta
+                m.cardio_phases[idx].work_sec = if next < 5 { 5 } else { next }
+                m.cardio_elapsed_sec = 0
+                m.cardio_running = false
+                m.cardio_timer_gen += 1
+            }
+        }
+        .AdjustCardioPhaseRest(idx, delta) => {
+            if idx < m.cardio_phases.len() {
+                let next = m.cardio_phases[idx].rest_sec + delta
+                m.cardio_phases[idx].rest_sec = if next < 0 { 0 } else { next }
+                m.cardio_elapsed_sec = 0
+                m.cardio_running = false
+                m.cardio_timer_gen += 1
+            }
+        }
+        .CardioStartPause => {
+            let (_, total_sec) = bloodwork.shared.expand_cardio_phases(m.cardio_phases.view_of())
+            if m.cardio_running {
+                m.cardio_running = false
+                m.cardio_timer_gen += 1
+            } else if total_sec > 0 {
+                if m.cardio_elapsed_sec >= total_sec {
+                    m.cardio_elapsed_sec = 0
+                }
+                m.cardio_running = true
+                m.cardio_timer_gen += 1
+                let gen = m.cardio_timer_gen
+                cmds.after(std.time.Duration { ns: 1_000_000_000 }, .CardioTick(gen))
+            }
+        }
+        .CardioReset => {
+            m.cardio_running = false
+            m.cardio_timer_gen += 1
+            m.cardio_elapsed_sec = 0
+        }
+        .CardioPrevStage => {
+            let (steps, _) = bloodwork.shared.expand_cardio_phases(m.cardio_phases.view_of())
+            if steps.len() > 0 {
+                let cur_idx: u64 = 0
+                for i in 0u64..steps.len() {
+                    if m.cardio_elapsed_sec >= steps[i].start_sec && m.cardio_elapsed_sec < steps[i].end_sec {
+                        cur_idx = i
+                        break
+                    }
+                    if m.cardio_elapsed_sec >= steps[i].end_sec {
+                        cur_idx = i
+                    }
+                }
+                let target_idx = if m.cardio_elapsed_sec > steps[cur_idx].start_sec + 1 {
+                    cur_idx
+                } else if cur_idx > 0 {
+                    cur_idx - 1
+                } else {
+                    0
+                }
+                m.cardio_elapsed_sec = steps[target_idx].start_sec
+            }
+        }
+        .CardioNextStage => {
+            let (steps, total_sec) = bloodwork.shared.expand_cardio_phases(m.cardio_phases.view_of())
+            if steps.len() > 0 {
+                let jumped = false
+                for i in 0u64..steps.len() {
+                    if steps[i].start_sec > m.cardio_elapsed_sec {
+                        m.cardio_elapsed_sec = steps[i].start_sec
+                        jumped = true
+                        break
+                    }
+                }
+                if !jumped {
+                    m.cardio_elapsed_sec = total_sec
+                    m.cardio_running = false
+                    m.cardio_timer_gen += 1
+                }
+            }
+        }
+        .CardioTick(gen) => {
+            if m.cardio_running && gen == m.cardio_timer_gen {
+                let (_, total_sec) = bloodwork.shared.expand_cardio_phases(m.cardio_phases.view_of())
+                m.cardio_elapsed_sec += 1
+                if m.cardio_elapsed_sec < total_sec {
+                    cmds.after(std.time.Duration { ns: 1_000_000_000 }, .CardioTick(gen))
+                } else {
+                    m.cardio_elapsed_sec = total_sec
+                    m.cardio_running = false
+                    m.toast_msg = "Cardio session complete!"
+                }
+            }
+        }
+        .SaveCardioLog => {
+            let (_, total_sec) = bloodwork.shared.expand_cardio_phases(m.cardio_phases.view_of())
+            let dur = if m.cardio_elapsed_sec > 0 { m.cardio_elapsed_sec } else { total_sec }
+            if dur > 0 {
+                let phases_json = std.json.encode(m.cardio_phases)
+                let req = bloodwork.shared.SaveCardioLogReqDto {
+                    mutation_id: next_mut_id(mut m),
+                    run_id: m.run_id,
+                    rel_day: m.logical_rel_day,
+                    cycle_number: m.cycle_number,
+                    protocol_id: m.cardio_protocol_id,
+                    protocol_name: m.cardio_protocol_name.clone(),
+                    kind: m.cardio_kind.clone(),
+                    modality: m.cardio_modality.clone(),
+                    duration_sec: dur,
+                    phases_json,
+                    notes: m.cardio_notes.clone(),
+                }
+                let body = std.json.encode(req)
+                m.cardio_running = false
+                m.cardio_timer_gen += 1
+                m.cardio_elapsed_sec = 0
+                m.cardio_notes = ""
+                m.toast_msg = "Cardio saved"
+                m.tab = m.cardio_return_tab
+                enqueue_mutation(mut m, "POST", "/api/cardio/logs", body, "", true)
+            }
+        }
+        .DeleteCardioLog(lid) => {
+            let next_all: Vec<bloodwork.shared.CardioLogDto> = []
+            for c in m.cardio_logs {
+                if c.id != lid { next_all.push(c.clone()) }
+            }
+            m.cardio_logs = next_all
+            let next_today: Vec<bloodwork.shared.CardioLogDto> = []
+            for c in m.today_cardio_logs {
+                if c.id != lid { next_today.push(c.clone()) }
+            }
+            m.today_cardio_logs = next_today
+            enqueue_mutation(mut m, "DELETE", "/api/cardio/logs/$lid", "", "", false)
+        }
+        .SetHistoryMode(mode) => {
+            m.history_mode = mode
+            if mode == .Workouts {
+                let rw_id = next_id(mut m)
+                m.pending_recent_workouts_id = rw_id
+                push_http_get(mut m, rw_id, "/api/workouts/recent?limit=30")
+            } else if mode == .Cardio {
+                let cl_id = next_id(mut m)
+                m.pending_cardio_logs_id = cl_id
+                push_http_get(mut m, cl_id, "/api/cardio/logs?limit=50")
+            } else if mode == .ByExercise && m.history_exercise_id == 0 && m.exercises.len() > 0 {
+                let eid = m.exercises[0].id
+                m.history_exercise_id = eid
+                m.history_exercise_name = m.exercises[0].name.clone()
+                let h_id = next_id(mut m)
+                m.pending_ex_history_id = h_id
+                push_http_get(mut m, h_id, "/api/exercises/$eid/history?limit=40")
+            }
+        }
+        .OpenPastWorkout(wid) => {
+            let req_id = next_id(mut m)
+            m.pending_edit_workout_id = req_id
+            push_http_get(mut m, req_id, "/api/workouts/$wid")
+        }
+        .ExitEditPastWorkout => {
+            m.editing_workout_id = 0
+            enqueue_today_reload(mut m)
+        }
+        .SetHistorySearch(txt) => {
+            m.history_search = txt
+        }
+        .SetHistoryMuscle(mus) => {
+            m.history_muscle = mus
+        }
+        .SelectHistoryExercise(ex_id) => {
+            m.history_exercise_id = ex_id
+            m.history_rounds = []
+            for ex in m.exercises {
+                if ex.id == ex_id {
+                    m.history_exercise_name = ex.name.clone()
+                    break
+                }
+            }
+            let h_id = next_id(mut m)
+            m.pending_ex_history_id = h_id
+            push_http_get(mut m, h_id, "/api/exercises/$ex_id/history?limit=40")
+        }
+        .ExportBackup(path) => {
+            m.pending_cmds.push(PlatformCmd { kind: "open_url", req_id: 0, method: "", target: path, body: "" })
         }
     }
     move cmds

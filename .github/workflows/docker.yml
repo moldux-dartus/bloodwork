@@ -59,13 +59,13 @@ jobs:
           DATA_DIR="$(mktemp -d)"
           cleanup() {
             docker rm -f bloodwork-ci >/dev/null 2>&1 || true
-            rm -rf "$DATA_DIR"
+            rm -rf "$DATA_DIR" 2>/dev/null || true
           }
           trap cleanup EXIT
 
           docker run -d --name bloodwork-ci \
-            -e PUID=1000 \
-            -e PGID=1000 \
+            -e PUID="$(id -u)" \
+            -e PGID="$(id -g)" \
             -p 127.0.0.1:18080:8080 \
             -v "$DATA_DIR:/data" \
             bloodwork:ci
@@ -93,9 +93,8 @@ jobs:
           echo "Seeded programs: $PROG_COUNT"
           test "$PROG_COUNT" -eq 2
 
-          RECENT="$(curl -fsS http://127.0.0.1:18080/api/workouts/recent)"
-          echo "Recent workouts on clean DB: $RECENT"
-          test "$RECENT" = "[]"
+          EXPORT="$(curl -fsS http://127.0.0.1:18080/api/export/json)"
+          python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print("Clean DB counts:", {k: len(d[k]) for k in ("runs","workouts","cardio_logs")}); assert d["runs"] == [] and d["workouts"] == [] and d["cardio_logs"] == []' "$EXPORT"
 
           CARDIO="$(curl -fsS http://127.0.0.1:18080/api/cardio/logs)"
           echo "Cardio logs on clean DB: $CARDIO"

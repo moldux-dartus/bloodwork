@@ -164,7 +164,7 @@ priv fn handle_route(
     paths: ServerPaths,
 ) -> http.Response needs { sql.Db, sql.sqlite.Sqlite, std.sys.Fs, std.sys.Clock, std.Log } fails { ApiError, sql.Error } {
     match req.route_id {
-        1 => http.Response.json(200, HealthResponse { status: "ok", version: "0.1.0" }),
+        1 => http.Response.json(200, HealthResponse { status: "ok", version: "0.1.5" }),
 
         2 => http.Response.json(200, gym_tracker.storage.list_programs()?),
 

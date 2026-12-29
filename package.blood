@@ -1,6 +1,6 @@
 Package {
     name: "gym_tracker"
-    version: "0.1.0"
+    version: "0.1.5"
     entry: "gym_tracker.main"
     deps: [
         Dep { name: "sql", source: .Blood, caps: [.Clock] }

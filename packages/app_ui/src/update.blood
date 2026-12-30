@@ -1018,6 +1018,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.food_selected = .None
             m.food_selected_recipe = .None
             m.food_show_custom = false
+            m.custom_food_edit_id = 0
             m.recipe_show_new = false
             m.food_show_quick = false
             m.food_show_goals = false
@@ -1032,6 +1033,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.food_selected = .None
             m.food_selected_recipe = .None
             m.food_show_custom = false
+            m.custom_food_edit_id = 0
             m.recipe_show_new = false
             m.recipe_edit_id = 0
             m.food_online_results = []
@@ -1136,7 +1138,62 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         .ToggleFoodCustom => {
             m.food_show_custom = !m.food_show_custom
             if m.food_show_custom {
+                m.custom_food_edit_id = 0
+                m.custom_food_name = ""
+                m.custom_food_brand = ""
+                m.custom_food_barcode = ""
+                m.custom_food_serv_lbl = "1 serving"
+                m.custom_food_serv_g = "100"
+                m.custom_food_kcal = ""
+                m.custom_food_prot = ""
+                m.custom_food_carb = ""
+                m.custom_food_fat = ""
                 m.food_selected = .None
+            } else {
+                m.custom_food_edit_id = 0
+            }
+        }
+        .EditFoodItem(fid) => {
+            let found_opt: Option<heem.shared.FoodItemDto> = if m.food_selected is .Some(sf) && sf.id == fid {
+                .Some(sf.clone())
+            } else {
+                for item in m.food_results {
+                    if item.id == fid {
+                        break .Some(item.clone())
+                    }
+                } else {
+                    .None
+                }
+            }
+            if found_opt is .Some(f) {
+                let (sk, sp, sc, sf) = heem.shared.scale_food_macros(f, f.serving_grams_x10)
+                m.custom_food_edit_id = f.id
+                m.custom_food_name = f.name.clone()
+                m.custom_food_brand = f.brand.clone()
+                m.custom_food_barcode = f.barcode.clone()
+                m.custom_food_serv_lbl = f.serving_label.clone()
+                m.custom_food_serv_g = heem.shared.format_x10(f.serving_grams_x10)
+                m.custom_food_kcal = "$sk"
+                m.custom_food_prot = heem.shared.format_x10(sp)
+                m.custom_food_carb = heem.shared.format_x10(sc)
+                m.custom_food_fat = heem.shared.format_x10(sf)
+                m.food_show_custom = true
+                m.food_selected = .None
+                m.status_note = ""
+            }
+        }
+        .DeleteFoodItem(fid) => {
+            m.food_results = [f.clone() for f in m.food_results if f.id != fid]
+            if m.food_selected is .Some(sf) && sf.id == fid {
+                m.food_selected = .None
+            }
+            if m.custom_food_edit_id == fid {
+                m.custom_food_edit_id = 0
+                m.food_show_custom = false
+            }
+            m.status_note = ""
+            if fid > 0 {
+                enqueue_mutation(mut m, MutationSpec { method: "DELETE", path: "/api/foods/$fid", reload_after: true })
             }
         }
         .SetCustomFoodName(t) => { m.custom_food_name = t }
@@ -1174,8 +1231,10 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 fat_x10: fat,
                 per_serving: true,
             }
+            let edit_fid = m.custom_food_edit_id
             m.food_search = name
             m.food_show_custom = false
+            m.custom_food_edit_id = 0
             m.custom_food_name = ""
             m.custom_food_brand = ""
             m.custom_food_barcode = ""
@@ -1185,7 +1244,11 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.custom_food_fat = ""
             m.food_scan_note = ""
             m.status_note = ""
-            enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/foods", body: std.json.encode(req), reload_after: true })
+            if edit_fid > 0 {
+                enqueue_mutation(mut m, MutationSpec { method: "PUT", path: "/api/foods/$edit_fid", body: std.json.encode(req), reload_after: true })
+            } else {
+                enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/foods", body: std.json.encode(req), reload_after: true })
+            }
         }
         .ScanBarcode => {
             m.food_scan_note = ""

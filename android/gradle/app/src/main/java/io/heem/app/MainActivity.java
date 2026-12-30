@@ -60,6 +60,7 @@ public final class MainActivity extends Activity {
     private static final int EV_SCAN_RESULT = 1005;
     private static final int REQ_NOTIF_PERM = 7101;
     private static final int REQ_SCAN_FOOD = 7102;
+    private static final int REQ_PICK_BACKUP = 7103;
     private static final long POLL_INTERVAL_MS = 32L;
 
     public static volatile boolean isForeground = false;
@@ -78,6 +79,8 @@ public final class MainActivity extends Activity {
     private final ExecutorService httpExecutor = Executors.newFixedThreadPool(4);
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private volatile String serverUrl = "";
+    private long pendingBackupReqId = 0L;
+    private String pendingBackupTarget = "";
     private boolean polling = false;
 
     private final Runnable pollTask = new Runnable() {
@@ -231,9 +234,32 @@ public final class MainActivity extends Activity {
                     launchFoodScanner(FoodScannerActivity.MODE_BARCODE);
                 } else if ("scan_label".equals(kind)) {
                     launchFoodScanner(FoodScannerActivity.MODE_LABEL);
+                } else if ("upload_backup".equals(kind)) {
+                    pendingBackupReqId = reqId;
+                    pendingBackupTarget = target;
+                    launchBackupFilePicker();
                 }
             } catch (Exception ignored) {
             }
+        }
+    }
+
+    private void launchBackupFilePicker() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
+                    "application/json",
+                    "text/plain",
+                    "application/octet-stream"
+            });
+            startActivityForResult(intent, REQ_PICK_BACKUP);
+        } catch (Exception e) {
+            long reqId = pendingBackupReqId;
+            pendingBackupReqId = 0L;
+            pendingBackupTarget = "";
+            deliverHttpStatus(reqId, true, 204, new byte[0]);
         }
     }
 
@@ -260,6 +286,42 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_BACKUP) {
+            long reqId = pendingBackupReqId;
+            String target = pendingBackupTarget;
+            pendingBackupReqId = 0L;
+            pendingBackupTarget = "";
+            if (reqId == 0L) return;
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+                deliverHttpStatus(reqId, true, 204, new byte[0]);
+                return;
+            }
+            final Uri uri = data.getData();
+            final String resolved = resolveUrl(target);
+            if (resolved.isEmpty()) {
+                deliverHttpError(reqId);
+                return;
+            }
+            httpExecutor.execute(() -> {
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+                    if (in == null) {
+                        deliverHttpStatus(reqId, false, 0, new byte[0]);
+                        return;
+                    }
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        bos.write(buf, 0, n);
+                    }
+                    String rawJson = new String(bos.toByteArray(), StandardCharsets.UTF_8);
+                    runHttpReq(reqId, "POST", resolved, rawJson);
+                } catch (Exception e) {
+                    deliverHttpStatus(reqId, false, 0, new byte[0]);
+                }
+            });
+            return;
+        }
         if (requestCode != REQ_SCAN_FOOD) return;
         if (resultCode != RESULT_OK || data == null) {
             deliverScanJson("{\"kind\":\"cancel\"}");
@@ -364,11 +426,13 @@ public final class MainActivity extends Activity {
         return base + path;
     }
 
-    private void deliverHttpError(long reqId) {
-        ByteBuffer packet = ByteBuffer.allocate(13).order(ByteOrder.LITTLE_ENDIAN);
+    private void deliverHttpStatus(long reqId, boolean ok, int status, byte[] body) {
+        byte[] safeBody = body != null ? body : new byte[0];
+        ByteBuffer packet = ByteBuffer.allocate(13 + safeBody.length).order(ByteOrder.LITTLE_ENDIAN);
         packet.putLong(reqId);
-        packet.put((byte) 0);
-        packet.putInt(0);
+        packet.put((byte) (ok ? 1 : 0));
+        packet.putInt(status);
+        packet.put(safeBody);
         byte[] payload = packet.array();
         mainHandler.post(() -> {
             if (bloodView != null) {
@@ -376,6 +440,10 @@ public final class MainActivity extends Activity {
                 bloodView.requestFrame();
             }
         });
+    }
+
+    private void deliverHttpError(long reqId) {
+        deliverHttpStatus(reqId, false, 0, new byte[0]);
     }
 
     private void runHttpReq(long reqId, String method, String urlStr, String reqBody) {
@@ -390,7 +458,8 @@ public final class MainActivity extends Activity {
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod(verb);
                 conn.setConnectTimeout(8000);
-                conn.setReadTimeout(urlStr.contains("/scan-label") ? 125000 : 12000);
+                int readTimeout = urlStr.contains("/scan-label") ? 125000 : (urlStr.contains("/import/backup") ? 30000 : 12000);
+                conn.setReadTimeout(readTimeout);
                 if (!"GET".equals(verb) && !"HEAD".equals(verb)) {
                     conn.setRequestProperty("Content-Type", "application/json");
                     if (reqBody != null && !reqBody.isEmpty()) {
@@ -424,18 +493,7 @@ public final class MainActivity extends Activity {
                 if (conn != null) conn.disconnect();
             }
 
-            ByteBuffer packet = ByteBuffer.allocate(13 + body.length).order(ByteOrder.LITTLE_ENDIAN);
-            packet.putLong(reqId);
-            packet.put((byte) (ok ? 1 : 0));
-            packet.putInt(status);
-            packet.put(body);
-            byte[] payload = packet.array();
-            mainHandler.post(() -> {
-                if (bloodView != null) {
-                    bloodView.postEvent(EV_HTTP_RESP, payload);
-                    bloodView.requestFrame();
-                }
-            });
+            deliverHttpStatus(reqId, ok, status, body);
         });
     }
 

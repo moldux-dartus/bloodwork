@@ -460,7 +460,10 @@ priv fn draw_food_picker(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     }
 
     if m.food_show_custom {
-        serum.components.card(mut v, "fp_ccard", "Create Custom Food", "Macros per serving (stored locally).", p) { mut v =>
+        let is_edit_f = m.custom_food_edit_id > 0
+        let ef_title = if is_edit_f { "Edit Food" } else { "Create Custom Food" }
+        let ef_id = m.custom_food_edit_id
+        serum.components.card(mut v, "fp_ccard", ef_title, "Macros per serving (stored locally).", p) { mut v =>
             let nspec = ui.FieldSpec { w: .Fill, h: .Fixed(36.0), font: .Some(font_body(13.0)), style: f_st }
             let mspec = ui.FieldSpec { w: .Fill, h: .Fixed(36.0), font: .Some(font_mono(13.0)), style: f_st }
             v.field("cf_name", "Food name", m.custom_food_name, nspec) { move t => Msg.SetCustomFoodName(move t) }
@@ -500,7 +503,26 @@ priv fn draw_food_picker(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
                     v.field("cf_f", "f", m.custom_food_fat, mspec) { move t => Msg.SetCustomFoodFat(move t) }
                 }
             }
-            serum.components.button(mut v, "cf_save", "Save Food", serum.components.ButtonSpec { kind: .Primary, size: .Md, fill: true }, p, .SubmitCustomFood)
+            v.row("cf_acts", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                serum.components.button(
+                    mut v,
+                    "cf_save",
+                    if is_edit_f { "Save Changes" } else { "Save Food" },
+                    serum.components.ButtonSpec { kind: .Primary, size: .Md, fill: true },
+                    p,
+                    .SubmitCustomFood,
+                )
+                if is_edit_f {
+                    serum.components.button(
+                        mut v,
+                        "cf_del",
+                        "Delete Food",
+                        serum.components.ButtonSpec { kind: .Danger, size: .Md },
+                        p,
+                        .DeleteFoodItem(ef_id),
+                    )
+                }
+            }
         }
     }
 
@@ -523,6 +545,10 @@ priv fn draw_food_picker(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
                 draw_unit_chip("fpu_g", "Grams", "g", m.food_unit_mode == "g", p, mut v)
                 draw_unit_chip("fpu_oz", "oz", "oz", m.food_unit_mode == "oz", p, mut v)
                 v.space()
+                if f.source != "usda" {
+                    let sel_fid = f.id
+                    serum.components.button(mut v, "fpu_edit", "Edit", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .EditFoodItem(sel_fid))
+                }
                 serum.components.button(mut v, "fpu_clr", "×", serum.components.ButtonSpec { kind: .Ghost, size: .Sm }, p, .ClearFoodSelection)
             }
             let qspec = ui.FieldSpec { w: .Fill, h: .Fixed(38.0), font: .Some(font_mono(15.0)), style: f_st }
@@ -599,6 +625,9 @@ priv fn draw_food_picker(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
             v.col("fprc_$i", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
                 v.text("fprn_$i", f.name, val_st)
                 v.text("fprs_$i", sub, lbl_st)
+            }
+            if f.source != "usda" {
+                serum.components.button(mut v, "fpre_$i", "Edit", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .EditFoodItem(fid))
             }
             v.text("fprp_$i", "+", accent_st)
         }

@@ -898,3 +898,57 @@ test "Recipe editing, weigh-by-mass, Today jump, BW edit clarity, and file uploa
     apply_http_response(mut m, m.pending_backup_restore_id, true, 204, "")
     assert m.cfg_restore_status == "Restore cancelled"
 }
+
+test "Custom food edit/delete and native Android Upload .json File button render" {
+    let m = AppModel.new("")
+    m.apply_init_state(InitStateDto {
+        seed: "cf2",
+        server_url: "http://heem.local:8083",
+        show_info: "0",
+        theme_pack: "crimson",
+        is_native: true,
+        today_date: "2026-12-29",
+        now_time: "15:30",
+    })
+    m.food_results = [
+        heem.shared.FoodItemDto {
+            id: 42, name: "Ninja Creami Pint", brand: "Home", barcode: "009998887776", source: "custom",
+            serving_label: "1 pint", serving_grams_x10: 4500, kcal_per_100g: 84, protein_x10_per_100g: 93,
+            carbs_x10_per_100g: 80, fat_x10_per_100g: 13,
+        },
+        heem.shared.FoodItemDto {
+            id: 1, name: "Chicken Breast, Cooked", brand: "USDA", source: "usda",
+            serving_label: "100 g", serving_grams_x10: 1000, kcal_per_100g: 165, protein_x10_per_100g: 310,
+        },
+    ]
+
+    m.tab = .Food
+    m.food_picker_open = true
+    m.outbox = []
+    m.inflight_mut_req_id = 0
+
+    let win = ui.Scene.open<Msg>(512, 390.0, 844.0)
+    let sh = ui.FakeShell {}
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    // Edit custom food -> pre-fills per-serving values & submits PUT /api/foods/42
+    let _ = app_on(mut m, .EditFoodItem(42), ui.Cmds.new<Msg>())
+    assert m.food_show_custom && m.custom_food_edit_id == 42 && m.custom_food_name == "Ninja Creami Pint"
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+    let _ = app_on(mut m, .SetCustomFoodName("Creami Vanilla"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SubmitCustomFood, ui.Cmds.new<Msg>())
+    assert m.custom_food_edit_id == 0 && !m.food_show_custom
+    assert m.outbox.len() == 1 && m.outbox[0].method == "PUT" && m.outbox[0].path == "/api/foods/42"
+
+    // Delete custom food -> removes locally & enqueues DELETE /api/foods/42
+    m.outbox = []
+    m.inflight_mut_req_id = 0
+    let _ = app_on(mut m, .DeleteFoodItem(42), ui.Cmds.new<Msg>())
+    assert m.food_results.len() == 1 && m.food_results[0].id == 1
+    assert m.outbox.len() == 1 && m.outbox[0].method == "DELETE" && m.outbox[0].path == "/api/foods/42"
+
+    // Native Settings -> Data & Backups renders Upload .json File cleanly
+    m.show_settings = true
+    m.cfg_show_restore = true
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+}

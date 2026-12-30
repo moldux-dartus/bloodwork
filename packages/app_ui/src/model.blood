@@ -275,6 +275,8 @@ pub enum Msg {
     SetCustomFoodFat(str),
     SetCustomFoodBarcode(str),
     SubmitCustomFood,
+    EditFoodItem(i64),
+    DeleteFoodItem(i64),
     ScanBarcode,
     ScanNutritionLabel,
     SearchFoodsOnline,
@@ -485,6 +487,7 @@ pub struct AppModel {
     pub food_quick_carb: str = "",
     pub food_quick_fat: str = "",
     pub food_show_custom: bool = false,
+    pub custom_food_edit_id: i64 = 0,
     pub custom_food_name: str = "",
     pub custom_food_brand: str = "",
     pub custom_food_serv_lbl: str = "1 serving",
@@ -821,6 +824,7 @@ pub fn AppModel.handle_back(mut m: AppModel) -> bool {
     }
     if m.food_show_custom {
         m.food_show_custom = false
+        m.custom_food_edit_id = 0
         return true
     }
     if m.recipe_show_new {

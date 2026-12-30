@@ -297,6 +297,55 @@ pub fn create_food_item(
     })?
 }
 
+/// Updates an existing food item and keeps its FTS5 search index in sync.
+pub fn update_food_item(
+    food_id: i64,
+    req: heem.shared.CreateFoodItemReqDto,
+) -> Option<heem.shared.FoodItemDto> needs { sql.Db } fails { sql.Error } {
+    let name = req.name.trim()
+    if name.len() == 0u64 { fail sql.Error.Usage }
+    let brand = req.brand.trim()
+    let barcode = heem.shared.normalize_barcode(req.barcode)
+    let sg = if req.serving_grams_x10 > 0 { req.serving_grams_x10 } else { 1000 }
+    let sl = if req.serving_label.trim().len() > 0u64 { req.serving_label.trim() } else { "1 serving" }
+    let (kcal_100, p_100, c_100, f_100) = if req.per_serving {
+        (
+            (req.calories * 1000 + sg / 2) / sg,
+            (req.protein_x10 * 1000 + sg / 2) / sg,
+            (req.carbs_x10 * 1000 + sg / 2) / sg,
+            (req.fat_x10 * 1000 + sg / 2) / sg,
+        )
+    } else {
+        (req.calories, req.protein_x10, req.carbs_x10, req.fat_x10)
+    }
+    sql.tx_write<Option<heem.shared.FoodItemDto>>({ mut tx: sql.Tx =>
+        provide { sql.InTx(tx.id()) } {
+            let exists = sql"SELECT source FROM food_items WHERE id = $food_id".scalar_opt<str>()?
+            if exists.is_none() { return .None }
+            let updated = sql"UPDATE food_items SET name = $name, brand = $brand, barcode = $barcode, serving_label = $sl, serving_grams_x10 = $sg, kcal_per_100g = $kcal_100, protein_x10_per_100g = $p_100, carbs_x10_per_100g = $c_100, fat_x10_per_100g = $f_100 WHERE id = $food_id RETURNING id, name, brand, barcode, source, serving_label, serving_grams_x10, kcal_per_100g, protein_x10_per_100g, carbs_x10_per_100g, fat_x10_per_100g, use_count, last_used_at, is_pinned".returning_one<FoodItemRow>()?
+            let _ = sql"DELETE FROM food_items_fts WHERE rowid = $food_id".exec()?
+            let _ = sql"INSERT INTO food_items_fts(rowid, name, brand) VALUES($food_id, $name, $brand)".exec()?
+            .Some(updated.to_dto())
+        }
+    })?
+}
+
+/// Deletes a custom or externally imported food item (protecting bundled USDA staples) while preserving logged macros.
+pub fn delete_food_item(food_id: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    sql.tx_write<bool>({ mut tx: sql.Tx =>
+        provide { sql.InTx(tx.id()) } {
+            let src_opt = sql"SELECT source FROM food_items WHERE id = $food_id".scalar_opt<str>()?
+            let .Some(src) = src_opt else { return false }
+            if src == "usda" { return false }
+            let _ = sql"UPDATE food_log_entries SET food_id = 0 WHERE food_id = $food_id".exec()?
+            let _ = sql"UPDATE food_recipe_items SET food_id = 0 WHERE food_id = $food_id".exec()?
+            let _ = sql"DELETE FROM food_items_fts WHERE rowid = $food_id".exec()?
+            let affected = sql"DELETE FROM food_items WHERE id = $food_id".exec()?
+            affected > 0
+        }
+    })?
+}
+
 pub fn get_food_day(raw_date: str) -> heem.shared.FoodDayResDto needs { sql.Db, std.sys.Clock } fails { sql.Error } {
     let ts = now_epoch_sec()
     let d = if raw_date.trim().len() > 0u64 { raw_date.trim() } else { heem.shared.epoch_days_to_ymd(ts / 86400) }

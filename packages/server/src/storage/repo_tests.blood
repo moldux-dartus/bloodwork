@@ -1179,3 +1179,58 @@ test "full v2 JSON backup export and fresh-DB restore covers all entities idempo
         assert res2.recipes_imported == 0
     }
 }
+
+test "update_food_item syncs FTS5/barcode and delete_food_item detaches logs while protecting USDA staples" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+        init_db("seeds")?
+        let usda = search_foods("chicken breast", 5)?
+        assert usda.len() >= 1 && usda[0].source == "usda"
+        assert !delete_food_item(usda[0].id)?
+
+        let cf = create_food_item(heem.shared.CreateFoodItemReqDto {
+            name: "Scanned Bar Draft",
+            brand: "Alpha",
+            barcode: "011-222-333444",
+            serving_label: "1 bar",
+            serving_grams_x10: 600,
+            calories: 200,
+            protein_x10: 150,
+            carbs_x10: 250,
+            fat_x10: 60,
+            per_serving: true,
+        })?
+        let upd_opt = update_food_item(cf.id, heem.shared.CreateFoodItemReqDto {
+            name: "Macro Bar Pro",
+            brand: "BetaLabs",
+            barcode: "099 888 777666",
+            serving_label: "1 bar (65g)",
+            serving_grams_x10: 650,
+            calories: 240,
+            protein_x10: 220,
+            carbs_x10: 230,
+            fat_x10: 70,
+            per_serving: true,
+        })?
+        let .Some(upd) = upd_opt else { assert false; return }
+        assert upd.name == "Macro Bar Pro" && upd.barcode == "099888777666"
+        assert search_foods("Macro Bar Pro", 5)?.len() == 1
+        assert search_foods("Scanned Bar Draft", 5)?.len() == 0
+        assert find_food_by_barcode("099-888-777666")? is .Some(bf) && bf.id == cf.id
+
+        // Log it, then delete food item -> log remains with preserved macros and food_id == 0
+        let logged = add_food_log(heem.shared.AddFoodLogReqDto {
+            log_date: "2026-12-29",
+            logged_time: "15:00",
+            food_id: cf.id,
+            quantity_x10: 10,
+            unit_mode: "serving",
+        })?
+        assert logged.calories == 240
+        assert delete_food_item(cf.id)?
+        assert !delete_food_item(cf.id)?
+        let day = get_food_day("2026-12-29")?
+        assert day.entries.len() == 1 && day.entries[0].food_id == 0 && day.entries[0].calories == 240
+        assert search_foods("Macro Bar Pro", 5)?.len() == 0
+        assert update_food_item(99999, heem.shared.CreateFoodItemReqDto { name: "Ghost" })?.is_none()
+    }
+}

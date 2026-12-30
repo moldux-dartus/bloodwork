@@ -13,6 +13,9 @@ on:
       - ".github/workflows/android.yml"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-android:
     runs-on: ubuntu-latest
@@ -77,13 +80,56 @@ jobs:
           blood build heem_android.main --emit cdylib --target android-arm64 -o android/gradle/app/src/main/jniLibs/arm64-v8a/libheem.so
           ls -lh android/gradle/app/src/main/jniLibs/arm64-v8a/libheem.so
 
-      - name: Build Debug APK
+      - name: Build Android APK
         working-directory: android/gradle
-        run: gradle :app:assembleDebug --no-daemon
+        env:
+          HEEM_KEYSTORE_BASE64: ${{ secrets.HEEM_KEYSTORE_BASE64 }}
+          HEEM_KEYSTORE_PASSWORD: ${{ secrets.HEEM_KEYSTORE_PASSWORD }}
+          HEEM_KEY_ALIAS: ${{ secrets.HEEM_KEY_ALIAS }}
+          HEEM_KEY_PASSWORD: ${{ secrets.HEEM_KEY_PASSWORD }}
+        run: |
+          mkdir -p ../../dist
+          if [ -n "${HEEM_KEYSTORE_BASE64:-}" ]; then
+            if [ -z "${HEEM_KEYSTORE_PASSWORD:-}" ]; then
+              echo "::error::HEEM_KEYSTORE_BASE64 is set but HEEM_KEYSTORE_PASSWORD is empty"
+              exit 1
+            fi
+            trap 'rm -f /tmp/heem-release.p12' EXIT
+            echo "Building signed release APK..."
+            printf '%s' "$HEEM_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > /tmp/heem-release.p12
+            export HEEM_KEYSTORE_PATH=/tmp/heem-release.p12
+            gradle :app:assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk ../../dist/heem-android-arm64.apk
+            APKSIGNER=$(ls -d "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/build-tools/"*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -z "$APKSIGNER" ]; then
+              echo "::error::apksigner not found under Android SDK build-tools"
+              exit 1
+            fi
+            "$APKSIGNER" verify --print-certs ../../dist/heem-android-arm64.apk
+          else
+            echo "No HEEM_KEYSTORE_BASE64 secret configured; building debug APK..."
+            gradle :app:assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk ../../dist/heem-android-arm64.apk
+          fi
+          ls -lh ../../dist/heem-android-arm64.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: heem-android-arm64
-          path: android/gradle/app/build/outputs/apk/debug/app-debug.apk
+          path: dist/heem-android-arm64.apk
           retention-days: 30
+
+      - name: Publish GitHub Release APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          ASSET="dist/heem-${TAG}-arm64.apk"
+          cp dist/heem-android-arm64.apk "$ASSET"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --clobber
+          else
+            gh release create "$TAG" "$ASSET" --title "Heem ${TAG}" --generate-notes
+          fi

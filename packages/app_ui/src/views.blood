@@ -402,9 +402,7 @@ priv fn draw_settings_panel(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) 
             )
         }
         if m.cfg_show_restore {
-            if !m.is_native {
-                serum.components.button(mut v, "cfg_rst_up", "Upload .json File", serum.components.ButtonSpec { kind: .Primary, size: .Sm, fill: true }, p, .PickBackupFile)
-            }
+            serum.components.button(mut v, "cfg_rst_up", "Upload .json File", serum.components.ButtonSpec { kind: .Primary, size: .Sm, fill: true }, p, .PickBackupFile)
             let field_st = v.style(field_style(p, p.border))
             let rspec = ui.FieldSpec { w: .Fill, h: .Fixed(38.0), font: .Some(font_mono(11.0)), style: field_st }
             v.field("cfg_rst_inp", "Paste exported JSON...", m.cfg_restore_text, rspec) { move txt =>

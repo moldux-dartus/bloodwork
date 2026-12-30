@@ -130,9 +130,11 @@ cd android/gradle && gradle :app:assembleRelease --no-daemon
 All workout, bodyweight, and nutrition data lives in a single SQLite file (`heem.db` in Docker, `data/heem.db` locally). Export or restore anytime from **History → Settings → Data & Backups**:
 - `GET /api/export/json` — full v2 JSON backup covering **everything**: programs, exercises (with custom notes/links), runs, workouts & sets, cardio protocols & logs, bodyweight entries, nutrition goals, custom/pinned/used foods, food logs, saved recipes, and nutrition settings.
 - `GET /api/export/db` — WAL-checkpointed SQLite `.db` snapshot download.
-- `POST /api/import/backup` — non-destructively restores both v1 and v2 exported JSON backups (skipping existing records and merging pinned/used food stats). On web, use **Upload .json File** right inside Settings → Data & Backups (or paste JSON).
+- `POST /api/import/backup` — non-destructively restores both v1 and v2 exported JSON backups (skipping existing records and merging pinned/used food stats). Use **Upload .json File** right inside **History → Settings → Data & Backups** on both Web and native Android (`ACTION_OPEN_DOCUMENT`), or paste JSON.
 
-Recipes support full **editing** (name, servings, cooked batch weight in grams, and ingredient quantity stepping) and **weigh-by-mass logging** (`g`, `oz`, or servings) directly under **Food → + Add Food → Recipes**.
+Recipes support full **editing** (name, servings, cooked batch weight in grams, and ingredient quantity stepping) and **weigh-by-mass logging** (`g`, `oz`, or servings) directly under **Food → + Add Food → Recipes**. Custom and scanned foods can also be edited or deleted directly from the Food picker (bundled USDA staples are protected while keeping logged history intact).
+
+For signed native Android **GitHub Release APKs** on `v*` tags, configure optional repository secrets `HEEM_KEYSTORE_BASE64`, `HEEM_KEYSTORE_PASSWORD`, `HEEM_KEY_ALIAS`, and `HEEM_KEY_PASSWORD` (without them, Android CI publishes the debug APK instead).
 
 Custom nutrition entries can also be auto-seeded at startup by placing `foods_custom.json` alongside your database in `GYM_EXTRA_SEEDS_DIR` (`/data/seeds` in Docker).
 
@@ -149,7 +151,7 @@ Heem is a 5-member **Blood v0.0.25** monorepo (`workspace.blood`) with zero exte
 | `packages/web_wasm` | Zero-import Browser WebAssembly target (`~1.5 MB`) served directly at `/`. |
 | `android/` | Native Android `BloodView` Vulkan 1.1 host + JNI bridge, IME, Back navigation, alarms, and adaptive icon. |
 
-- **Language features used:** `RelDay` refinement types (`1..=366`), `ensures` postcondition contracts, algebraic effects (`needs { sql.Db, std.sys.Clock }` with `Clock.Test` virtual time in tests), typed `ApiError` routing, `pkg/verify` property tests, VM tape fuzzing, SQLite FTS5 + `bm25()`, pure-Blood `http.ClientFetch` TLS 1.3 outbound HTTPS/LAN client, and **54 passing tests** across all 5 workspace members (`0` lint findings, `0` dead definitions).
+- **Language features used:** `RelDay` refinement types (`1..=366`), `ensures` postcondition contracts, algebraic effects (`needs { sql.Db, std.sys.Clock }` with `Clock.Test` virtual time in tests), typed `ApiError` routing, `pkg/verify` property tests, VM tape fuzzing, SQLite FTS5 + `bm25()`, pure-Blood `http.ClientFetch` TLS 1.3 outbound HTTPS/LAN client, and **56 passing tests** across all 5 workspace members (`0` lint findings, `0` dead definitions).
 - **Offline sync architecture:** Both web and Android queue mutations locally with unique `mutation_id` tokens coalesced per exercise/context and deduplicated server-side by `client_mutations`. Retries after losing reception never double-log or double-advance.
 - **Post-import normalization:** `normalize_exercise_catalog()` automatically applies Smart Title Case, infers load modes (`Weighted`, `Bodyweight`, `Assisted`), fixes muscle-group classifications, and scrubs stray URL fragments from coaching notes.
 

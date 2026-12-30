@@ -23,3 +23,7 @@ android/gradle/build/
 android/gradle/app/build/
 android/gradle/app/src/main/jniLibs/
 dist/
+*.jks
+*.keystore
+*.p12
+android/gradle/signing.properties

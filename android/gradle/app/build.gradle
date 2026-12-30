@@ -18,14 +18,23 @@ android {
         }
     }
 
-    def releaseStorePath = System.getenv("HEEM_KEYSTORE_PATH")
+    def signingProps = new Properties()
+    def signingPropsFile = rootProject.file("signing.properties")
+    if (signingPropsFile.exists()) {
+        signingPropsFile.withInputStream { signingProps.load(it) }
+    }
+    def releaseStorePath = System.getenv("HEEM_KEYSTORE_PATH") ?: signingProps.getProperty("storeFile")
+    def releaseStorePassword = System.getenv("HEEM_KEYSTORE_PASSWORD") ?: signingProps.getProperty("storePassword")
+    def releaseKeyAlias = System.getenv("HEEM_KEY_ALIAS") ?: signingProps.getProperty("keyAlias") ?: "heem"
+    def releaseKeyPassword = System.getenv("HEEM_KEY_PASSWORD") ?: signingProps.getProperty("keyPassword") ?: releaseStorePassword
+
     signingConfigs {
         if (releaseStorePath != null && !releaseStorePath.isEmpty()) {
             release {
-                storeFile file(releaseStorePath)
-                storePassword System.getenv("HEEM_KEYSTORE_PASSWORD")
-                keyAlias System.getenv("HEEM_KEY_ALIAS")
-                keyPassword System.getenv("HEEM_KEY_PASSWORD")
+                storeFile rootProject.file(releaseStorePath)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
             }
         }
     }

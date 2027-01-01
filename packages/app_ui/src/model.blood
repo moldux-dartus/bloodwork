@@ -30,6 +30,12 @@ pub enum HistoryMode {
 }
 
 @derive(Copy, Eq, Show)
+pub enum CardioMode {
+    QuickLog,
+    Guided,
+}
+
+@derive(Copy, Eq, Show)
 pub enum SchedPickTarget {
     None,
     ReplaceOne(i64),
@@ -169,6 +175,13 @@ pub enum Msg {
     ToggleSchedCatMenu,
     OpenCardio,
     CloseCardio,
+    SetCardioMode(CardioMode),
+    SetCardioQuickMin(str),
+    StepCardioQuickMin(i64),
+    SetCardioQuickTitle(str),
+    SetCardioQuickKind(str),
+    SetCardioQuickDayOffset(i64),
+    SaveQuickCardio,
     SelectCardioProtocol(i64),
     SelectCardioModality(str),
     SetCardioNotes(str),
@@ -410,6 +423,11 @@ pub struct AppModel {
     pub rest_label: str = "",
     pub rest_timer_gen: u64 = 0u64,
     pub cardio_return_tab: Tab = .Training,
+    pub cardio_mode: CardioMode = .QuickLog,
+    pub cardio_quick_min: str = "30",
+    pub cardio_quick_title: str = "",
+    pub cardio_quick_kind: str = "general",
+    pub cardio_quick_day_offset: i64 = 0,
     pub history_mode: HistoryMode = .Workouts,
     pub recent_workouts: Vec<heem.shared.RecentWorkoutSummary> = [],
     pub cardio_logs: Vec<heem.shared.CardioLogDto> = [],

@@ -1,7 +1,7 @@
 namespace heem.storage
 
 test "migrations and seed_all load public programs idempotently" {
-    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         init_db("seeds")?
         let progs = list_programs()?
         assert progs.len() == 2
@@ -45,7 +45,7 @@ test "migrations and seed_all load public programs idempotently" {
 }
 
 test "cycle 2 day 1 shows inline zero-click benchmark from cycle 1" {
-    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         init_db("seeds")?
         let empty: Vec<i64> = []
         let run = start_run("generic-bulking-routine", empty.view_of())?
@@ -104,7 +104,7 @@ test "cycle 2 day 1 shows inline zero-click benchmark from cycle 1" {
 }
 
 test "tier-2 fallback carries benchmark from GBR Day 1 Lower A to Day 4 Lower B" {
-    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         init_db("seeds")?
         let empty: Vec<i64> = []
         let run = start_run("generic-bulking-routine", empty.view_of())?
@@ -144,7 +144,7 @@ test "tier-2 fallback carries benchmark from GBR Day 1 Lower A to Day 4 Lower B"
 }
 
 test "compromised workout surfaces prev_day_context and last clean benchmark" {
-    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         init_db("seeds")?
         let empty: Vec<i64> = []
         let run = start_run("generic-bulking-routine", empty.view_of())?
@@ -236,7 +236,7 @@ test "compromised workout surfaces prev_day_context and last clean benchmark" {
 }
 
 test "stale partial workout auto-finalizes with incomplete tag and review prompt" {
-    provide { std.sys.Clock.Test, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Test, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         // Start virtual clock at a realistic non-zero Unix epoch.
         std.sys.Clock.Test.advance(std.time.Duration { ns: 1_700_000_000 * 1_000_000_000 })
         init_db("seeds")?
@@ -283,7 +283,7 @@ test "stale partial workout auto-finalizes with incomplete tag and review prompt
 }
 
 test "rest day auto-advances after 24h and finalizes rest-day note" {
-    provide { std.sys.Clock.Test, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Test, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         std.sys.Clock.Test.advance(std.time.Duration { ns: 1_700_000_000 * 1_000_000_000 })
         init_db("seeds")?
         let empty: Vec<i64> = []
@@ -315,7 +315,7 @@ test "rest day auto-advances after 24h and finalizes rest-day note" {
 }
 
 test "editing completed past workout preserves completed_at and updates history" {
-    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         init_db("seeds")?
         let empty: Vec<i64> = []
         let run = start_run("generic-bulking-routine", empty.view_of())?
@@ -365,7 +365,7 @@ test "editing completed past workout preserves completed_at and updates history"
 }
 
 test "catalog has 9 categories and ad-hoc substitution keeps benchmarks separate" {
-    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         init_db("seeds")?
         let legacy_cnt = sql"SELECT count(*) FROM exercises WHERE primary_muscle IN ('Legs', 'Full Body')".scalar<i64>()?
         assert legacy_cnt == 0
@@ -454,7 +454,7 @@ test "catalog has 9 categories and ad-hoc substitution keeps benchmarks separate
 }
 
 test "program schedule and permanent edit preserve history cleanly" {
-    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         init_db("seeds")?
         let empty: Vec<i64> = []
         let run = start_run("generic-bulking-routine", empty.view_of())?
@@ -539,7 +539,7 @@ test "program schedule and permanent edit preserve history cleanly" {
 }
 
 test "exercise custom notes surface on active workout cards" {
-    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         init_db("seeds")?
         let empty: Vec<i64> = []
         let run = start_run("generic-bulking-routine", empty.view_of())?
@@ -566,7 +566,7 @@ test "exercise custom notes surface on active workout cards" {
 }
 
 test "cardio protocols seed and cardio logs save idempotently" {
-    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         init_db("seeds")?
         let protos = list_cardio_protocols()?
         assert protos.len() == 3
@@ -630,7 +630,7 @@ test "cardio protocols seed and cardio logs save idempotently" {
 }
 
 test "exercise detail surfaces deduplicated media links and routine notes" {
-    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         init_db("seeds")?
         let synthetic_json = r#"{"slug":"demo-import","name":"Demo Import","author":"Test","cycle_days":1,"repeatable":true,"allow_block_reorder":false,"overview":"Synthetic fixture","default_rest_min":60,"default_rest_max":120,"reference_links":[],"blocks":[{"ordinal":1,"name":"Block 1","week_start":1,"week_end":1,"description":"","notes":""}],"days":[{"rel_day":1,"week_num":1,"day_in_week":1,"block_ordinal":1,"day_part":"full","kind":"training","title":"Day 1","diet_note":"","flavor_note":"","groups":[{"ordinal":1,"kind":"straight","label":"","rounds_min":1,"rounds_max":1,"pass_index":1,"prescriptions":[{"ordinal":1,"exercise_slug":"cable-row-demo","exercise_name":"Cable Row Demo","primary_muscle":"Back","equipment_note":"","alternatives":[],"sets_min":3,"sets_max":3,"reps_display":"8-10","rpe_min":0,"rpe_max":0,"rest_min":90,"rest_max":90,"goal":"","short_cue":"","coaching_notes":"Squeeze shoulder blades.","swap_notes":"","links":[{"kind":"primary_video","label":"Demo 1","url":"https://example.com/1"},{"kind":"alt_video","label":"Demo 2","url":"https://example.com/2"}]}]},{"ordinal":2,"kind":"straight","label":"","rounds_min":1,"rounds_max":1,"pass_index":1,"prescriptions":[{"ordinal":1,"exercise_slug":"cable-row-demo","exercise_name":"Cable Row Demo","primary_muscle":"Back","equipment_note":"","alternatives":[],"sets_min":2,"sets_max":2,"reps_display":"12-15","rpe_min":0,"rpe_max":0,"rest_min":60,"rest_max":60,"goal":"","short_cue":"","coaching_notes":"Controlled eccentric.","swap_notes":"","links":[]}]}]}]}"#
         let imported = import_program_seed(std.json.decode<heem.shared.SeedProgram>(synthetic_json)?)?
@@ -666,7 +666,7 @@ test "strip_url_fragments removes broken youtube chunks and preserves prose" {
 }
 
 test "normalize_exercise_catalog scrubs urls, merges aliases preserving custom notes, and fixes muscle bugs" {
-    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         init_db("seeds")?
 
         let bad_urls = sql"SELECT count(*) FROM prescriptions WHERE coaching_notes LIKE '%v=%' OR coaching_notes LIKE '%list=PL%' OR coaching_notes LIKE '%youtu%'".scalar<i64>()?
@@ -749,7 +749,7 @@ test "fuzz text cleaners" (seed: u64, mut t: std.Tape) {
 }
 
 test "bodyweight upsert, idempotency, bulk JSON+CSV import, delete, and export" {
-    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         init_db("seeds")?
 
         let r1 = upsert_bodyweight_entry(heem.shared.SaveBodyweightReqDto {
@@ -809,7 +809,7 @@ test "bodyweight upsert, idempotency, bulk JSON+CSV import, delete, and export" 
 }
 
 test "nutrition USDA seeding, FTS5 search, goals, chronological logs, copy-day, and 14d summary" {
-    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         init_db("seeds")?
 
         let all_foods = search_foods("", 100)?
@@ -898,7 +898,7 @@ test "nutrition USDA seeding, FTS5 search, goals, chronological logs, copy-day, 
 }
 
 test "nutrition settings persist and barcode lookup handles UPC-A and EAN-13 leading zeros" {
-    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         init_db("seeds")?
 
         let def_s = get_nutrition_settings()?
@@ -944,7 +944,7 @@ test "nutrition settings persist and barcode lookup handles UPC-A and EAN-13 lea
 }
 
 test "Phase 3 nutrition: pin foods, edit log entry, selective copy, recipes, and backup restore" {
-    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         init_db("seeds")?
         let foods = search_foods("chicken breast", 5)?
         assert foods.len() >= 1
@@ -1035,7 +1035,7 @@ test "Phase 3 nutrition: pin foods, edit log entry, selective copy, recipes, and
 }
 
 test "recipe editing updates macros and cooked weight; weigh-by-mass logs g and oz accurately" {
-    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         init_db("seeds")?
         let rec = create_food_recipe(heem.shared.SaveRecipeReqDto {
             mutation_id: "rm-1",
@@ -1091,7 +1091,7 @@ test "recipe editing updates macros and cooked weight; weigh-by-mass logs g and 
 
 test "full v2 JSON backup export and fresh-DB restore covers all entities idempotently" {
     let exported_json = ""
-    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         init_db("seeds")?
         // Custom program
         let prog_json = r#"{"slug":"backup-demo-prog","name":"Backup Demo","author":"QA","cycle_days":1,"repeatable":true,"allow_block_reorder":false,"overview":"Round-trip check","default_rest_min":60,"default_rest_max":120,"reference_links":[],"blocks":[{"ordinal":1,"name":"Block 1","week_start":1,"week_end":1,"description":"","notes":""}],"days":[{"rel_day":1,"week_num":1,"day_in_week":1,"block_ordinal":1,"day_part":"full","kind":"training","title":"Demo Day","diet_note":"","flavor_note":"","groups":[{"ordinal":1,"kind":"straight","label":"","rounds_min":1,"rounds_max":1,"pass_index":1,"prescriptions":[{"ordinal":1,"exercise_slug":"demo-press-bk","exercise_name":"Demo Press","primary_muscle":"Chest","equipment_note":"","alternatives":[],"sets_min":3,"sets_max":3,"reps_display":"8-10","rpe_min":0,"rpe_max":0,"rest_min":90,"rest_max":90,"goal":"","short_cue":"","coaching_notes":"","swap_notes":"","links":[]}]}]}]}"#
@@ -1138,7 +1138,7 @@ test "full v2 JSON backup export and fresh-DB restore covers all entities idempo
     }
 
     // Restore into a completely fresh SQLite Memory DB
-    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         init_db("seeds")?
         let payload = std.json.decode<ExportPayload>(exported_json)?
         let res1 = restore_export_backup(payload)?
@@ -1181,7 +1181,7 @@ test "full v2 JSON backup export and fresh-DB restore covers all entities idempo
 }
 
 test "update_food_item syncs FTS5/barcode and delete_food_item detaches logs while protecting USDA staples" {
-    provide { std.sys.Clock.Live, std.sys.SystemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
         init_db("seeds")?
         let usda = search_foods("chicken breast", 5)?
         assert usda.len() >= 1 && usda[0].source == "usda"
@@ -1232,5 +1232,41 @@ test "update_food_item syncs FTS5/barcode and delete_food_item detaches logs whi
         assert day.entries.len() == 1 && day.entries[0].food_id == 0 && day.entries[0].calories == 240
         assert search_foods("Macro Bar Pro", 5)?.len() == 0
         assert update_food_item(99999, heem.shared.CreateFoodItemReqDto { name: "Ghost" })?.is_none()
+    }
+}
+
+test "unstructured quick-log cardio supports general/zone2 kinds and day_offset" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
+        init_db("seeds")?
+        let today_res = save_cardio_log(SaveCardioLogRequest {
+            mutation_id: "quick-cardio-today",
+            protocol_id: 0,
+            protocol_name: "",
+            kind: "general",
+            modality: "Bike",
+            duration_sec: 1800,
+            notes: "Did flashcards",
+        })?
+        assert !today_res.duplicate
+        let yest_res = save_cardio_log(SaveCardioLogRequest {
+            mutation_id: "quick-cardio-yest",
+            protocol_id: 0,
+            protocol_name: "Morning Walk",
+            kind: "zone2",
+            modality: "Walk",
+            duration_sec: 2700,
+            day_offset: -1,
+        })?
+        assert !yest_res.duplicate
+
+        let logs = list_cardio_logs(10)?
+        assert logs.len() == 2
+        // Newest first (today before yesterday)
+        assert logs[0].protocol_name == "Bike" && logs[0].kind == "general" && logs[0].notes == "Did flashcards"
+        assert logs[1].protocol_name == "Morning Walk" && logs[1].kind == "zone2"
+        assert logs[0].completed_at - logs[1].completed_at >= 86300
+
+        let snap = export_all_json()?
+        assert snap.cardio_logs.len() == 2
     }
 }

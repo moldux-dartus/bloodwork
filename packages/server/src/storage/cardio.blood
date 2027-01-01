@@ -21,6 +21,7 @@ pub struct SaveCardioLogRequest {
     pub duration_sec: i64,
     pub phases_json: str = "[]",
     pub notes: str = "",
+    pub day_offset: i64 = 0,
 }
 
 @derive(Copy, Eq, Show, std.Json)
@@ -67,12 +68,29 @@ pub fn delete_cardio_protocol(protocol_id: i64) -> bool needs { sql.Db } fails {
 
 pub fn save_cardio_log(req: SaveCardioLogRequest) -> SaveCardioLogResult needs { sql.Db, std.sys.Clock } fails { sql.Error } {
     let ts = now_epoch_sec()
-    let kind = if req.kind == "liss" { "liss" } else { "hiit" }
-    let proto_name = if req.protocol_name.trim().len() > 0 { req.protocol_name.trim().clone() } else { "Cardio" }
+    let kind = match req.kind.trim().lower() {
+        "liss" => "liss",
+        "hiit" => "hiit",
+        "zone2" => "zone2",
+        "general" => "general",
+        _ => "general",
+    }
     let modality = req.modality.trim().clone()
+    let proto_name = if req.protocol_name.trim().len() > 0 {
+        req.protocol_name.trim().clone()
+    } else if modality.len() > 0 {
+        modality.clone()
+    } else {
+        "Cardio"
+    }
     let notes = req.notes.trim().clone()
     let phases = if req.phases_json.trim().len() > 0 { req.phases_json.clone() } else { "[]" }
     let dur: i64 = if req.duration_sec > 0 { req.duration_sec } else { 0 }
+    let completed_ts = if req.day_offset < 0 && req.day_offset >= -365 {
+        ts + req.day_offset * 86400
+    } else {
+        ts
+    }
 
     sql.tx_write<SaveCardioLogResult>({ mut tx: sql.Tx =>
         provide { sql.InTx(tx.id()) } {
@@ -83,7 +101,7 @@ pub fn save_cardio_log(req: SaveCardioLogRequest) -> SaveCardioLogResult needs {
                 }
                 let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES(${req.mutation_id}, 'save_cardio', $ts)".exec()?
             }
-            let row = sql"INSERT INTO cardio_logs(run_id, rel_day, cycle_number, protocol_id, protocol_name, kind, modality, duration_sec, phases_json, completed_at, notes) VALUES(${req.run_id}, ${req.rel_day}, ${req.cycle_number}, ${req.protocol_id}, $proto_name, $kind, $modality, $dur, $phases, $ts, $notes) RETURNING id".returning_one<IdRow>()?
+            let row = sql"INSERT INTO cardio_logs(run_id, rel_day, cycle_number, protocol_id, protocol_name, kind, modality, duration_sec, phases_json, completed_at, notes) VALUES(${req.run_id}, ${req.rel_day}, ${req.cycle_number}, ${req.protocol_id}, $proto_name, $kind, $modality, $dur, $phases, $completed_ts, $notes) RETURNING id".returning_one<IdRow>()?
             SaveCardioLogResult { id: row.id, duplicate: false }
         }
     })?

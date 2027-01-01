@@ -122,9 +122,10 @@ test "Milestone 2 cardio timer, history modes, past workout editing, and headles
     assert m.cardio_protocols.len() == 1
     assert m.cardio_protocol_name == "Simple HIIT"
 
-    // Open cardio & start timer (schedules CardioTick via Cmds.after)
+    // Open cardio & start timer (defaults to QuickLog; starting timer switches to Guided)
     let _ = app_on(mut m, .OpenCardio, ui.Cmds.new<Msg>())
-    assert m.tab == .Cardio
+    assert m.tab == .Cardio && m.cardio_mode == .QuickLog
+    let _ = app_on(mut m, .SetCardioMode(.Guided), ui.Cmds.new<Msg>())
     let _ = app_on(mut m, .AdjustCardioPhaseRounds(1, 1), ui.Cmds.new<Msg>())
     assert m.cardio_phases[1].rounds == 3
     let cmds = app_on(mut m, .CardioStartPause, ui.Cmds.new<Msg>())
@@ -951,4 +952,43 @@ test "Custom food edit/delete and native Android Upload .json File button render
     m.show_settings = true
     m.cfg_show_restore = true
     let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+}
+
+test "Quick-log unstructured cardio parses duration, sets day_offset, and renders headless" {
+    let m = AppModel.new("")
+    let _ = app_on(mut m, .OpenCardio, ui.Cmds.new<Msg>())
+    assert m.tab == .Cardio && m.cardio_mode == .QuickLog
+    assert m.cardio_quick_min == "30"
+
+    let _ = app_on(mut m, .StepCardioQuickMin(5), ui.Cmds.new<Msg>())
+    assert m.cardio_quick_min == "35"
+    let _ = app_on(mut m, .SetCardioQuickMin("22.5"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SetCardioQuickMin("1:15"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SelectCardioModality("Bike"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SetCardioQuickKind("zone2"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SetCardioQuickDayOffset(-1), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SetCardioNotes("Did flashcards"), ui.Cmds.new<Msg>())
+
+    let win = ui.Scene.open<Msg>(512, 390.0, 844.0)
+    let sh = ui.FakeShell {}
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    // Invalid duration refuses to enqueue
+    let bad = m.clone()
+    bad.outbox = []
+    bad.inflight_mut_req_id = 0
+    bad.cardio_quick_min = "0"
+    let _ = app_on(mut bad, .SaveQuickCardio, ui.Cmds.new<Msg>())
+    assert bad.outbox.len() == 0 && bad.tab == .Cardio
+
+    // Valid unstructured cardio enqueues POST /api/cardio/logs with protocol_id: 0 and day_offset: -1
+    m.outbox = []
+    m.inflight_mut_req_id = 0
+    let _ = app_on(mut m, .SaveQuickCardio, ui.Cmds.new<Msg>())
+    assert m.tab == .Training
+    assert m.outbox.len() == 1 && m.outbox[0].method == "POST" && m.outbox[0].path == "/api/cardio/logs"
+    let req = std.json.decode<heem.shared.SaveCardioLogReqDto>(m.outbox[0].body)?
+    assert req.protocol_id == 0 && req.protocol_name == "Bike" && req.kind == "zone2"
+    assert req.duration_sec == 4500 && req.day_offset == -1 && req.run_id == 0 && req.rel_day == 0
+    assert req.notes == "Did flashcards"
 }

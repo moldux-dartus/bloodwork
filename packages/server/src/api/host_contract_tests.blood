@@ -1,0 +1,217 @@
+namespace heem.api
+
+priv fn str_contains(haystack: str, needle: str) -> bool {
+    if needle.len() == 0u64 { return true }
+    if needle.len() > haystack.len() { return false }
+    let limit = haystack.len() - needle.len() + 1u64
+    for i in 0u64..limit {
+        let matched = true
+        for j in 0u64..needle.len() {
+            if haystack.byte(i + j) != needle.byte(j) {
+                matched = false
+                break
+            }
+        }
+        if matched { return true }
+    }
+    false
+}
+
+priv fn join_norm_path(base_dir: str, rel: str) -> str {
+    let segs: Vec<str> = []
+    if base_dir.len() > 0u64 {
+        for part in base_dir.split("/") {
+            let p = part.trim()
+            if p.len() == 0u64 || p == "." { continue }
+            segs.push(p)
+        }
+    }
+    for part in rel.split("/") {
+        let p = part.trim()
+        if p.len() == 0u64 || p == "." { continue }
+        if p == ".." {
+            if segs.len() > 0u64 {
+                let keep: Vec<str> = []
+                for k in 0u64..(segs.len() - 1u64) {
+                    keep.push(segs[k].clone())
+                }
+                segs = keep
+            }
+        } else {
+            segs.push(p)
+        }
+    }
+    let out = ""
+    for i in 0u64..segs.len() {
+        if i > 0u64 { out.push("/") }
+        out.push(segs[i])
+    }
+    out
+}
+
+priv fn parent_dir(path: str) -> str {
+    let last_slash: i64 = -1
+    for i in 0u64..path.len() {
+        if path.byte(i) == 47u8 {
+            last_slash = i.to_i64()
+        }
+    }
+    if last_slash <= 0 { "" } else { path[0u64..last_slash.to_u64()].clone() }
+}
+
+priv fn parse_quoted_include(line: str) -> Option<str> {
+    let t = line.trim()
+    if !t.starts_with("#include") { return .None }
+    let rest = t[8u64..t.len()].trim()
+    if rest.len() < 3u64 || rest.byte(0u64) != 34u8 { return .None }
+    for i in 1u64..rest.len() {
+        if rest.byte(i) == 34u8 {
+            return .Some(rest[1u64..i].clone())
+        }
+    }
+    .None
+}
+
+priv fn check_include_exists(src_path: str, inc: str) -> bool needs { std.sys.Fs } {
+    let own_dir = parent_dir(src_path)
+    let candidates: [str; 4] = [
+        join_norm_path(own_dir, inc),
+        join_norm_path("android/android/host", inc),
+        join_norm_path("android/android", inc),
+        join_norm_path("android", inc),
+    ]
+    for c in candidates {
+        if std.sys.Fs.exists(c) ?? false {
+            return true
+        }
+    }
+    false
+}
+
+test "web wasm host contract matches bridge hooks and WGSL bindings" {
+    provide { std.sys.SystemFs } {
+        let abi_js = std.sys.Fs.read_text("web/wasm/ui/abi.js")?
+        let wgsl = std.sys.Fs.read_text("web/wasm/ui/ui.wgsl")?
+        let host_js = std.sys.Fs.read_text("web/wasm/ui/host.js")?
+        let window_js = std.sys.Fs.read_text("web/wasm/ui/window.js")?
+        let render_js = std.sys.Fs.read_text("web/wasm/ui/render.js")?
+        let bridge_js = std.sys.Fs.read_text("web/wasm/bridge.js")?
+
+        // Every BINDING.<name> referenced by render.js must exist as @binding(N) in ui.wgsl
+        let in_bindings = false
+        let checked_bindings: i64 = 0
+        for raw_line in abi_js.split("\n") {
+            let line = raw_line.trim()
+            if str_contains(line, "export const BINDING = Object.freeze({") {
+                in_bindings = true
+                continue
+            }
+            if in_bindings {
+                if line.starts_with("})") { break }
+                if line.len() == 0u64 { continue }
+                let colon: i64 = -1
+                for i in 0u64..line.len() {
+                    if line.byte(i) == 58u8 {
+                        colon = i.to_i64()
+                        break
+                    }
+                }
+                if colon > 0 {
+                    let key = line[0u64..colon.to_u64()].trim()
+                    let val_raw = line[(colon.to_u64() + 1u64)..line.len()].trim()
+                    let num_s = if val_raw.len() > 0u64 && val_raw.byte(val_raw.len() - 1u64) == 44u8 {
+                        val_raw[0u64..val_raw.len() - 1u64].trim()
+                    } else {
+                        val_raw
+                    }
+                    if str_contains(render_js, "BINDING.$key") {
+                        assert str_contains(wgsl, "@binding($num_s)")
+                        checked_bindings += 1
+                    }
+                }
+            }
+        }
+        assert checked_bindings >= 5
+
+        // bridge.js hooks & Heem customizations preserved in host.js
+        assert str_contains(bridge_js, "import { start } from './ui/host.js'")
+        assert str_contains(bridge_js, "wasmUrl: '/wasm/heem.wasm'")
+        assert str_contains(host_js, "opts.wasmUrl")
+        assert str_contains(host_js, "opts.onReady")
+        assert str_contains(host_js, "opts.onFrame")
+        assert str_contains(host_js, "dataset.manualStart")
+        assert str_contains(host_js, "input::placeholder")
+        assert str_contains(host_js, "hitControlCursor")
+
+        // bridge.js requires exports/handle/alloc/free exposed by window.js
+        assert str_contains(window_js, "exports: e,")
+        assert str_contains(window_js, "handle,")
+        assert str_contains(window_js, "alloc,")
+        assert str_contains(window_js, "free:")
+
+        // WebGPU validation errors surface in #error and OutlineText tight clip stays disabled
+        assert str_contains(render_js, "uncapturederror")
+        assert str_contains(render_js, "Keep container `bounds` clipping")
+    }
+}
+
+test "android vendored host C headers, sources, and Java classes are complete" {
+    provide { std.sys.SystemFs } {
+        let required: [str; 18] = [
+            "android/ui_host_abi.h",
+            "android/ui_host_abi_gen.h",
+            "android/ui_clips.h",
+            "android/ui_icons.h",
+            "android/ui_ime.h",
+            "android/mac/ui_types.h",
+            "android/android/AndroidApp.h",
+            "android/android/host/a11y_announce.h",
+            "android/android/host/native_activity.c",
+            "android/android/host/vulkan_android.c",
+            "android/android/host/vulkan_text_android.c",
+            "android/android/host/text_android.c",
+            "android/android/host/text_atlas_android.c",
+            "android/android/host/heem_bridge.c",
+            "android/android/host/view_jni.inc",
+            "android/gradle/app/src/main/java/org/bloodlang/ui/BloodView.java",
+            "android/gradle/app/src/main/java/org/bloodlang/ui/BloodEditor.java",
+            "android/gradle/app/src/main/java/org/bloodlang/ui/BloodAccessibility.java",
+        ]
+        for path in required {
+            assert std.sys.Fs.exists(path) ?? false
+        }
+
+        let host_files: [str; 15] = [
+            "android/android/host/native_activity.c",
+            "android/android/host/vulkan_android.c",
+            "android/android/host/vulkan_text_android.c",
+            "android/android/host/text_android.c",
+            "android/android/host/text_atlas_android.c",
+            "android/android/host/heem_bridge.c",
+            "android/android/host/a11y_announce.h",
+            "android/android/host/view_jni.inc",
+            "android/android/host/android_renderer.h",
+            "android/android/host/vulkan_android.h",
+            "android/android/host/text_android.h",
+            "android/android/host/text_atlas_android.h",
+            "android/android/host/vulkan_text_android.h",
+            "android/android/host/image_store.h",
+            "android/android/host/font_assets.h",
+        ]
+        let checked_includes: i64 = 0
+        for src in host_files {
+            let body = std.sys.Fs.read_text(src)?
+            for line in body.split("\n") {
+                if parse_quoted_include(line) is .Some(inc) {
+                    assert check_include_exists(src, inc)
+                    checked_includes += 1
+                }
+            }
+        }
+        assert checked_includes >= 15
+
+        // v0.0.29+ decimal keypad flag required by android/main_android.blood (.Decimal)
+        let editor_java = std.sys.Fs.read_text("android/gradle/app/src/main/java/org/bloodlang/ui/BloodEditor.java")?
+        assert str_contains(editor_java, "TYPE_NUMBER_FLAG_DECIMAL")
+    }
+}

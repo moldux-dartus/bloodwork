@@ -359,6 +359,7 @@ pub struct SaveCardioLogReqDto {
     pub duration_sec: i64,
     pub phases_json: str = "[]",
     pub notes: str = "",
+    pub day_offset: i64 = 0,
 }
 
 @derive(Eq, Show, std.Json)
@@ -468,6 +469,86 @@ pub fn format_duration_human(sec: i64) -> str {
         if rem > 0 { "${mins}m ${rem}s" } else { "${mins}m" }
     } else {
         "${rem}s"
+    }
+}
+
+/// Parses quick-log cardio duration text into seconds.
+/// Accepts integer/decimal minutes (e.g. "30", "22.5", "0.5") or "H:MM" (e.g. "1:30").
+/// Returns 0 for empty, negative, or invalid input; clamps to 86400s (24h).
+pub fn parse_cardio_minutes_sec(raw: str) -> i64 {
+    let s = raw.trim()
+    if s.len() == 0 { return 0 }
+    if s.byte(0) == 45u8 { return 0 } // '-'
+
+    let colon_idx: i64 = -1
+    for i in 0u64..s.len() {
+        if s.byte(i) == 58u8 { // ':'
+            if colon_idx >= 0 { return 0 }
+            colon_idx = i.to_i64()
+        }
+    }
+    if colon_idx >= 0 {
+        let split = colon_idx.to_u64()
+        if split == 0u64 || split + 1u64 >= s.len() { return 0 }
+        let hrs: i64 = 0
+        for i in 0u64..split {
+            let b = s.byte(i)
+            if b < 48u8 || b > 57u8 { return 0 }
+            if hrs > 24 { return 86400 }
+            hrs = hrs * 10 + (b - 48u8).to_i64()
+        }
+        let min_len = s.len() - split - 1u64
+        if min_len == 0u64 || min_len > 2u64 { return 0 }
+        let mins: i64 = 0
+        for i in (split + 1u64)..s.len() {
+            let b = s.byte(i)
+            if b < 48u8 || b > 57u8 { return 0 }
+            mins = mins * 10 + (b - 48u8).to_i64()
+        }
+        if mins >= 60 { return 0 }
+        let total = hrs * 3600 + mins * 60
+        if total > 86400 { 86400 } else { total }
+    } else {
+        let whole: i64 = 0
+        let frac: i64 = 0
+        let frac_digits: i64 = 0
+        let seen_dot = false
+        let seen_digit = false
+        for i in 0u64..s.len() {
+            let b = s.byte(i)
+            if b == 46u8 { // '.'
+                if seen_dot { return 0 }
+                seen_dot = true
+            } else if b >= 48u8 && b <= 57u8 {
+                seen_digit = true
+                let d = (b - 48u8).to_i64()
+                if !seen_dot {
+                    if whole > 1440 { return 86400 }
+                    whole = whole * 10 + d
+                } else if frac_digits < 2 {
+                    frac = frac * 10 + d
+                    frac_digits += 1
+                }
+            } else {
+                return 0
+            }
+        }
+        if !seen_digit { return 0 }
+        let scaled_frac = if frac_digits == 1 { frac * 10 } else { frac }
+        let min_x100 = whole * 100 + scaled_frac
+        let sec = (min_x100 * 60 + 50) / 100
+        if sec > 86400 { 86400 } else { sec }
+    }
+}
+
+/// Formats stored cardio kind tags cleanly for badges.
+pub fn format_cardio_kind_label(kind: str) -> str {
+    match kind.trim().lower() {
+        "zone2" => "ZONE 2",
+        "general" => "GENERAL",
+        "liss" => "LISS",
+        "hiit" => "HIIT",
+        _ => kind.upper(),
     }
 }
 

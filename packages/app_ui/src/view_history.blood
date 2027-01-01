@@ -104,7 +104,7 @@ priv fn draw_hist_cardio(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
             mut v,
             "hc_empty",
             "No Cardio Logged",
-            "Log LISS or HIIT sessions with the dial timer.",
+            "Quick-log any session or run the guided timer.",
             p,
             .OpenCardio,
             "Open Cardio",
@@ -123,9 +123,12 @@ pub fn draw_cardio_log_card(key: str, c: heem.shared.CardioLogDto, p: serum.Pale
 
     let dur = heem.shared.format_duration_human(c.duration_sec)
     let day_info = if c.rel_day > 0 { "Cycle ${c.cycle_number} · Day ${c.rel_day}" } else { "" }
-    let meta = if day_info.len() > 0 && c.modality.len() > 0 {
+    let show_mod = c.modality.len() > 0 && c.modality != c.protocol_name
+    let meta = if day_info.len() > 0 && show_mod {
         "$day_info · ${c.modality} · $dur"
-    } else if c.modality.len() > 0 {
+    } else if day_info.len() > 0 {
+        "$day_info · $dur"
+    } else if show_mod {
         "${c.modality} · $dur"
     } else {
         dur
@@ -137,7 +140,7 @@ pub fn draw_cardio_log_card(key: str, c: heem.shared.CardioLogDto, p: serum.Pale
             v.col("${key}_c", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
                 v.row("${key}_h", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
                     v.text("${key}_n", c.protocol_name, name_st)
-                    serum.components.badge(mut v, "${key}_b", c.kind.upper(), .Accent, p)
+                    serum.components.badge(mut v, "${key}_b", heem.shared.format_cardio_kind_label(c.kind), .Accent, p)
                 }
                 v.text("${key}_m", meta, meta_st)
                 if c.notes.len() > 0 {

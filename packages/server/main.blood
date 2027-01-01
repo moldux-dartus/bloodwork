@@ -38,7 +38,7 @@ pub fn main() -> u8 {
             let paths = heem.api.ServerPaths { db_path: db_path.clone(), web_dir, seeds_dir: seeds_dir.clone() }
 
             try {
-                provide { sql.sqlite.Open(db_path, .{}) } {
+                provide { sql.sqlite.Open(db_path, .{}), tls.awslc.Sys, tls.awslc.Live } {
                     heem.storage.init_db(seeds_dir, extra_seeds_dir)?
                     provide { heem.api.GymApp(paths) } {
                         std.Log.info("heem listening on http://0.0.0.0:$port (db: $db_path)")

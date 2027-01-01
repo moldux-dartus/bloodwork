@@ -34,7 +34,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["/app/heem"]
 
-# Shared builder toolchain with pinned Blood v0.0.25
+# Shared builder toolchain with pinned Blood v0.0.30
 FROM ubuntu:24.04 AS builder-base
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -50,9 +50,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       clang \
       lld
 
-# Install official Blood v0.0.25 toolchain (SHA-256 verified by installer)
+# Install official Blood v0.0.30 toolchain (SHA-256 verified by installer)
 RUN curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh \
-    && sh install.sh --version 0.0.25 \
+    && sh install.sh --version 0.0.30 \
     && rm -f install.sh
 
 ENV PATH="/root/.blood/bin:${PATH}"
@@ -73,6 +73,7 @@ ARG SKIP_TESTS=0
 COPY packages ./packages
 COPY android ./android
 COPY seeds ./seeds
+COPY web ./web
 
 RUN --mount=type=cache,id=blood-cache-server,target=/root/.cache/blood \
     blood pkg fetch \

@@ -347,7 +347,7 @@ priv fn decode_resp_utf8(bytes: [u8]) -> Option<str> {
 priv fn fetch_public_https(
     url: str,
     timeout_ms: u64,
-) -> Option<str> needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.Log } {
+) -> Option<str> needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, tls.Tls, std.Log } {
     let cfg = http.ClientFetchConfig { allow_http: false, allow_private_ips: false }
     let timeout = http.ClientTimeout { connect_ms: 6000, headers_ms: timeout_ms, total_ms: timeout_ms, idle_ms: timeout_ms }
     let cur_url = url.clone()
@@ -402,7 +402,7 @@ priv struct AiFetchReq {
 
 priv fn fetch_ai_http(
     spec: AiFetchReq,
-) -> Result<(u16, str), str> needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns } {
+) -> Result<(u16, str), str> needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, tls.Tls } {
     let cfg = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
     let timeout = http.ClientTimeout { connect_ms: 8000, headers_ms: spec.timeout_ms, total_ms: spec.timeout_ms, idle_ms: spec.timeout_ms }
     let req = if spec.is_post {
@@ -442,7 +442,7 @@ priv fn usda_api_key_or_demo() -> str needs { sql.Db } fails { sql.Error } {
 
 pub fn lookup_barcode_waterfall(
     raw_code: str,
-) -> heem.shared.BarcodeLookupResDto needs { sql.Db, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.Log } fails { sql.Error } {
+) -> heem.shared.BarcodeLookupResDto needs { sql.Db, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, tls.Tls, std.Log } fails { sql.Error } {
     let code = heem.shared.normalize_barcode(raw_code)
     if code.len() == 0u64 {
         return heem.shared.BarcodeLookupResDto { found: false, message: "Enter or scan a valid numeric barcode." }
@@ -524,7 +524,7 @@ priv fn has_dto_id(items: [heem.shared.FoodItemDto], target_id: i64) -> bool {
 
 pub fn search_foods_online(
     raw_query: str,
-) -> heem.shared.OnlineFoodSearchResDto needs { sql.Db, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.Log } fails { sql.Error } {
+) -> heem.shared.OnlineFoodSearchResDto needs { sql.Db, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, tls.Tls, std.Log } fails { sql.Error } {
     let q = raw_query.trim()
     if q.len() < 2u64 {
         return heem.shared.OnlineFoodSearchResDto { warning: "Enter at least 2 characters to search online." }
@@ -582,7 +582,7 @@ pub fn search_foods_online(
 
 pub fn test_vision_endpoint(
     req: heem.shared.VisionTestReqDto,
-) -> heem.shared.VisionTestResDto needs { sql.Db, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns } fails { sql.Error } {
+) -> heem.shared.VisionTestResDto needs { sql.Db, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, tls.Tls } fails { sql.Error } {
     let saved = heem.storage.get_nutrition_settings()?
     let raw_url = if req.vision_url.trim().len() > 0u64 { req.vision_url } else { saved.vision_url }
     let base = trim_trailing_slash(raw_url)
@@ -627,7 +627,7 @@ priv fn extract_chat_content(resp_json: str) -> Option<str> {
 
 pub fn scan_nutrition_label(
     req: heem.shared.ScanLabelReqDto,
-) -> heem.shared.ScanLabelResDto needs { sql.Db, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns } fails { sql.Error } {
+) -> heem.shared.ScanLabelResDto needs { sql.Db, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, tls.Tls } fails { sql.Error } {
     let settings = heem.storage.get_nutrition_settings()?
     let base = trim_trailing_slash(settings.vision_url)
     let img_b64 = req.image_base64.trim()

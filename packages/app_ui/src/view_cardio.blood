@@ -25,6 +25,185 @@ priv fn find_current_step(steps: [heem.shared.CardioStep], elapsed: i64) -> (u64
 }
 
 pub fn draw_cardio(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
+    let (_, guided_total_sec) = heem.shared.expand_cardio_phases(m.cardio_phases.view_of())
+    let quick_sec = heem.shared.parse_cardio_minutes_sec(m.cardio_quick_min)
+    let hdr_badge_sec = if m.cardio_mode == .QuickLog { quick_sec } else { guided_total_sec }
+    let title_st = v.style(ui.Style { font: font_semi(15.0), color: .Some(p.text) })
+
+    v.row("cd_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0 }) { mut v =>
+        serum.components.button(
+            mut v,
+            "cd_back",
+            "← Back",
+            serum.components.ButtonSpec { kind: .Secondary, size: .Sm },
+            p,
+            .CloseCardio,
+        )
+        v.text("cd_title", "CARDIO", title_st)
+        v.space()
+        let hdr_lbl = if hdr_badge_sec > 0 { heem.shared.format_duration_human(hdr_badge_sec) } else { "0m" }
+        serum.components.badge(mut v, "cd_tot_hdr", hdr_lbl, .Accent, p)
+    }
+
+    let sel_ix: u64 = if m.cardio_mode == .Guided { 1u64 } else { 0u64 }
+    let vp_w = v.width()
+    let seg_w: f32 = if vp_w > 390.0 { 362.0 } else if vp_w > 60.0 { vp_w - 28.0 } else { 300.0 }
+    let seg_labels: [str; 2] = ["Quick Log", "Guided Timer"]
+    v.row("cd_seg_wrap", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center }) { mut v =>
+        serum.components.tabs(mut v, "cd_seg", seg_labels, sel_ix, seg_w, p) { ix =>
+            if ix == 1u64 { Msg.SetCardioMode(.Guided) } else { Msg.SetCardioMode(.QuickLog) }
+        }
+    }
+
+    if m.cardio_mode == .QuickLog {
+        draw_cardio_quick(m, quick_sec, p, mut v)
+    } else {
+        draw_cardio_guided(m, p, mut v)
+    }
+}
+
+priv fn draw_cardio_quick(m: AppModel, quick_sec: i64, p: serum.Palette, mut v: ui.View<Msg>) {
+    let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
+    let f_st = v.style(field_style(p, p.border))
+    let (step_hv, step_pr) = serum.hover_pair(p.surface, p.text)
+    let step_btn = v.style(ui.Style {
+        bg: .Some(p.surface),
+        hover_bg: step_hv,
+        pressed_bg: step_pr,
+        radius: 6.0,
+        corners: .Squircle,
+        border_w: p.border_w,
+        border: .Some(p.subtle.with_alpha(0.4)),
+        animate: true,
+    })
+    let step_txt = v.style(ui.Style { font: font_mono(11.5), color: .Some(p.muted) })
+
+    serum.components.card(mut v, "cq_card", "Quick Log Cardio", "Log a session without running a timer", p) { mut v =>
+        v.text("cq_dlbl", "DURATION (MINUTES OR H:MM)", lbl_st)
+        v.row("cq_drow", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+            v.row("cq_dm", ui.Box { w: .Fixed(46.0), h: .Fixed(36.0), align: .Center, justify: .Center, style: step_btn }) { mut v =>
+                v.on_click(.StepCardioQuickMin(-5))
+                v.text("cq_dmt", "-5m", step_txt)
+            }
+            let min_spec = ui.FieldSpec {
+                w: .Fixed(88.0),
+                h: .Fixed(36.0),
+                font: .Some(font_mono(14.0)),
+                style: f_st,
+            }
+            v.field("cq_min", "min", m.cardio_quick_min, min_spec) { move txt =>
+                Msg.SetCardioQuickMin(move txt)
+            }
+            v.row("cq_dp", ui.Box { w: .Fixed(46.0), h: .Fixed(36.0), align: .Center, justify: .Center, style: step_btn }) { mut v =>
+                v.on_click(.StepCardioQuickMin(5))
+                v.text("cq_dpt", "+5m", step_txt)
+            }
+            v.space()
+            let preview = if quick_sec > 0 { heem.shared.format_duration_human(quick_sec) } else { "Invalid" }
+            serum.components.badge(mut v, "cq_prev", preview, if quick_sec > 0 { .Accent } else { .Neutral }, p)
+        }
+        v.row("cq_presets", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            draw_quick_preset_chip(m, p, "15", mut v)
+            draw_quick_preset_chip(m, p, "20", mut v)
+            draw_quick_preset_chip(m, p, "30", mut v)
+            draw_quick_preset_chip(m, p, "45", mut v)
+            draw_quick_preset_chip(m, p, "60", mut v)
+        }
+
+        v.text("cq_mlbl", "MODALITY", lbl_st)
+        v.row("cq_mod_1", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            draw_mod_chip(m, p, "Bike", mut v)
+            draw_mod_chip(m, p, "Incline Walk", mut v)
+            draw_mod_chip(m, p, "StairMaster", mut v)
+            draw_mod_chip(m, p, "Walk", mut v)
+        }
+        v.row("cq_mod_2", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            draw_mod_chip(m, p, "Rower", mut v)
+            draw_mod_chip(m, p, "Elliptical", mut v)
+            draw_mod_chip(m, p, "Run", mut v)
+            draw_mod_chip(m, p, "Other", mut v)
+        }
+
+        v.text("cq_klbl", "TYPE", lbl_st)
+        v.row("cq_kinds", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            draw_quick_kind_chip(m, p, "general", "General", mut v)
+            draw_quick_kind_chip(m, p, "liss", "LISS", mut v)
+            draw_quick_kind_chip(m, p, "zone2", "Zone 2", mut v)
+            draw_quick_kind_chip(m, p, "hiit", "HIIT", mut v)
+        }
+
+        v.text("cq_wlbl", "WHEN", lbl_st)
+        v.row("cq_when", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            draw_quick_when_chip(m, p, 0, "Today", mut v)
+            draw_quick_when_chip(m, p, -1, "Yesterday", mut v)
+        }
+
+        let tspec = ui.FieldSpec {
+            w: .Fill,
+            h: .Fixed(36.0),
+            font: .Some(font_body(13.0)),
+            style: f_st,
+        }
+        v.field("cq_title", "Title (optional, e.g. Morning Bike)", m.cardio_quick_title, tspec) { move txt =>
+            Msg.SetCardioQuickTitle(move txt)
+        }
+        v.field("cq_notes", "Notes (e.g. Did flashcards on bike)", m.cardio_notes, tspec) { move txt =>
+            Msg.SetCardioNotes(move txt)
+        }
+
+        let btn_lbl = if quick_sec > 0 {
+            "Log Cardio (${heem.shared.format_duration_human(quick_sec)})"
+        } else {
+            "Log Cardio"
+        }
+        serum.components.button(
+            mut v,
+            "cq_save",
+            btn_lbl,
+            serum.components.ButtonSpec { kind: .Primary, size: .Lg, fill: true },
+            p,
+            .SaveQuickCardio,
+        )
+    }
+}
+
+priv fn draw_quick_preset_chip(m: AppModel, p: serum.Palette, mins: str, mut v: ui.View<Msg>) {
+    let active = m.cardio_quick_min.trim() == mins
+    let bg = if active { p.accent_soft } else { p.raised }
+    let fg = if active { p.accent } else { p.muted }
+    let st = v.style(serum.pill_style(p, bg, fg))
+    let txt_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(fg) })
+    v.row("cqp_$mins", ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
+        v.on_click(.SetCardioQuickMin(mins.clone()))
+        v.text("cqpt_$mins", "${mins}m", txt_st)
+    }
+}
+
+priv fn draw_quick_kind_chip(m: AppModel, p: serum.Palette, kind: str, label: str, mut v: ui.View<Msg>) {
+    let active = m.cardio_quick_kind == kind
+    let bg = if active { p.accent_soft } else { p.raised }
+    let fg = if active { p.accent } else { p.muted }
+    let st = v.style(serum.pill_style(p, bg, fg))
+    let txt_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(fg) })
+    v.row("cqk_$kind", ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
+        v.on_click(.SetCardioQuickKind(kind.clone()))
+        v.text("cqkt_$kind", label, txt_st)
+    }
+}
+
+priv fn draw_quick_when_chip(m: AppModel, p: serum.Palette, off: i64, label: str, mut v: ui.View<Msg>) {
+    let active = m.cardio_quick_day_offset == off
+    let bg = if active { p.accent_soft } else { p.raised }
+    let fg = if active { p.accent } else { p.muted }
+    let st = v.style(serum.pill_style(p, bg, fg))
+    let txt_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(fg) })
+    v.row("cqw_$off", ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
+        v.on_click(.SetCardioQuickDayOffset(off))
+        v.text("cqwt_$off", label, txt_st)
+    }
+}
+
+priv fn draw_cardio_guided(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     let (steps, total_sec) = heem.shared.expand_cardio_phases(m.cardio_phases.view_of())
     let elapsed = if m.cardio_elapsed_sec > total_sec { total_sec } else { m.cardio_elapsed_sec }
     let (cur_idx, stage_rem) = find_current_step(steps.view_of(), elapsed)
@@ -42,21 +221,6 @@ pub fn draw_cardio(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     let stage_frac = cur_elapsed.to_f32() / cur_dur.to_f32()
 
     let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
-    let title_st = v.style(ui.Style { font: font_semi(15.0), color: .Some(p.text) })
-
-    v.row("cd_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0 }) { mut v =>
-        serum.components.button(
-            mut v,
-            "cd_back",
-            "← Back",
-            serum.components.ButtonSpec { kind: .Secondary, size: .Sm },
-            p,
-            .CloseCardio,
-        )
-        v.text("cd_title", "GUIDED CARDIO", title_st)
-        v.space()
-        serum.components.badge(mut v, "cd_tot_hdr", heem.shared.format_duration_human(total_sec), .Accent, p)
-    }
 
     let badge_st = v.style(ui.Style {
         font: font_mono(10.5),

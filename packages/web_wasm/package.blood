@@ -35,6 +35,8 @@ Package {
             "heem_set_insets",
             "heem_deliver_scan",
         ]
-        common: Link { ld_flags: ["--export-memory"] }
+        links: [
+            Link { ld_flags: ["--export-memory"] }
+        ]
     }
 }

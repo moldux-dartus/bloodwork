@@ -12,7 +12,7 @@ test "API health, programs, workout save, idempotency, history, and export" {
     provide { std.sys.Host, sql.sqlite.Memory } {
         heem.storage.init_db("seeds")?
         let paths = ServerPaths { db_path: "", web_dir: "web", seeds_dir: "seeds" }
-        provide { std.Log.Null, GymApp(paths) } {
+        provide { std.Log.Null, tls.Disabled, GymApp(paths) } {
             let h = http.call(.Get, "/api/health")
             assert h.status == 200
 

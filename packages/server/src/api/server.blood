@@ -247,7 +247,7 @@ priv fn register_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } 
 priv fn handle_route(
     req: http.Request,
     paths: ServerPaths,
-) -> http.Response needs { sql.Db, sql.sqlite.Sqlite, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.Log } fails { ApiError, sql.Error } {
+) -> http.Response needs { sql.Db, sql.sqlite.Sqlite, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, tls.Tls, std.Log } fails { ApiError, sql.Error } {
     match req.route_id {
         1 => http.Response.json(200, HealthResponse { status: "ok", version: "0.4.0" }),
 
@@ -741,7 +741,7 @@ priv fn handle_route(
 priv fn dispatch_route(
     req: http.Request,
     paths: ServerPaths,
-) -> http.Response needs { sql.Db, sql.sqlite.Sqlite, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.Log } {
+) -> http.Response needs { sql.Db, sql.sqlite.Sqlite, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, tls.Tls, std.Log } {
     if http.unmatched_response(req) is .Some(answer) {
         return answer
     }
@@ -762,7 +762,7 @@ priv fn dispatch_route(
     }
 }
 
-pub layer GymApp(paths: ServerPaths): http.App needs { sql.Db, sql.sqlite.Sqlite, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.Log } {
+pub layer GymApp(paths: ServerPaths): http.App needs { sql.Db, sql.sqlite.Sqlite, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, tls.Tls, std.Log } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         register_routes(mut b)?
     }

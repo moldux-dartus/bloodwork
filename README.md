@@ -6,7 +6,7 @@ https://github.com/user-attachments/assets/7440ce02-0a55-4a0b-940f-1782275bf87e
 
 
 
-**Heem (`v0.4.0`)** is a self-hosted workout, bodyweight, and macro/diet tracker written end-to-end in **Blood v0.0.25** — *heme* is the iron-bearing core of blood — one shared pure-Blood UI codebase (`packages/app_ui`) compiled to both **zero-import Browser WebAssembly** (served at `/`) and a **native Vulkan 1.1 Android APK** (built automatically in GitHub Actions), backed by a single SQLite database. There is zero HTML/CSS/JS frontend framework, zero cloud lock-in, and full offline support when gym reception drops.
+**Heem (`v0.4.0`)** is a self-hosted workout, bodyweight, and macro/diet tracker written end-to-end in **Blood v0.0.30** — *heme* is the iron-bearing core of blood — one shared pure-Blood UI codebase (`packages/app_ui`) compiled to both **zero-import Browser WebAssembly** (served at `/`) and a **native Vulkan 1.1 Android APK** (built automatically in GitHub Actions), backed by a single SQLite database. There is zero HTML/CSS/JS frontend framework, zero cloud lock-in, and full offline support when gym reception drops.
 
 ## Features
 - **One codebase, two native UI targets:** Shared pure-Blood **SerumUI** interface (with 6 live-switchable theme packs: `Crimson`, `Slate`, `Ember`, `Nord`, `Contrast`, `Light`) compiled to zero-import WebAssembly for browsers and native Vulkan 1.1 for Android.
@@ -15,7 +15,7 @@ https://github.com/user-attachments/assets/7440ce02-0a55-4a0b-940f-1782275bf87e
 - **Native Android gym-floor UX:** Smart soft keyboards (numeric keypad for weights, URL keyboard for server setup, Search action for filters), system **Back** navigation through nested views, screen wake lock during cardio, and a custom adaptive launcher icon.
 - **Relative-day schedules & bad-day context:** Programs count days (`Day 1`, `Day 2`, ...) instead of locking to weekdays. Tag a session (`Sick`, `Fatigued`, etc.) or swap an occupied machine for the day without altering your program or skewing next cycle's targets.
 - **Schedule & exercise editors:** Permanently swap, reorder, add, or remove exercises in any program. Maintain personal cues, load modes (`Weighted`, `Bodyweight`, `Assisted`), and verified YouTube demo links using a single-select category dropdown.
-- **Guided cardio timer:** Dual-ring live LISS/HIIT dial timer (Vulkan canvas on Android, WebGL/canvas WASM in browser) with editable stages, wall-clock tracking, screen wake lock, and manual logging.
+- **Quick-log & guided cardio:** Log unstructured cardio in seconds (e.g. `30`, `22.5`, or `1:15`, modality, `General` / `LISS` / `Zone 2` / `HIIT`, `Today` / `Yesterday`, optional title & notes) **without running a timer**, or switch to the dual-ring live LISS/HIIT dial timer (Vulkan canvas on Android, WebGL/canvas WASM in browser) with editable stages, wall-clock tracking, and screen wake lock.
 - **Bodyweight tracking & read-only TDEE:** Dedicated **Weight** tab with a live GPU trend graph (dotted daily weigh-ins, solid 7-day moving average, optical pulsing glow on the latest point), 14-day nutrition calorie chart, **read-only rolling expenditure (TDEE)** estimate with confidence indicator, and bulk CSV/JSON time-series import.
 - **Macro & diet tracking (zero friction):** Chronological **Food** tab with 132 bundled offline USDA whole-food staples (SQLite FTS5 + `bm25()`), pinned favorites (`★`), tap-to-edit entries, selective copy-from-date drawer, **saved recipes & batch meals**, and quick-add macros.
 - **Barcode scanning & AI/OCR label reader:** Live barcode lookup waterfall (local cache → **Open Food Facts v2** → **USDA FoodData Central**), online search, native Android **CameraX + ML Kit** barcode & on-device Nutrition Facts OCR, plus an optional **OpenAI-compatible Vision AI** endpoint (configurable in **History → Settings**) for reading label photos.
@@ -141,7 +141,7 @@ Custom nutrition entries can also be auto-seeded at startup by placing `foods_cu
 For barcode & label scanning, Heem checks local SQLite first, then falls back to **Open Food Facts v2** and **USDA FoodData Central** (optional API key in Settings). Nutrition label photos use on-device **ML Kit OCR** on Android or any configurable OpenAI-compatible **Vision AI** endpoint (`vision_url` / `vision_model` / `vision_api_key` in **History → Settings**, with a live **Test Connection** button).
 
 ## Technical Overview
-Heem is a 5-member **Blood v0.0.25** monorepo (`workspace.blood`) with zero external frontend frameworks:
+Heem is a 5-member **Blood v0.0.30** monorepo (`workspace.blood`) with zero external frontend frameworks:
 
 | Member | Purpose |
 | --- | --- |
@@ -151,7 +151,7 @@ Heem is a 5-member **Blood v0.0.25** monorepo (`workspace.blood`) with zero exte
 | `packages/web_wasm` | Zero-import Browser WebAssembly target (`~1.5 MB`) served directly at `/`. |
 | `android/` | Native Android `BloodView` Vulkan 1.1 host + JNI bridge, IME, Back navigation, alarms, and adaptive icon. |
 
-- **Language features used:** `RelDay` refinement types (`1..=366`), `ensures` postcondition contracts, algebraic effects (`needs { sql.Db, std.sys.Clock }` with `Clock.Test` virtual time in tests), typed `ApiError` routing, `pkg/verify` property tests, VM tape fuzzing, SQLite FTS5 + `bm25()`, pure-Blood `http.ClientFetch` TLS 1.3 outbound HTTPS/LAN client, and **56 passing tests** across all 5 workspace members (`0` lint findings, `0` dead definitions).
+- **Language features used:** `RelDay` refinement types (`1..=366`), `ensures` postcondition contracts, algebraic effects (`needs { sql.Db, std.sys.Clock }` with `Clock.Test` virtual time in tests), typed `ApiError` routing, `pkg/verify` property tests, VM tape fuzzing, SQLite FTS5 + `bm25()`, pure-Blood `http.ClientFetch` TLS 1.3 outbound HTTPS/LAN client (statically linked via `tls.awslc`), and **61 passing tests** across all 5 workspace members (`0` lint findings, `0` dead definitions).
 - **Offline sync architecture:** Both web and Android queue mutations locally with unique `mutation_id` tokens coalesced per exercise/context and deduplicated server-side by `client_mutations`. Retries after losing reception never double-log or double-advance.
 - **Post-import normalization:** `normalize_exercise_catalog()` automatically applies Smart Title Case, infers load modes (`Weighted`, `Bodyweight`, `Assisted`), fixes muscle-group classifications, and scrubs stray URL fragments from coaching notes.
 

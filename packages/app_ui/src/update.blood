@@ -255,9 +255,68 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                     m.cardio_phases = default_liss_phases()
                 }
             }
+            m.cardio_mode = if m.cardio_running { .Guided } else { .QuickLog }
             m.tab = .Cardio
             m.show_settings = false
             m.swap_card_idx = .None
+        }
+        .SetCardioMode(mode) => {
+            m.cardio_mode = mode
+        }
+        .SetCardioQuickMin(txt) => {
+            m.cardio_quick_min = txt
+        }
+        .StepCardioQuickMin(delta_min) => {
+            let sec = heem.shared.parse_cardio_minutes_sec(m.cardio_quick_min)
+            let cur_min = if sec > 0 { (sec + 30) / 60 } else { 0 }
+            let next = cur_min + delta_min
+            let clamped = if next < 1 { 1 } else if next > 600 { 600 } else { next }
+            m.cardio_quick_min = "$clamped"
+        }
+        .SetCardioQuickTitle(txt) => {
+            m.cardio_quick_title = txt
+        }
+        .SetCardioQuickKind(k) => {
+            m.cardio_quick_kind = k
+        }
+        .SetCardioQuickDayOffset(off) => {
+            m.cardio_quick_day_offset = off
+        }
+        .SaveQuickCardio => {
+            let dur = heem.shared.parse_cardio_minutes_sec(m.cardio_quick_min)
+            if dur <= 0 {
+                m.status_note = "Enter duration in minutes (e.g. 30)"
+                return cmds
+            }
+            let title = if m.cardio_quick_title.trim().len() > 0 {
+                m.cardio_quick_title.trim().clone()
+            } else if m.cardio_modality.trim().len() > 0 {
+                m.cardio_modality.trim().clone()
+            } else {
+                "Unstructured Cardio"
+            }
+            let is_today = m.cardio_quick_day_offset == 0
+            let req = heem.shared.SaveCardioLogReqDto {
+                mutation_id: next_mut_id(mut m),
+                run_id: if is_today { m.run_id } else { 0 },
+                rel_day: if is_today { m.logical_rel_day } else { 0 },
+                cycle_number: if is_today { m.cycle_number } else { 0 },
+                protocol_id: 0,
+                protocol_name: title,
+                kind: m.cardio_quick_kind.clone(),
+                modality: m.cardio_modality.clone(),
+                duration_sec: dur,
+                phases_json: "[]",
+                notes: m.cardio_notes.clone(),
+                day_offset: m.cardio_quick_day_offset,
+            }
+            let body = std.json.encode(req)
+            m.cardio_notes = ""
+            m.cardio_quick_title = ""
+            m.cardio_quick_day_offset = 0
+            m.status_note = "Cardio logged"
+            m.tab = m.cardio_return_tab
+            enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/cardio/logs", body: body, reload_after: true })
         }
         .CloseCardio => {
             if m.cardio_running {
@@ -337,6 +396,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 if m.cardio_elapsed_sec >= total_sec {
                     m.cardio_elapsed_sec = 0
                 }
+                m.cardio_mode = .Guided
                 m.cardio_running = true
                 m.cardio_anchor_ns = m.now_ns
                 m.cardio_anchor_elapsed = m.cardio_elapsed_sec

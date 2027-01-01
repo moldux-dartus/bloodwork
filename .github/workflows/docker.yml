@@ -23,18 +23,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Cache Blood v0.0.25 toolchain
+      - name: Cache Blood v0.0.30 toolchain
         id: blood-toolchain
         uses: actions/cache@v4
         with:
           path: ~/.blood
-          key: blood-toolchain-v0.0.25-${{ runner.os }}-${{ runner.arch }}
+          key: blood-toolchain-v0.0.30-${{ runner.os }}-${{ runner.arch }}
 
-      - name: Install Blood v0.0.25 toolchain
+      - name: Install Blood v0.0.30 toolchain
         if: steps.blood-toolchain.outputs.cache-hit != 'true'
         run: |
           curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
-          sh install.sh --version 0.0.25
+          sh install.sh --version 0.0.30
           rm -f install.sh
 
       - name: Add Blood to PATH
@@ -49,9 +49,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/blood
-          key: blood-cache-v0.0.25-${{ hashFiles('package.lock', 'workspace.blood', 'packages/**/*.blood') }}
+          key: blood-cache-v0.0.30-${{ hashFiles('package.lock', 'workspace.blood', 'packages/**/*.blood') }}
           restore-keys: |
-            blood-cache-v0.0.25-
+            blood-cache-v0.0.30-
 
       - name: Check, test, and build binaries
         run: |

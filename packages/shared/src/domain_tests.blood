@@ -443,3 +443,21 @@ test "scale_recipe_portion scales by serving, grams, oz, and cooked batch weight
     let (g0, k0, p0, c0, f0) = scale_recipe_portion(chili, 0, "g")
     assert g0 == 0 && k0 == 0 && p0 == 0 && c0 == 0 && f0 == 0
 }
+
+test "parse_cardio_minutes_sec and format_cardio_kind_label handle unstructured cardio" {
+    assert parse_cardio_minutes_sec("30") == 1800
+    assert parse_cardio_minutes_sec(" 22.5 ") == 1350
+    assert parse_cardio_minutes_sec("0.5") == 30
+    assert parse_cardio_minutes_sec("1:30") == 5400
+    assert parse_cardio_minutes_sec("1:05") == 3900
+    assert parse_cardio_minutes_sec("2000") == 86400
+    assert parse_cardio_minutes_sec("") == 0
+    assert parse_cardio_minutes_sec("-5") == 0
+    assert parse_cardio_minutes_sec("abc") == 0
+    assert parse_cardio_minutes_sec("1:99") == 0
+    assert parse_cardio_minutes_sec("1:2:3") == 0
+    assert format_cardio_kind_label("zone2") == "ZONE 2"
+    assert format_cardio_kind_label("general") == "GENERAL"
+    assert format_cardio_kind_label("liss") == "LISS"
+    assert format_cardio_kind_label("hiit") == "HIIT"
+}

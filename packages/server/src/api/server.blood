@@ -249,7 +249,7 @@ priv fn handle_route(
     paths: ServerPaths,
 ) -> http.Response needs { sql.Db, sql.sqlite.Sqlite, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, tls.Tls, std.Log } fails { ApiError, sql.Error } {
     match req.route_id {
-        1 => http.Response.json(200, HealthResponse { status: "ok", version: "0.4.0" }),
+        1 => http.Response.json(200, HealthResponse { status: "ok", version: "0.5.0" }),
 
         2 => http.Response.json(200, heem.storage.list_programs()?),
 

@@ -6,7 +6,7 @@ https://github.com/user-attachments/assets/7440ce02-0a55-4a0b-940f-1782275bf87e
 
 
 
-**Heem (`v0.4.0`)** is a self-hosted workout, bodyweight, and macro/diet tracker written end-to-end in **Blood v0.0.30** — *heme* is the iron-bearing core of blood — one shared pure-Blood UI codebase (`packages/app_ui`) compiled to both **zero-import Browser WebAssembly** (served at `/`) and a **native Vulkan 1.1 Android APK** (built automatically in GitHub Actions), backed by a single SQLite database. There is zero HTML/CSS/JS frontend framework, zero cloud lock-in, and full offline support when gym reception drops.
+**Heem (`v0.5.0`)** is a self-hosted workout, bodyweight, and macro/diet tracker written end-to-end in **Blood v0.0.30** — *heme* is the iron-bearing core of blood — one shared pure-Blood UI codebase (`packages/app_ui`) compiled to both **zero-import Browser WebAssembly** (served at `/`) and a **native Vulkan 1.1 Android APK** (built automatically in GitHub Actions), backed by a single SQLite database. There is zero HTML/CSS/JS frontend framework, zero cloud lock-in, and full offline support when gym reception drops.
 
 ## Features
 - **One codebase, two native UI targets:** Shared pure-Blood **SerumUI** interface (with 6 live-switchable theme packs: `Crimson`, `Slate`, `Ember`, `Nord`, `Contrast`, `Light`) compiled to zero-import WebAssembly for browsers and native Vulkan 1.1 for Android.

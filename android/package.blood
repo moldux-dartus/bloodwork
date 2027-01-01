@@ -1,6 +1,6 @@
 Package {
     name: "heem_android"
-    version: "0.4.0"
+    version: "0.5.0"
     entry: "heem_android.main"
     deps: [
         Dep { name: "heem_shared", source: .Path { path: "../packages/shared" } }

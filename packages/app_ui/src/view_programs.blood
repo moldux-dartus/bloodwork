@@ -41,9 +41,9 @@ pub fn draw_programs(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         return
     }
 
-    let title_st = v.style(ui.Style { font: font_semi(15.5), color: .Some(p.text) })
-    let meta_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.accent) })
-    let body_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.muted) })
+    let title_st = v.style(ui.Style { font: font_semi(16.0), color: .Some(p.text) })
+    let meta_st = v.style(ui.Style { font: font_mono(11.5), color: .Some(p.accent) })
+    let body_st = v.style(ui.Style { font: font_body(13.0), color: .Some(p.muted) })
 
     // Unified header + segmented Programs | Exercises tabs
     let is_prog = m.programs_sub_tab == .Programs
@@ -134,10 +134,9 @@ priv fn draw_schedule_view(
     p: serum.Palette,
     mut v: ui.View<Msg>,
 ) {
-    let row_st = v.style(serum.surface_style(p, p.raised, 8.0, 9.0))
-    let title_st = v.style(ui.Style { font: font_semi(15.0), color: .Some(p.text) })
-    let rx_name_st = v.style(ui.Style { font: font_body(13.0), color: .Some(p.text) })
-    let meta_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
+    let title_st = v.style(ui.Style { font: font_semi(15.5), color: .Some(p.text) })
+    let rx_name_st = v.style(ui.Style { font: font_body(14.0), color: .Some(p.text) })
+    let meta_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.faint) })
 
     let p_title = short_program_title(sched.program.name, 24u64)
     v.row("sch_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
@@ -191,16 +190,22 @@ priv fn draw_schedule_view(
             if day.kind == "rest" {
                 v.text("sdr_$di", "Recovery / optional LISS or HIIT cardio.", meta_st)
             } else {
+                let flat_st = v.style(flat_list_row_style(p, ui.Color.clear(), p.text, 4.0, 8.0))
+                let seen_rx = 0u64
                 for ri in 0u64..sched.prescriptions.len() {
                     let rx = sched.prescriptions[ri]
                     if rx.day_slot_id != slot_id {
                         continue
                     }
+                    if seen_rx > 0u64 {
+                        serum.hairline(mut v, "srxdiv_$ri", p)
+                    }
+                    seen_rx += 1u64
                     let rx_id = rx.id
                     let from_ex = rx.primary_exercise_id
                     let srange = heem.shared.format_sets_range(rx.sets_min, rx.sets_max)
                     let t_lbl = "$srange × ${rx.reps_display}"
-                    v.col("srx_$ri", ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: row_st }) { mut v =>
+                    v.col("srx_$ri", ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: flat_st }) { mut v =>
                         v.row("srxh_$ri", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
                             v.text("srxn_$ri", rx.primary_exercise_name, rx_name_st)
                             v.space()
@@ -240,8 +245,8 @@ priv fn draw_schedule_view(
 }
 
 priv fn draw_sched_picker(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
-    let row_st = v.style(serum.interactive_surface_style(p, p.raised, p.text, 8.0, 10.0))
-    let row_txt = v.style(ui.Style { font: font_body(13.0), color: .Some(p.text) })
+    let row_st = v.style(flat_list_row_style(p, ui.Color.clear(), p.text, 6.0, 9.0))
+    let row_txt = v.style(ui.Style { font: font_body(14.0), color: .Some(p.text) })
     let f_st = v.style(field_style(p, p.border))
 
     let hdr_lbl = match m.sched_picker {
@@ -277,6 +282,9 @@ priv fn draw_sched_picker(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
             let mus_ok = m.sched_picker_muscle == "All" || ex.primary_muscle == m.sched_picker_muscle
             let q_ok = heem.shared.contains_ci(ex.name, m.sched_picker_search)
             if mus_ok && q_ok {
+                if shown > 0u64 {
+                    serum.hairline(mut v, "spdiv_$i", p)
+                }
                 shown += 1
                 let eid = ex.id
                 v.row("sp_row_$i", ui.Box { w: .Fill, h: .Hug, style: row_st }) { mut v =>

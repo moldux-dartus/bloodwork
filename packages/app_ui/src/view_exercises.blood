@@ -6,9 +6,9 @@ pub fn draw_exercises(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         return
     }
 
-    let title_st = v.style(ui.Style { font: font_semi(15.0), color: .Some(p.text) })
-    let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
-    let meta_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
+    let title_st = v.style(ui.Style { font: font_semi(15.5), color: .Some(p.text) })
+    let lbl_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.faint) })
+    let meta_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.faint) })
     let f_st = v.style(field_style(p, p.border))
 
     if m.show_new_ex {
@@ -37,7 +37,7 @@ pub fn draw_exercises(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     }
 
     serum.components.card(mut v, "ex_flt_card", "", "", p) { mut v =>
-        let sspec = ui.FieldSpec { w: .Fill, h: .Fixed(34.0), font: .Some(font_body(12.0)), style: f_st }
+        let sspec = ui.FieldSpec { w: .Fill, h: .Fixed(38.0), font: .Some(font_body(13.0)), style: f_st }
         v.field("ex_search", "Search exercises...", m.ex_search, sspec) { move txt =>
             Msg.SetExSearch(move txt)
         }
@@ -58,6 +58,7 @@ pub fn draw_exercises(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     }
 
     let shown: u64 = 0
+    let matches: Vec<u64> = []
     for i in 0u64..m.exercises.len() {
         if shown >= 40 { break }
         let ex = m.exercises[i]
@@ -68,11 +69,25 @@ pub fn draw_exercises(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         let note_ok = !m.ex_notes_only || has_personal || has_routine
         if mus_ok && q_ok && note_ok {
             shown += 1
-            let eid = ex.id
-            let mode_s = heem.shared.LoadMode.from_code(ex.default_load_mode).label()
-            serum.components.card(mut v, "exrow_$i", "", "", p) { mut v =>
-                v.row("exrowr_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                    v.col("exrowc_$i", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+            matches.push(i)
+        }
+    }
+    if matches.len() > 0u64 {
+        list_card(mut v, "ex_list_card", p) { mut v =>
+            let flat_st = v.style(flat_list_row_style(p, ui.Color.clear(), p.text, 6.0, 9.0))
+            for k in 0u64..matches.len() {
+                if k > 0u64 {
+                    serum.hairline(mut v, "exdiv_$k", p)
+                }
+                let i = matches[k]
+                let ex = m.exercises[i]
+                let eid = ex.id
+                let has_personal = ex.custom_notes.trim().len() > 0
+                let has_routine = ex.routine_note_count > 0
+                let mode_s = heem.shared.LoadMode.from_code(ex.default_load_mode).label()
+                v.row("exrowr_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: flat_st }) { mut v =>
+                    v.on_click(.OpenExerciseDetail(eid))
+                    v.col("exrowc_$i", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
                         v.text("exrown_$i", ex.name, title_st)
                         v.text("exrowm_$i", "${ex.primary_muscle} · $mode_s", meta_st)
                     }

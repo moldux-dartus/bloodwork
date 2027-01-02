@@ -403,8 +403,10 @@ test "API health, programs, workout save, idempotency, history, and export" {
             assert rec_c.status == 200
             let rec_dto = std.json.decode<heem.shared.FoodRecipeDto>(resp_text(rec_c)?)?
             let rec_log = http.call(.Post, "/api/nutrition/recipes/${rec_dto.id}/log", "", r#"{"log_date":"2026-12-26","logged_time":"16:00","servings_x10":10}"#)
-            assert rec_log.status == 200
-            assert std.json.decode<heem.shared.FoodLogEntryDto>(resp_text(rec_log)?)?.calories == 120
+            assert rec_log.status == 201
+            let rec_logged = std.json.decode<Vec<heem.shared.FoodLogEntryDto>>(resp_text(rec_log)?)?
+            assert rec_logged.len() == 1 && rec_logged[0].calories == 120 && rec_logged[0].cluster_name == "Post Shake"
+            assert http.call(.Delete, "/api/nutrition/clusters/${rec_logged[0].cluster_id}").status == 200
             assert http.call(.Get, "/api/nutrition/recipes").status == 200
             assert http.call(.Delete, "/api/nutrition/recipes/${rec_dto.id}").status == 200
 

@@ -44,6 +44,8 @@ pub struct FoodLogEntryDto {
     pub fat_x10: i64 = 0,
     pub notes: str = "",
     pub logged_at: i64 = 0,
+    pub cluster_id: str = "",
+    pub cluster_name: str = "",
 }
 
 @derive(Eq, Show, std.Json)
@@ -115,6 +117,8 @@ pub struct AddFoodLogReqDto {
     pub carbs_x10: i64 = 0,
     pub fat_x10: i64 = 0,
     pub notes: str = "",
+    pub cluster_id: str = "",
+    pub cluster_name: str = "",
 }
 
 @derive(Eq, Show, std.Json)
@@ -708,6 +712,83 @@ pub struct LogRecipeReqDto {
     pub servings_x10: i64 = 10,
     pub unit_mode: str = "serving",
     pub quantity_x10: i64 = 0,
+}
+
+/// Expands a recipe portion into constituent `FoodLogEntryDto` rows sharing `cluster_id` / `cluster_name`.
+/// Falls back to a single monolithic row only if the recipe has no constituent items.
+pub fn expand_recipe_cluster_entries(
+    rec: FoodRecipeDto,
+    log_date: str,
+    logged_time: str,
+    quantity_x10: i64,
+    unit_mode: str,
+    cluster_id: str,
+) -> Vec<FoodLogEntryDto> {
+    if quantity_x10 <= 0 { return [] }
+    if rec.items.len() == 0u64 {
+        let (grams, kcal, prot, carb, fat) = scale_recipe_portion(rec, quantity_x10, unit_mode)
+        return [FoodLogEntryDto {
+            id: 0,
+            log_date: log_date.clone(),
+            logged_time: logged_time.clone(),
+            food_id: 0,
+            food_name: rec.name.clone(),
+            brand: "Recipe",
+            quantity_x10,
+            unit_mode: unit_mode.clone(),
+            grams_x10: grams,
+            calories: kcal,
+            protein_x10: prot,
+            carbs_x10: carb,
+            fat_x10: fat,
+            notes: "",
+            logged_at: 0,
+            cluster_id: "",
+            cluster_name: "",
+        }]
+    }
+    let batch_g: i64 = if rec.total_grams_x10 > 0 {
+        rec.total_grams_x10
+    } else {
+        let s: i64 = 0
+        for it in rec.items { s += it.grams_x10 }
+        if s > 0 { s } else { 1000 }
+    }
+    let (num, den): (i64, i64) = match unit_mode {
+        "g" => (quantity_x10, batch_g),
+        "oz" => ((quantity_x10 * 2835 + 50) / 100, batch_g),
+        _ => (quantity_x10, if rec.servings_x10 > 0 { rec.servings_x10 } else { 10 }),
+    }
+    let out: Vec<FoodLogEntryDto> = []
+    for ri in rec.items {
+        let scaled_q_raw = (ri.quantity_x10 * num + den / 2) / den
+        let scaled_q = if scaled_q_raw > 0 { scaled_q_raw } else { 1 }
+        let scaled_g = (ri.grams_x10 * num + den / 2) / den
+        let scaled_k = (ri.calories * num + den / 2) / den
+        let scaled_p = (ri.protein_x10 * num + den / 2) / den
+        let scaled_c = (ri.carbs_x10 * num + den / 2) / den
+        let scaled_f = (ri.fat_x10 * num + den / 2) / den
+        out.push(FoodLogEntryDto {
+            id: 0,
+            log_date: log_date.clone(),
+            logged_time: logged_time.clone(),
+            food_id: ri.food_id,
+            food_name: ri.food_name.clone(),
+            brand: "",
+            quantity_x10: scaled_q,
+            unit_mode: ri.unit_mode.clone(),
+            grams_x10: scaled_g,
+            calories: scaled_k,
+            protein_x10: scaled_p,
+            carbs_x10: scaled_c,
+            fat_x10: scaled_f,
+            notes: "",
+            logged_at: 0,
+            cluster_id: cluster_id.clone(),
+            cluster_name: rec.name.clone(),
+        })
+    }
+    out
 }
 
 /// Scales a recipe batch by `"serving"`, `"g"`, or `"oz"`, returning `(grams_x10, calories, protein_x10, carbs_x10, fat_x10)`.

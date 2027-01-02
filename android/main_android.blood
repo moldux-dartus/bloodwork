@@ -16,8 +16,17 @@ struct Slot {
     model: heem.ui.AppModel,
     editor: ui.android.Editor = ui.android.Editor {},
     editor_id: ui.Id = ui.Id.none(),
+    editor_text_rev: Option<u64> = .None,
     editor_dirty: bool = false,
-    editor_prev_len: u64 = 0u64,
+    editor_edited: bool = false,
+    last_ime_reveal_id: ui.Id = ui.Id.none(),
+    last_ime_reveal_h: f32 = 0.0,
+    last_edges: ui.android.Edges = ui.android.Edges {
+        status: ui.android.Insets.zero(),
+        navigation: ui.android.Insets.zero(),
+        cutout: ui.android.Insets.zero(),
+        ime: ui.android.Insets.zero(),
+    },
 }
 
 @export("JNI_OnLoad")
@@ -86,17 +95,84 @@ priv fn str_starts_with(s: str, prefix: str) -> bool {
     true
 }
 
-priv fn sync_android_editor(mut slot: Slot) {
+priv fn reveal_focused_for_ime(mut slot: Slot) -> bool {
+    if !slot.model.ime_open || slot.model.inset_bottom <= 0.0 {
+        slot.last_ime_reveal_id = ui.Id.none()
+        slot.last_ime_reveal_h = 0.0
+        return false
+    }
     let fid = slot.surface.inner.window.focused()
-    if fid != ui.Id.none() && slot.surface.inner.window.field_route(fid).is_some() {
-        if fid != slot.editor_id {
-            let label = ""
-            let val = ""
-            if slot.surface.inner.window.a11y.node(fid) is .Some(sem) {
-                let names = slot.surface.inner.window.a11y.curr.name_bytes()
-                label = sem_slice_str(names, sem.label_at, sem.label_len)
-                val = sem_slice_str(names, sem.value_at, sem.value_len)
+    if fid == ui.Id.none() {
+        return false
+    }
+    if slot.last_ime_reveal_id == fid && std.f32.abs(slot.last_ime_reveal_h - slot.model.inset_bottom) < 2.0 {
+        return false
+    }
+    let n_laid = slot.surface.inner.window.slab.laid.target.len()
+    let .Some(node) = slot.surface.inner.window.slab.v.decl.find(fid) else { return false }
+    let ni = node.to_u64()
+    if ni >= n_laid {
+        return false
+    }
+    let check = slot.surface.inner.window.slab.v.decl.parent[ni]
+    while check != ui.NO_NODE {
+        let ci = check.to_u64()
+        if slot.surface.inner.window.slab.v.decl.kind[ci] is .Scroll {
+            if !(ui.engine.scroll_viewport_h(slot.surface.inner.window.slab.v.decl, ci, slot.surface.inner.window.slab.laid.target[ci]) > 0.0) {
+                return false
             }
+        }
+        check = slot.surface.inner.window.slab.v.decl.parent[ci]
+    }
+    slot.last_ime_reveal_id = fid
+    slot.last_ime_reveal_h = slot.model.inset_bottom
+    let field = slot.surface.inner.window.slab.laid.target[ni]
+    let y = field.y
+    let moved = false
+    let cur = slot.surface.inner.window.slab.v.decl.parent[ni]
+    while cur != ui.NO_NODE {
+        let i = cur.to_u64()
+        if slot.surface.inner.window.slab.v.decl.kind[i] is .Scroll {
+            let view = slot.surface.inner.window.slab.laid.target[i]
+            let view_h = ui.engine.scroll_viewport_h(slot.surface.inner.window.slab.v.decl, i, view)
+            let inner_y = view.y + 0.5 * ui.nonneg_f32(view.h - view_h)
+            let limit = ui.nonneg_f32(ui.engine.content_h_laid(slot.surface.inner.window.slab.v.decl, i, slot.surface.inner.window.slab.laid.target) - view_h)
+            let scroll_id = slot.surface.inner.window.slab.v.decl.id[i]
+            let at = slot.surface.inner.window.eph.scroll_at(scroll_id, slot.surface.inner.window.now_ns).x
+            let margin = std.num.min<f32>(24.0, 0.5 * ui.nonneg_f32(view_h - field.h))
+            let rel_y = y - inner_y
+            let top = rel_y - margin
+            let bottom = rel_y + field.h + margin
+            let to = if field.h >= view_h || top < at {
+                top
+            } else if bottom > at + view_h {
+                bottom - view_h
+            } else {
+                at
+            }
+            if to != at && slot.surface.inner.window.eph.scroll_by(scroll_id, to - at, limit, slot.surface.inner.window.now_ns) {
+                moved = true
+            }
+            y = y - slot.surface.inner.window.eph.scroll_at(scroll_id, slot.surface.inner.window.now_ns).x
+        }
+        cur = slot.surface.inner.window.slab.v.decl.parent[i]
+    }
+    moved
+}
+
+priv fn sync_android_editor(mut slot: Slot, sync_rev: bool) {
+    let fid = slot.surface.inner.window.focused()
+    if fid != ui.Id.none() {
+        if slot.surface.inner.window.field_route(fid) is .Some(fr) {
+        let label = ""
+        let val = ""
+        if slot.surface.inner.window.a11y.node(fid) is .Some(sem) {
+            let names = slot.surface.inner.window.a11y.curr.name_bytes()
+            label = sem_slice_str(names, sem.label_at, sem.label_len)
+            val = sem_slice_str(names, sem.value_at, sem.value_len)
+        }
+        let (text_rgb, hint_rgb, sunken_rgb, accent_rgb) = heem.ui.palette_editor_colors(slot.model.theme_pack)
+        if fid != slot.editor_id {
             let (kbd, act): (ui.Keyboard, ui.ReturnKey) = if label == "wt" || label == "bw" || label == "kcal" || label == "qty" || label == "g" || label == "p" || label == "c" || label == "f" || label == "serv_g" || label == "auto (g)" || label == "min" {
                 (.Decimal, .Done)
             } else if label == "UPC / EAN" {
@@ -112,26 +188,45 @@ priv fn sync_android_editor(mut slot: Slot) {
                 value: val.clone(),
                 selection: ui.doc.Selection { anchor: val.len(), caret: val.len() },
                 placeholder: label,
-                hint_rgb: 0x73787fu32,
+                hint_rgb,
                 keyboard: kbd,
                 action: act,
-                height: 34.0,
-                max_height: 44.0,
-                line_height: 18.0,
-                size: 13.0,
+                height: 38.0,
+                max_height: 48.0,
+                line_height: 20.0,
+                size: 14.0,
                 face: 0u8,
-                rgb: 0xdee2e7u32,
+                rgb: text_rgb,
+                caret_rgb: .Some(accent_rgb),
+                bg_rgb: .Some(sunken_rgb),
                 follow_caret: true,
                 smooth_ime_step: true,
                 revision: slot.editor.revision + 1u64,
             }
             slot.editor_id = fid
-            slot.editor_prev_len = val.len()
+            slot.editor_text_rev = .Some(fr.text_rev)
+            slot.editor_edited = false
             slot.editor_dirty = true
+        } else {
+            if sync_rev {
+                slot.editor_text_rev = .Some(fr.text_rev)
+            }
+            if val != slot.editor.value {
+                if !slot.editor_edited {
+                    slot.editor.set(val.clone(), val.len(), val.len())
+                    slot.editor_dirty = true
+                }
+            } else {
+                slot.editor_edited = false
+            }
         }
-    } else if slot.editor_id != ui.Id.none() {
+        return
+        }
+    }
+    if slot.editor_id != ui.Id.none() {
         slot.editor_id = ui.Id.none()
-        slot.editor_prev_len = 0u64
+        slot.editor_text_rev = .None
+        slot.editor_edited = false
         slot.editor_dirty = true
     }
 }
@@ -162,35 +257,67 @@ pub fn blood_android_event(
     }
     if kind == ui.android.EV_EDGES {
         if ui.android.Edges.decode(text) is .Some(edges) {
+            slot.last_edges = edges
             let combined = edges.combined()
             let _ = slot.surface.set_insets(combined)
             slot.model.set_insets(combined.top, combined.bottom)
-            slot.model.set_ime_open(edges.ime.bottom > 40.0)
+            slot.model.set_ime_open(edges.ime.bottom > 48.0)
             slot.surface.inner.window.invalidate()
         }
+    } else if kind == ui.android.EV_IME {
+        let ime_above_nav: f32 = if a > 0i32 { a.to_f32() / 16.0 } else { 0.0 }
+        let ime_bottom = slot.last_edges.navigation.bottom + ime_above_nav
+        let bottom = std.num.max<f32>(slot.last_edges.navigation.bottom, std.num.max<f32>(slot.last_edges.cutout.bottom, ime_bottom))
+        let top = slot.model.inset_top
+        slot.model.set_insets(top, bottom)
+        slot.model.set_ime_open(ime_above_nav > 24.0)
+        slot.surface.inner.window.invalidate()
     } else if kind == ui.android.EV_EDIT {
+        let prev_val = slot.editor.value.clone()
         if slot.editor_id != ui.Id.none() && slot.editor.receive(slot.editor_id, ev, text) {
             let next_val = slot.editor.value.clone()
-            let prev_len = slot.editor_prev_len
+            let changed = next_val != prev_val
+            if changed {
+                let basis = slot.editor_text_rev
+                let op: ui.FieldOperation = if next_val.len() > 0u64 { .Paste } else { .Cut }
+                let edited = slot.surface.inner.window.edit_field_with(
+                    mut slot.model,
+                    slot.editor_id,
+                    ui.FieldChange {
+                        operation: op,
+                        selection: ui.doc.Selection { anchor: 0u64, caret: std.u32.MAX.to_u64() },
+                        text: next_val,
+                        time_ns: now_ns,
+                        basis,
+                    },
+                    heem.ui.app_draw,
+                    heem.ui.app_on,
+                )
+                if edited && basis is .Some(rev) {
+                    slot.editor_text_rev = .Some(rev + 1u64)
+                }
+            }
             let _ = slot.surface.inner.window.edit_field_with(
                 mut slot.model,
                 slot.editor_id,
                 ui.FieldChange {
-                    operation: .Paste,
-                    selection: ui.doc.Selection { anchor: 0u64, caret: prev_len },
-                    text: next_val.clone(),
+                    operation: .Select,
+                    selection: slot.editor.selection,
+                    text: "",
                     time_ns: now_ns,
+                    basis: slot.editor_text_rev,
                 },
                 heem.ui.app_draw,
                 heem.ui.app_on,
             )
-            slot.editor_prev_len = next_val.len()
+            slot.editor_edited = true
             slot.surface.inner.window.invalidate()
         }
     } else if kind == ui.android.EV_SUBMIT || kind == ui.android.EV_EDITOR_DISMISS {
         ui.engine.clear_focus_state(mut slot.surface.inner.window.eph)
         slot.editor_id = ui.Id.none()
-        slot.editor_prev_len = 0u64
+        slot.editor_text_rev = .None
+        slot.editor_edited = false
         slot.editor_dirty = true
         slot.surface.inner.window.invalidate()
     } else if kind == ui.engine.EV_KEY && a == ui.engine.HOST_KEY_ESCAPE {
@@ -238,7 +365,14 @@ pub fn blood_android_event(
             heem.ui.app_draw,
             heem.ui.app_on,
         )
-        slot.surface.frame_with(slot.model, handle, heem.ui.app_draw)
+        slot.surface.step(slot.model, handle)
+        if reveal_focused_for_ime(mut slot) {
+            slot.surface.inner.window.invalidate()
+            slot.surface.step(slot.model, handle)
+        }
+        sync_android_editor(mut slot, true)
+        let _ = slot.surface.overlay(slot.editor_id)
+        slot.surface.show(handle)
     } else {
         ui.android.route_with(
             mut slot.surface.inner.window,
@@ -249,8 +383,14 @@ pub fn blood_android_event(
         )
     }
     drain_cmds(mut slot.model)
-    sync_android_editor(mut slot)
-    let editor_bytes: u32 = if slot.editor_id != ui.Id.none() { 1024u32 } else { 0u32 }
+    sync_android_editor(mut slot, false)
+    let editor_bytes: u32 = if slot.editor_id != ui.Id.none() {
+        let est = slot.editor.value.len() + slot.editor.placeholder.len() + 256u64
+        let clamped = std.num.max<u64>(1024u64, est)
+        std.num.min<u32>(ui.android.MAX_EDITOR_BYTES, clamped.to_u32())
+    } else {
+        0u32
+    }
     let dirty = slot.editor_dirty
     slot.editor_dirty = false
     let req = slot.surface.requests(editor_bytes, dirty)

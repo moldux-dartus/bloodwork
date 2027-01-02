@@ -3,9 +3,10 @@ namespace heem.ui
 pub fn app_draw(m: AppModel, mut v: ui.View<Msg>) {
     let p = active_palette(m.theme_pack)
     let root_st = v.style(ui.Style { bg: .Some(p.bg) })
+    let vp_h = v.height()
     v.col("root", ui.Box { w: .Fill, h: .Fill, style: root_st }) { mut v =>
         draw_header(m, p, mut v)
-        let scroll_pad = ui.Insets { left: 14.0, right: 14.0, top: 12.0, bottom: 18.0 }
+        let scroll_pad = ui.Insets { left: 14.0, right: 14.0, top: 12.0, bottom: 20.0 }
         v.scroll("body", ui.Box { w: .Fill, h: .Fill, pad: scroll_pad, gap: 12.0 }) { mut v =>
             if m.needs_server_setup() {
                 draw_server_setup(m, p, mut v)
@@ -22,7 +23,19 @@ pub fn app_draw(m: AppModel, mut v: ui.View<Msg>) {
                 }
             }
         }
-        if !m.needs_server_setup() && !m.ime_open {
+        let ime_h: f32 = if m.ime_open && m.inset_bottom > 0.0 {
+            if vp_h > 220.0 {
+                let max_h = vp_h - 140.0
+                if m.inset_bottom > max_h { max_h } else { m.inset_bottom }
+            } else {
+                m.inset_bottom
+            }
+        } else {
+            0.0
+        }
+        if ime_h > 0.0 {
+            v.spacer("ime_pad", .Fill, .Fixed(ime_h))
+        } else if !m.needs_server_setup() && !m.ime_open {
             draw_floating_nav(m, p, mut v)
         }
     }
@@ -35,8 +48,8 @@ priv fn draw_server_setup(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     let field_st = v.style(field_style(p, p.border))
     let uspec = ui.FieldSpec {
         w: .Fill,
-        h: .Fixed(38.0),
-        font: .Some(font_mono(12.5)),
+        h: .Fixed(42.0),
+        font: .Some(font_mono(13.5)),
         style: field_st,
     }
 
@@ -108,10 +121,10 @@ pub fn draw_category_trigger(
         pad: ui.Insets.xy(10.0, 5.0),
         animate: true,
     })
-    let prefix_st = v.style(ui.Style { font: font_mono(10.5), color: .Some(p.faint) })
-    let val_st = v.style(ui.Style { font: font_semi(12.0), color: .Some(p.text) })
-    let chev_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.muted) })
-    v.row(key, ui.Box { w: .Fill, h: .Fixed(32.0), gap: 10.0, align: .Center, style: tr_st }) { mut v =>
+    let prefix_st = v.style(ui.Style { font: font_mono(11.5), color: .Some(p.faint) })
+    let val_st = v.style(ui.Style { font: font_semi(13.0), color: .Some(p.text) })
+    let chev_st = v.style(ui.Style { font: font_mono(12.0), color: .Some(p.muted) })
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(36.0), gap: 10.0, align: .Center, style: tr_st }) { mut v =>
         v.on_click(move toggle_msg)
         v.text("${key}_p", "Category:", prefix_st)
         v.text("${key}_v", muscle_display_label(selected), val_st)
@@ -208,9 +221,9 @@ priv fn draw_header(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         border_w: p.border_w,
         border: .Some(p.accent.with_alpha(0.35)),
     })
-    let mark_st = v.style(ui.Style { font: font_mono(13.0), color: .Some(p.accent) })
-    let title_st = v.style(ui.Style { font: font_semi(14.0), color: .Some(p.text) })
-    let sub_st = v.style(ui.Style { font: font_mono(9.5), color: .Some(p.faint) })
+    let mark_st = v.style(ui.Style { font: font_mono(14.0), color: .Some(p.accent) })
+    let title_st = v.style(ui.Style { font: font_semi(15.5), color: .Some(p.text) })
+    let sub_st = v.style(ui.Style { font: font_mono(10.5), color: .Some(p.faint) })
 
     let qlen = m.outbox.len()
     let (dot_tone, dot_lbl): (serum.components.BadgeTone, str) = match m.sync_status {
@@ -223,7 +236,7 @@ priv fn draw_header(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
 
     v.col("header_wrap", ui.Box { w: .Fill, h: .Hug, style: hdr_st }) { mut v =>
         v.row("header", ui.Box { w: .Fill, h: .Hug, pad, gap: 8.0, align: .Center }) { mut v =>
-            v.row("brand_mark", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: badge_st }) { mut v =>
+            v.row("brand_mark", ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: badge_st }) { mut v =>
                 v.text("brand_h", "H", mark_st)
             }
             v.col("hdr_titles", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
@@ -299,8 +312,8 @@ priv fn draw_settings_panel(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) 
         let field_st = v.style(field_style(p, p.border))
         let uspec = ui.FieldSpec {
             w: .Fill,
-            h: .Fixed(34.0),
-            font: .Some(font_mono(12.0)),
+            h: .Fixed(38.0),
+            font: .Some(font_mono(13.0)),
             style: field_st,
         }
         v.field("cfg_url_inp", "http://your-server:8083", m.server_url_draft, uspec) { move txt =>
@@ -338,8 +351,8 @@ priv fn draw_settings_panel(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) 
         let field_st = v.style(field_style(p, p.border))
         let uspec = ui.FieldSpec {
             w: .Fill,
-            h: .Fixed(34.0),
-            font: .Some(font_mono(11.5)),
+            h: .Fixed(38.0),
+            font: .Some(font_mono(12.5)),
             style: field_st,
         }
         v.text("cfg_nv_lbl", "VISION AI ENDPOINT", lbl_st)
@@ -404,7 +417,7 @@ priv fn draw_settings_panel(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) 
         if m.cfg_show_restore {
             serum.components.button(mut v, "cfg_rst_up", "Upload .json File", serum.components.ButtonSpec { kind: .Primary, size: .Sm, fill: true }, p, .PickBackupFile)
             let field_st = v.style(field_style(p, p.border))
-            let rspec = ui.FieldSpec { w: .Fill, h: .Fixed(38.0), font: .Some(font_mono(11.0)), style: field_st }
+            let rspec = ui.FieldSpec { w: .Fill, h: .Fixed(42.0), font: .Some(font_mono(12.0)), style: field_st }
             v.field("cfg_rst_inp", "Paste exported JSON...", m.cfg_restore_text, rspec) { move txt =>
                 Msg.SetBackupRestoreText(move txt)
             }

@@ -25,6 +25,18 @@ pub fn enqueue_initial_sync(mut m: AppModel) {
     enqueue_food_search(mut m)
     enqueue_nutr_settings_refresh(mut m)
     enqueue_food_recipes_refresh(mut m)
+    enqueue_calendar_refresh(mut m)
+}
+
+priv fn enqueue_calendar_refresh(mut m: AppModel) {
+    let cid = next_id(mut m)
+    m.pending_calendar_id = cid
+    let path = if m.calendar_month.trim().len() == 7u64 {
+        "/api/calendar?month=${m.calendar_month.trim()}"
+    } else {
+        "/api/calendar"
+    }
+    push_http_get(mut m, cid, path)
 }
 
 priv fn enqueue_food_recipes_refresh(mut m: AppModel) {
@@ -250,6 +262,7 @@ priv fn enqueue_history_refresh(mut m: AppModel) {
     m.pending_cardio_logs_id = cl_id
     push_http_get(mut m, rw_id, "/api/workouts/recent?limit=30")
     push_http_get(mut m, cl_id, "/api/cardio/logs?limit=50")
+    enqueue_calendar_refresh(mut m)
 }
 
 priv fn default_liss_phases() -> Vec<heem.shared.CardioPhaseSpec> {
@@ -833,6 +846,52 @@ pub fn apply_http_response(mut m: AppModel, req_id: i64, ok: bool, status: i64, 
         }
         return
     }
+    if m.pending_calendar_id != 0 && req_id == m.pending_calendar_id {
+        m.pending_calendar_id = 0
+        if ok && status >= 200 && status < 300 {
+            try {
+                let cal = std.json.decode<heem.shared.CalendarMonthResDto>(body)?
+                if m.calendar_month.len() == 0u64 && cal.month.len() == 7u64 {
+                    m.calendar_month = cal.month.clone()
+                }
+                if m.calendar_selected_date.len() == 0u64 {
+                    if m.bw_today_date.len() > 0u64 {
+                        m.calendar_selected_date = m.bw_today_date.clone()
+                    } else if cal.days.len() > 0u64 {
+                        m.calendar_selected_date = cal.days[0u64].date.clone()
+                    }
+                }
+                m.calendar_data = cal
+            } catch {
+                std.json.Bad { .. } => { m.status_note = "Could not parse calendar" },
+            }
+        }
+        return
+    }
+    if m.pending_adhoc_create_id != 0 && req_id == m.pending_adhoc_create_id {
+        m.pending_adhoc_create_id = 0
+        if ok && status >= 200 && status < 300 {
+            try {
+                let ex = std.json.decode<heem.shared.ExerciseDto>(body)?
+                m.exercises.push(heem.shared.ExerciseCatalogDto {
+                    id: ex.id,
+                    slug: ex.slug.clone(),
+                    name: ex.name.clone(),
+                    primary_muscle: ex.primary_muscle.clone(),
+                    equipment_note: ex.equipment_note.clone(),
+                    default_load_mode: ex.default_load_mode,
+                    custom_notes: ex.custom_notes.clone(),
+                    custom_video_url: ex.custom_video_url.clone(),
+                })
+                append_adhoc_card(mut m, ex.id, ex.name.clone(), heem.shared.LoadMode.from_code(ex.default_load_mode))
+            } catch {
+                std.json.Bad { .. } => { m.status_note = "Could not parse created exercise" },
+            }
+        } else {
+            m.status_note = if ok { "Could not create exercise (HTTP $status)" } else { "Offline — cannot create new exercise" }
+        }
+        return
+    }
     if m.pending_swap_bm_req_id != 0 && req_id == m.pending_swap_bm_req_id {
         m.pending_swap_bm_req_id = 0
         let ci = m.pending_swap_bm_card_idx
@@ -945,15 +1004,19 @@ priv fn apply_active_day(mut m: AppModel, day: heem.shared.ActiveDayDto) {
                 let ex_id = rx.primary_exercise_id
                 let ex_name = rx.primary_exercise_name.clone()
                 let load_mode = heem.shared.LoadMode.from_code(rx.default_load_mode)
+                let card_round_idx = round_idx
                 if rx.current_session is .Some(sess) {
                     if sess.exercise_id > 0 { ex_id = sess.exercise_id }
                     if sess.exercise_name.len() > 0 { ex_name = sess.exercise_name.clone() }
                     if sess.sets.len() > 0 { load_mode = heem.shared.LoadMode.from_code(sess.sets[0].load_mode) }
+                    if rx.id == 0 && sess.round_index > 0 {
+                        card_round_idx = sess.round_index
+                    }
                 }
                 let sets = build_initial_sets(rx, load_mode)
                 built.push(CardDraft {
                     day_slot_id: p0.day_slot.id,
-                    round_index: round_idx,
+                    round_index: card_round_idx,
                     prescription_id: rx.id,
                     primary_exercise_id: rx.primary_exercise_id,
                     exercise_id: ex_id,
@@ -990,6 +1053,55 @@ priv fn apply_active_day(mut m: AppModel, day: heem.shared.ActiveDayDto) {
     }
     m.cards = built
     m.swap_card_idx = .None
+    m.adhoc_picker_open = false
+}
+
+pub fn append_adhoc_card(mut m: AppModel, ex_id: i64, ex_name: str, load_mode: heem.shared.LoadMode) {
+    let max_round: i64 = 100
+    for c in m.cards {
+        if c.prescription_id == 0 && c.round_index > max_round {
+            max_round = c.round_index
+        }
+    }
+    let round_index = max_round + 1
+    let sets: Vec<SetDraft> = [
+        SetDraft { set_index: 1, weight_text: "", reps: 0, completed: false },
+        SetDraft { set_index: 2, weight_text: "", reps: 0, completed: false },
+        SetDraft { set_index: 3, weight_text: "", reps: 0, completed: false },
+    ]
+    let new_ci = m.cards.len()
+    m.cards.push(CardDraft {
+        day_slot_id: m.day_slot_id,
+        round_index,
+        prescription_id: 0,
+        primary_exercise_id: ex_id,
+        exercise_id: ex_id,
+        exercise_name: ex_name.clone(),
+        load_mode,
+        target_label: "Ad-Hoc",
+        rest_label: "",
+        rest_min: 0,
+        rest_max: 0,
+        cue_label: "",
+        note_text: "",
+        coaching_notes: "",
+        benchmark_summary: "",
+        benchmark_clean_summary: "",
+        benchmark_compromised: false,
+        benchmark_sub_note: "",
+        benchmark_tags: [],
+        video_url: "",
+        alternatives: [],
+        recent_swaps: [],
+        editing_sets: false,
+        sets,
+    })
+    m.adhoc_picker_open = false
+    enqueue_save_session(mut m, new_ci)
+    let bm_req = next_id(mut m)
+    m.pending_swap_bm_req_id = bm_req
+    m.pending_swap_bm_card_idx = new_ci
+    push_http_get(mut m, bm_req, "/api/exercises/$ex_id/benchmark?prescription_id=0")
 }
 
 priv fn build_initial_sets(rx: heem.shared.PrescriptionDto, load_mode: heem.shared.LoadMode) -> Vec<SetDraft> {
@@ -1055,7 +1167,11 @@ priv fn enqueue_save_session(mut m: AppModel, ci: u64) {
         sets: payload_sets,
     }
     let body = std.json.encode(req)
-    let ckey = "sess:${card.prescription_id}"
+    let ckey = if card.prescription_id > 0 {
+        "sess:${card.prescription_id}"
+    } else {
+        "sess:adhoc:${card.exercise_id}:${card.round_index}"
+    }
     enqueue_mutation(mut m, MutationSpec { method: "PUT", path: "/api/workouts/session", body, coalesce_key: ckey, reload_after: false })
 }
 

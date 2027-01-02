@@ -26,7 +26,7 @@ pub fn tabs<Msg>(
         radius: 2.0
     })
 
-    v.stack(key, ui.Box { style: shell_sid, w: .Fixed { pt: width }, h: .Fixed { pt: 34.0 } }) { mut v =>
+    v.stack(key, ui.Box { style: shell_sid, w: .Fixed { pt: width }, h: .Fixed { pt: 38.0 } }) { mut v =>
         v.row("rail", ui.Box.fill()) { mut v =>
             v.decorative()
             v.spacer("left", .Fixed { pt: sel.to_f32() * item_w }, .Fill)
@@ -45,7 +45,7 @@ pub fn tabs<Msg>(
                 let is_sel = i == sel
                 let id = v.scope_id().child(labels[i])
                 let item_sid = v.style(ui.Style {
-                    font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center)
+                    font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Center)
                     focus_for: id
                     radius: 7.0
                     bg: .Some(ui.Color.clear())

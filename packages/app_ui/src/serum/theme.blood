@@ -32,7 +32,7 @@ pub fn pill_style(p: Palette, bg: ui.Color, fg: ui.Color) -> ui.Style {
         color: .Some(fg)
         border: .Some(p.border.with_alpha(0.45))
         border_w: p.border_w
-        pad: ui.Insets.xy(14.0, 6.0)
+        pad: ui.Insets.xy(14.0, 7.0)
         corners: .Capsule
         animate: true
     }

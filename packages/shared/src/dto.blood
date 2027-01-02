@@ -720,3 +720,55 @@ pub fn compute_exercise_progression(rounds: [HistoryRoundDto]) -> Vec<ExercisePr
     }
     out
 }
+
+@derive(Eq, Show, std.Json)
+pub struct DeleteAdhocSessionReqDto {
+    pub mutation_id: str = "",
+    pub run_id: i64,
+    pub day_slot_id: i64,
+    pub cycle_number: i64,
+    pub exercise_id: i64,
+    pub round_index: i64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct CalendarWorkoutItemDto {
+    pub workout_log_id: i64,
+    pub title: str,
+    pub cycle_number: i64,
+    pub rel_day: i64,
+    pub logged_exercises: i64 = 0,
+    pub total_exercises: i64 = 0,
+    pub completed_sets: i64 = 0,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct CalendarDayDto {
+    pub date: str,
+    pub day_num: i64,
+    pub in_month: bool,
+    pub workouts: Vec<CalendarWorkoutItemDto> = [],
+    pub cardio_minutes: i64 = 0,
+    pub cardio_count: i64 = 0,
+    pub cardio_summary: str = "",
+    pub calories: i64 = 0,
+    pub protein_x10: i64 = 0,
+    pub carbs_x10: i64 = 0,
+    pub fat_x10: i64 = 0,
+    pub food_entries: i64 = 0,
+    pub bodyweight_x100: i64 = 0,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct CalendarMonthResDto {
+    pub month: str = "",
+    pub month_label: str = "",
+    pub grid_start: str = "",
+    pub grid_end: str = "",
+    pub goal: NutritionGoalDto = NutritionGoalDto {},
+    pub workout_count: i64 = 0,
+    pub cardio_total_min: i64 = 0,
+    pub avg_calories: i64 = 0,
+    pub avg_protein_x10: i64 = 0,
+    pub days: Vec<CalendarDayDto> = [],
+}

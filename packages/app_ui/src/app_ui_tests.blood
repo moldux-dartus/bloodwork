@@ -6,7 +6,7 @@ priv fn sample_today_json() -> str {
 
 test "AppModel full Milestone 1 logging, offline queue, swap, settings, and headless render" {
     let m = AppModel.new("")
-    assert m.pending_cmds.len() == 11
+    assert m.pending_cmds.len() == 12
 
     // Hydrate cached Today + show_info via apply_init_state
     m.apply_init_state(InitStateDto {
@@ -870,8 +870,8 @@ test "Recipe editing, weigh-by-mass, Today jump, BW edit clarity, and file uploa
     let _ = app_on(mut m, .SubmitLogRecipe, ui.Cmds.new<Msg>())
     assert m.food_entries.len() == 1
     assert m.food_entries[0].id < 0
-    assert m.food_entries[0].unit_mode == "g" && m.food_entries[0].grams_x10 == 2500
-    assert m.food_entries[0].calories == 300
+    assert m.food_entries[0].cluster_name == "Turkey Chili" && m.food_entries[0].grams_x10 == 179
+    assert m.food_entries[0].calories == 27
 
     // 3. Food date stepper + Today quick-jump button + search clear
     let _ = app_on(mut m, .FoodPrevDay, ui.Cmds.new<Msg>())
@@ -991,4 +991,179 @@ test "Quick-log unstructured cardio parses duration, sets day_offset, and render
     assert req.protocol_id == 0 && req.protocol_name == "Bike" && req.kind == "zone2"
     assert req.duration_sec == 4500 && req.day_offset == -1 && req.run_id == 0 && req.rel_day == 0
     assert req.notes == "Did flashcards"
+}
+
+test "Recipe clusters expand, toggle collapse, step ingredient qty, and delete cleanly" {
+    let m = AppModel.new("")
+    m.food_date = "2027-01-01"
+    m.bw_today_date = "2027-01-01"
+    m.food_entries = [
+        heem.shared.FoodLogEntryDto {
+            id: 10,
+            log_date: "2027-01-01",
+            food_id: 1,
+            food_name: "Cheddar Slice",
+            quantity_x10: 10,
+            unit_mode: "serving",
+            grams_x10: 280,
+            calories: 110,
+            protein_x10: 70,
+            carbs_x10: 10,
+            fat_x10: 90,
+            cluster_id: "rc_1",
+            cluster_name: "Sandwich",
+        },
+        heem.shared.FoodLogEntryDto {
+            id: 11,
+            log_date: "2027-01-01",
+            food_id: 2,
+            food_name: "Sourdough Bread",
+            quantity_x10: 20,
+            unit_mode: "serving",
+            grams_x10: 900,
+            calories: 240,
+            protein_x10: 80,
+            carbs_x10: 460,
+            fat_x10: 20,
+            cluster_id: "rc_1",
+            cluster_name: "Sandwich",
+        },
+    ]
+    m.food_totals = heem.shared.compute_day_totals("2027-01-01", m.food_entries.view_of())
+    assert m.food_totals.calories == 350
+
+    // Bump +1 slice of cheese -> doubles calories from 110 to 220 (total 460)
+    m.outbox = []
+    m.inflight_mut_req_id = 0
+    let _ = app_on(mut m, .StepFoodLogQty(10, 1), ui.Cmds.new<Msg>())
+    assert m.food_entries[0].quantity_x10 == 20 && m.food_entries[0].calories == 220
+    assert m.food_totals.calories == 460
+    assert m.outbox.len() == 1 && m.outbox[0].method == "PUT" && m.outbox[0].path == "/api/nutrition/logs/10"
+
+    // Toggle collapse and render headless on mobile viewport
+    let _ = app_on(mut m, .ToggleFoodCluster("rc_1"), ui.Cmds.new<Msg>())
+    assert m.food_collapsed_clusters.len() == 1
+    m.tab = .Food
+    let win = ui.Scene.open<Msg>(512, 390.0, 844.0)
+    let sh = ui.FakeShell {}
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+    let _ = app_on(mut m, .ToggleFoodCluster("rc_1"), ui.Cmds.new<Msg>())
+    assert m.food_collapsed_clusters.len() == 0
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    // Delete entire cluster
+    m.outbox = []
+    m.inflight_mut_req_id = 0
+    let _ = app_on(mut m, .DeleteFoodCluster("rc_1"), ui.Cmds.new<Msg>())
+    assert m.food_entries.len() == 0 && m.food_totals.calories == 0
+    assert m.outbox.len() == 1 && m.outbox[0].method == "DELETE" && m.outbox[0].path == "/api/nutrition/clusters/rc_1"
+}
+
+test "Ad-hoc exercises append and remove; History Calendar renders and jumps to Food/Weight" {
+    let m = AppModel.new("")
+    m.run_id = 1
+    m.day_slot_id = 1
+    m.cycle_number = 1
+    m.logical_rel_day = 1
+    m.exercises = [
+        heem.shared.ExerciseCatalogDto { id: 77, slug: "curl", name: "Cable Curl", primary_muscle: "Biceps", equipment_note: "", default_load_mode: 0, custom_notes: "", custom_video_url: "" },
+    ]
+    m.outbox = []
+    m.inflight_mut_req_id = 0
+    let _ = app_on(mut m, .OpenAdhocPicker, ui.Cmds.new<Msg>())
+    assert m.adhoc_picker_open
+    let _ = app_on(mut m, .AddAdhocExercise(77), ui.Cmds.new<Msg>())
+    assert !m.adhoc_picker_open && m.cards.len() == 1 && m.cards[0].prescription_id == 0
+    assert m.outbox.len() == 1 && m.outbox[0].method == "PUT" && m.outbox[0].path == "/api/workouts/session"
+
+    let _ = app_on(mut m, .RemoveAdhocCard(0), ui.Cmds.new<Msg>())
+    assert m.cards.len() == 0
+
+    // Reloading ActiveDayDto with two ad-hoc sessions preserves distinct round_index (101, 102)
+    let reload_day = heem.shared.ActiveDayDto {
+        run: heem.shared.RunDto {
+            id: 1, program_id: 1, program_slug: "p", program_name: "P",
+            cycle_days: 7, allow_block_reorder: false, cycle_number: 1,
+            current_rel_day: 1, block_order_json: "[]", started_at: 1, active: true, day_entered_at: 1,
+        },
+        logical_rel_day: 1,
+        mapped_rel_day: 1,
+        parts: [
+            heem.shared.DayPartDto {
+                day_slot: heem.shared.DaySlotDto {
+                    id: 10, program_id: 1, block_id: 1, rel_day: 1, week_num: 1,
+                    day_in_week: 1, day_part: "full", kind: "training", title: "Day 1",
+                    diet_note: "", flavor_note: "",
+                },
+                block: heem.shared.BlockDto {
+                    id: 1, program_id: 1, ordinal: 1, name: "B1",
+                    week_start: 1, week_end: 1, description: "", notes: "",
+                },
+                workout_log_id: 1,
+                workout_completed_at: 0,
+                workout_notes: "",
+                groups: [
+                    heem.shared.GroupDto {
+                        id: 0, ordinal: 9999, kind: "adhoc", label: "Ad-Hoc",
+                        rounds_min: 1, rounds_max: 1, pass_index: 1,
+                        prescriptions: [
+                            heem.shared.PrescriptionDto {
+                                id: 0, ordinal: 1, primary_exercise_id: 77, primary_exercise_name: "Cable Curl",
+                                primary_muscle: "Biceps", sets_min: 1, sets_max: 1, reps_display: "Ad-Hoc",
+                                rpe_min: 0, rpe_max: 0, rest_min: 0, rest_max: 0,
+                                goal: "", short_cue: "", coaching_notes: "", swap_notes: "",
+                                current_session: .Some(heem.shared.ExerciseSessionView {
+                                    id: 1, workout_log_id: 1, prescription_id: 0, exercise_id: 77,
+                                    exercise_name: "Cable Curl", round_index: 101, status: "in_progress",
+                                    completed_at: 0, notes: "", summary: "10 @ 40",
+                                    sets: [heem.shared.SetEntry { set_index: 1, reps: 10, weight_x100: 4000, load_mode: 0, completed: false }],
+                                }),
+                            },
+                            heem.shared.PrescriptionDto {
+                                id: 0, ordinal: 2, primary_exercise_id: 78, primary_exercise_name: "Lateral Raise",
+                                primary_muscle: "Shoulders", sets_min: 1, sets_max: 1, reps_display: "Ad-Hoc",
+                                rpe_min: 0, rpe_max: 0, rest_min: 0, rest_max: 0,
+                                goal: "", short_cue: "", coaching_notes: "", swap_notes: "",
+                                current_session: .Some(heem.shared.ExerciseSessionView {
+                                    id: 2, workout_log_id: 1, prescription_id: 0, exercise_id: 78,
+                                    exercise_name: "Lateral Raise", round_index: 102, status: "in_progress",
+                                    completed_at: 0, notes: "", summary: "12 @ 20",
+                                    sets: [heem.shared.SetEntry { set_index: 1, reps: 12, weight_x100: 2000, load_mode: 0, completed: false }],
+                                }),
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    }
+    apply_active_day(mut m, reload_day)
+    assert m.cards.len() == 2
+    assert m.cards[0].prescription_id == 0 && m.cards[0].round_index == 101
+    assert m.cards[1].prescription_id == 0 && m.cards[1].round_index == 102
+
+    // Calendar defaults as first History sub-tab and renders headless
+    assert m.history_mode == .Calendar
+    m.bw_today_date = "2027-01-01"
+    m.calendar_month = "2027-01"
+    m.calendar_selected_date = "2027-01-01"
+    m.calendar_data = heem.shared.CalendarMonthResDto {
+        month: "2027-01",
+        month_label: "January 2027",
+        workout_count: 1,
+        cardio_total_min: 30,
+        avg_calories: 2300,
+        days: [
+            heem.shared.CalendarDayDto { date: "2027-01-01", day_num: 1, in_month: true, cardio_minutes: 30, cardio_summary: "30m Bike", calories: 2300, food_entries: 4, bodyweight_x100: 18340 },
+        ],
+    }
+    m.tab = .History
+    let win = ui.Scene.open<Msg>(512, 390.0, 844.0)
+    let sh = ui.FakeShell {}
+    let _ = win.step_with(m, mut sh, ui.OutlineText {}, app_draw)
+
+    let _ = app_on(mut m, .OpenFoodForDate("2027-01-01"), ui.Cmds.new<Msg>())
+    assert m.tab == .Food && m.food_date == "2027-01-01"
+    let _ = app_on(mut m, .OpenWeightForDate("2027-01-01"), ui.Cmds.new<Msg>())
+    assert m.tab == .Weight && m.bw_date_text == "2027-01-01"
 }

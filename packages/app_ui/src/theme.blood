@@ -11,6 +11,18 @@ pub fn active_palette(pack_key: str) -> serum.Palette {
     }
 }
 
+priv fn color_to_rgb24(c: ui.Color) -> u32 {
+    let r = ui.linear_to_srgb_u8(c.r).to_u32()
+    let g = ui.linear_to_srgb_u8(c.g).to_u32()
+    let b = ui.linear_to_srgb_u8(c.b).to_u32()
+    (r << 16) | (g << 8) | b
+}
+
+pub fn palette_editor_colors(pack_key: str) -> (u32, u32, u32, u32) {
+    let p = active_palette(pack_key)
+    (color_to_rgb24(p.text), color_to_rgb24(p.faint), color_to_rgb24(p.sunken), color_to_rgb24(p.accent))
+}
+
 pub fn field_style(p: serum.Palette, border_color: ui.Color) -> ui.Style {
     ui.Style {
         bg: .Some(p.sunken),
@@ -19,7 +31,32 @@ pub fn field_style(p: serum.Palette, border_color: ui.Color) -> ui.Style {
         border_w: p.border_w,
         border: .Some(border_color),
         color: .Some(p.text),
+        pad: ui.Insets.xy(11.0, 7.0),
+    }
+}
+
+pub fn flat_list_row_style(p: serum.Palette, bg: ui.Color, fg: ui.Color, pad_x: f32, pad_y: f32) -> ui.Style {
+    let (hv, pr) = serum.hover_pair(if bg.a > 0.0 { bg } else { p.surface }, fg)
+    ui.Style {
+        bg: .Some(bg),
+        hover_bg: hv,
+        pressed_bg: pr,
+        radius: 6.0,
+        pad: ui.Insets.xy(pad_x, pad_y),
+        animate: true,
+    }
+}
+
+pub fn list_card<Msg>(mut v: ui.View<Msg>, key: str, p: serum.Palette, body: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(ui.Style {
+        bg: .Some(p.surface),
+        border_w: p.border_w,
+        border: .Some(p.subtle.with_alpha(0.22)),
+        radius: 10.0,
         pad: ui.Insets.xy(10.0, 6.0),
+    })
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 0.0, style: st }) { mut v =>
+        body(mut v)
     }
 }
 

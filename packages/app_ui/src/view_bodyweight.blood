@@ -26,13 +26,13 @@ priv fn downsample_bw_points(pts: [heem.shared.BodyweightPoint], max_pts: u64) -
 
 pub fn draw_bodyweight(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     let all_pts = heem.shared.compute_bodyweight_series(m.bw_entries.view_of())
-    let title_st = v.style(ui.Style { font: font_semi(15.0), color: .Some(p.text) })
-    let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
-    let muted_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.muted) })
-    let val_st = v.style(ui.Style { font: font_semi(14.0), color: .Some(p.text) })
-    let accent_st = v.style(ui.Style { font: font_mono(10.5), color: .Some(p.accent) })
-    let ok_st = v.style(ui.Style { font: font_mono(10.5), color: .Some(p.ok) })
-    let err_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.danger) })
+    let title_st = v.style(ui.Style { font: font_semi(16.0), color: .Some(p.text) })
+    let lbl_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.faint) })
+    let muted_st = v.style(ui.Style { font: font_body(13.0), color: .Some(p.muted) })
+    let val_st = v.style(ui.Style { font: font_semi(15.0), color: .Some(p.text) })
+    let accent_st = v.style(ui.Style { font: font_mono(11.5), color: .Some(p.accent) })
+    let ok_st = v.style(ui.Style { font: font_mono(11.5), color: .Some(p.ok) })
+    let err_st = v.style(ui.Style { font: font_body(13.0), color: .Some(p.danger) })
     let f_st = v.style(field_style(p, p.border))
 
     // --- Header ---
@@ -58,7 +58,7 @@ pub fn draw_bodyweight(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
             "Paste CSV (YYYY-MM-DD,weight[,notes]) or JSON array/object.",
             p,
         ) { mut v =>
-            let ispec = ui.FieldSpec { w: .Fill, h: .Fixed(38.0), font: .Some(font_mono(11.5)), style: f_st }
+            let ispec = ui.FieldSpec { w: .Fill, h: .Fixed(42.0), font: .Some(font_mono(12.5)), style: f_st }
             v.field("bw_import_inp", "2026-12-01,182.4 or [{\"date\":...}]", m.bw_import_text, ispec) { move txt =>
                 Msg.SetBwImportText(move txt)
             }
@@ -96,7 +96,7 @@ pub fn draw_bodyweight(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         border: .Some(p.subtle.with_alpha(0.4)),
         animate: true,
     })
-    let step_txt = v.style(ui.Style { font: font_mono(12.0), color: .Some(p.muted) })
+    let step_txt = v.style(ui.Style { font: font_mono(13.0), color: .Some(p.muted) })
 
     let is_editing_past_bw = m.bw_date_text.trim().len() > 0u64 && m.bw_today_date.len() > 0u64 && m.bw_date_text.trim() != m.bw_today_date
     let entry_title = if is_editing_past_bw {
@@ -116,32 +116,32 @@ pub fn draw_bodyweight(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
                 v.text("bw_last_hint", "Last: $last_w", accent_st)
             }
         }
-        v.row("bw_wt_row", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-            v.row("bw_dec", ui.Box { w: .Fixed(46.0), h: .Fixed(38.0), align: .Center, justify: .Center, style: step_st }) { mut v =>
+        v.row("bw_wt_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            v.row("bw_dec", ui.Box { w: .Fixed(52.0), h: .Fixed(42.0), align: .Center, justify: .Center, style: step_st }) { mut v =>
                 v.on_click(.StepBwWeight(-20))
                 v.text("bw_dec_t", "-0.2", step_txt)
             }
-            let wspec = ui.FieldSpec { w: .Fill, h: .Fixed(38.0), font: .Some(font_mono(15.0)), style: f_st }
+            let wspec = ui.FieldSpec { w: .Fill, h: .Fixed(42.0), font: .Some(font_mono(16.0)), style: f_st }
             v.field("bw_wt_inp", "bw", m.bw_weight_text, wspec) { move txt =>
                 Msg.SetBwWeightText(move txt)
             }
-            v.row("bw_inc", ui.Box { w: .Fixed(46.0), h: .Fixed(38.0), align: .Center, justify: .Center, style: step_st }) { mut v =>
+            v.row("bw_inc", ui.Box { w: .Fixed(52.0), h: .Fixed(42.0), align: .Center, justify: .Center, style: step_st }) { mut v =>
                 v.on_click(.StepBwWeight(20))
                 v.text("bw_inc_t", "+0.2", step_txt)
             }
         }
 
         v.row("bw_meta_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-            v.col("bw_date_c", ui.Box { w: .Fixed(128.0), h: .Hug, gap: 3.0 }) { mut v =>
+            v.col("bw_date_c", ui.Box { w: .Fixed(132.0), h: .Hug, gap: 3.0 }) { mut v =>
                 v.text("bw_dlbl", "DATE", lbl_st)
-                let dspec = ui.FieldSpec { w: .Fill, h: .Fixed(34.0), font: .Some(font_mono(12.0)), style: f_st }
+                let dspec = ui.FieldSpec { w: .Fill, h: .Fixed(38.0), font: .Some(font_mono(13.0)), style: f_st }
                 v.field("bw_date_inp", "YYYY-MM-DD", m.bw_date_text, dspec) { move txt =>
                     Msg.SetBwDateText(move txt)
                 }
             }
             v.col("bw_note_c", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
                 v.text("bw_nlbl", "NOTE", lbl_st)
-                let nspec = ui.FieldSpec { w: .Fill, h: .Fixed(34.0), font: .Some(font_body(12.0)), style: f_st }
+                let nspec = ui.FieldSpec { w: .Fill, h: .Fixed(38.0), font: .Some(font_body(13.0)), style: f_st }
                 v.field("bw_note_inp", "Morning fasted...", m.bw_notes_text, nspec) { move txt =>
                     Msg.SetBwNotesText(move txt)
                 }
@@ -176,54 +176,58 @@ pub fn draw_bodyweight(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         return
     }
 
-    let shown: u64 = 0u64
-    let idx = all_pts.len()
-    while idx > 0u64 && shown < 60u64 {
-        idx -= 1u64
-        shown += 1u64
-        let pt = all_pts[idx]
-        let eid = pt.id
-        let row_bg = p.raised
-        let row_st = v.style(serum.interactive_surface_style(p, row_bg, p.text, 9.0, 10.0))
-        let w_str = heem.shared.format_bw_x100(pt.weight_x100)
-        let avg_str = heem.shared.format_bw_x100(pt.avg7_x100)
-        let d_str = heem.shared.format_short_date(pt.measured_date)
-        let has_delta = idx > 0u64
-        let delta_x100 = if has_delta { pt.weight_x100 - all_pts[idx - 1u64].weight_x100 } else { 0 }
-        let delta_txt = heem.shared.format_bw_delta_x100(delta_x100)
-        let delta_tone: serum.components.BadgeTone = if delta_x100 > 0 {
-            .Warn
-        } else if delta_x100 < 0 {
-            .Ok
-        } else {
-            .Neutral
-        }
-
-        v.row("bwr_$idx", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
-            v.on_click(.EditBodyweightEntry(eid))
-            v.col("bwrc_$idx", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-                v.row("bwrt_$idx", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                    v.text("bwrd_$idx", d_str, val_st)
-                    v.text("bwrw_$idx", "$w_str", val_st)
-                    if has_delta {
-                        serum.components.badge(mut v, "bwdlt_$idx", delta_txt, delta_tone, p)
-                    }
-                }
-                let sub = if pt.notes.len() > 0u64 {
-                    "7d avg $avg_str · ${pt.notes}"
-                } else {
-                    "7d avg $avg_str"
-                }
-                v.text("bwrs_$idx", sub, lbl_st)
+    list_card(mut v, "bw_entries_card", p) { mut v =>
+        let row_st = v.style(flat_list_row_style(p, ui.Color.clear(), p.text, 6.0, 9.0))
+        let shown: u64 = 0u64
+        let idx = all_pts.len()
+        while idx > 0u64 && shown < 60u64 {
+            idx -= 1u64
+            if shown > 0u64 {
+                serum.hairline(mut v, "bwdiv_$idx", p)
             }
-            serum.components.button(
-                mut v,
-                "bwdel_$idx",
-                "×",
-                serum.components.ButtonSpec { kind: .Ghost, size: .Sm },
-                p,
-                .DeleteBodyweight(eid),
-            )
+            shown += 1u64
+            let pt = all_pts[idx]
+            let eid = pt.id
+            let w_str = heem.shared.format_bw_x100(pt.weight_x100)
+            let avg_str = heem.shared.format_bw_x100(pt.avg7_x100)
+            let d_str = heem.shared.format_short_date(pt.measured_date)
+            let has_delta = idx > 0u64
+            let delta_x100 = if has_delta { pt.weight_x100 - all_pts[idx - 1u64].weight_x100 } else { 0 }
+            let delta_txt = heem.shared.format_bw_delta_x100(delta_x100)
+            let delta_tone: serum.components.BadgeTone = if delta_x100 > 0 {
+                .Warn
+            } else if delta_x100 < 0 {
+                .Ok
+            } else {
+                .Neutral
+            }
+
+            v.row("bwr_$idx", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
+                v.on_click(.EditBodyweightEntry(eid))
+                v.col("bwrc_$idx", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                    v.row("bwrt_$idx", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                        v.text("bwrd_$idx", d_str, val_st)
+                        v.text("bwrw_$idx", "$w_str", val_st)
+                        if has_delta {
+                            serum.components.badge(mut v, "bwdlt_$idx", delta_txt, delta_tone, p)
+                        }
+                    }
+                    let sub = if pt.notes.len() > 0u64 {
+                        "7d avg $avg_str · ${pt.notes}"
+                    } else {
+                        "7d avg $avg_str"
+                    }
+                    v.text("bwrs_$idx", sub, lbl_st)
+                }
+                serum.components.button(
+                    mut v,
+                    "bwdel_$idx",
+                    "×",
+                    serum.components.ButtonSpec { kind: .Ghost, size: .Sm },
+                    p,
+                    .DeleteBodyweight(eid),
+                )
+            }
         }
     }
 }
@@ -354,7 +358,7 @@ priv fn draw_bw_graph_card(
 
         let vp_w = v.width()
         let avail_w: f32 = if vp_w > 324.0 { vp_w - 64.0 } else { 260.0 }
-        let y_col_w: f32 = 26.0
+        let y_col_w: f32 = 34.0
         let cw: f32 = avail_w - y_col_w
         let ch: f32 = 192.0
         let pad_l: f32 = 6.0

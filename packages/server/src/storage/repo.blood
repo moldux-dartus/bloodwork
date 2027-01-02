@@ -332,7 +332,7 @@ pub fn export_all_json() -> ExportPayload needs { sql.Db, std.sys.Clock } fails 
     let bodyweight_logs = list_bodyweight_entries(3650)?
     let nutrition_goal = sql"SELECT calories, protein_x10, carbs_x10, fat_x10, updated_at FROM nutrition_goals WHERE id = 1".query_opt<NutritionGoalRow>()?
     let food_items = sql"SELECT id, name, brand, barcode, source, serving_label, serving_grams_x10, kcal_per_100g, protein_x10_per_100g, carbs_x10_per_100g, fat_x10_per_100g, use_count, last_used_at, is_pinned FROM food_items WHERE source != 'usda' OR is_pinned != 0 OR use_count > 0 ORDER BY id".query_as<FoodItemRow>()?
-    let food_logs = sql"SELECT id, log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at FROM food_log_entries ORDER BY log_date DESC, logged_time DESC, id DESC".query_as<FoodLogRow>()?
+    let food_logs = sql"SELECT id, log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at, cluster_id, cluster_name FROM food_log_entries ORDER BY log_date DESC, logged_time DESC, id DESC".query_as<FoodLogRow>()?
     let food_recipes = list_food_recipes()?
     let nutrition_settings = get_nutrition_settings()?
     ExportPayload {
@@ -546,7 +546,7 @@ pub fn restore_export_backup(
                     } else {
                         sql"SELECT id FROM food_items WHERE name = ${fl.food_name} AND brand = ${fl.brand} LIMIT 1".scalar_opt<i64>()? ?? 0
                     }
-                    let _ = sql"INSERT INTO food_log_entries(log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at) VALUES(${fl.log_date}, ${fl.logged_time}, $resolved_fid, ${fl.food_name}, ${fl.brand}, ${fl.quantity_x10}, ${fl.unit_mode}, ${fl.grams_x10}, ${fl.calories}, ${fl.protein_x10}, ${fl.carbs_x10}, ${fl.fat_x10}, ${fl.notes}, $lat)".exec()?
+                    let _ = sql"INSERT INTO food_log_entries(log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at, cluster_id, cluster_name) VALUES(${fl.log_date}, ${fl.logged_time}, $resolved_fid, ${fl.food_name}, ${fl.brand}, ${fl.quantity_x10}, ${fl.unit_mode}, ${fl.grams_x10}, ${fl.calories}, ${fl.protein_x10}, ${fl.carbs_x10}, ${fl.fat_x10}, ${fl.notes}, $lat, ${fl.cluster_id}, ${fl.cluster_name})".exec()?
                     food_added += 1
                 }
             }

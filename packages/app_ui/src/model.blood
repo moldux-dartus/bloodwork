@@ -24,6 +24,7 @@ pub enum FoodPickerTab {
 
 @derive(Copy, Eq, Show)
 pub enum HistoryMode {
+    Calendar,
     Workouts,
     Cardio,
     ByExercise,
@@ -160,6 +161,11 @@ pub enum Msg {
     SetSwapSearch(str),
     SetSwapMuscle(str),
     ApplySwap(i64),
+    OpenAdhocPicker,
+    CloseAdhocPicker,
+    AddAdhocExercise(i64),
+    CreateAndAddAdhocExercise,
+    RemoveAdhocCard(u64),
     ToggleTag(str),
     SetWorkoutNotes(str),
     SaveWorkoutNotes,
@@ -201,6 +207,12 @@ pub enum Msg {
     SaveCardioLog,
     DeleteCardioLog(i64),
     SetHistoryMode(HistoryMode),
+    CalendarPrevMonth,
+    CalendarNextMonth,
+    CalendarGoToday,
+    SelectCalendarDate(str),
+    OpenFoodForDate(str),
+    OpenWeightForDate(str),
     OpenPastWorkout(i64),
     ExitEditPastWorkout,
     SetHistorySearch(str),
@@ -277,6 +289,9 @@ pub enum Msg {
     SetFoodUnitMode(str),
     SubmitFoodLog,
     DeleteFoodLog(i64),
+    StepFoodLogQty(i64, i64),
+    ToggleFoodCluster(str),
+    DeleteFoodCluster(str),
     ToggleFoodCustom,
     SetCustomFoodName(str),
     SetCustomFoodBrand(str),
@@ -381,6 +396,8 @@ pub struct AppModel {
     pub show_settings: bool = false,
     pub server_url_draft: str = "",
     pub swap_card_idx: Option<u64> = .None,
+    pub adhoc_picker_open: bool = false,
+    pub pending_adhoc_create_id: i64 = 0,
     pub swap_search: str = "",
     pub swap_muscle: str = "All",
     pub swap_cat_open: bool = false,
@@ -428,7 +445,11 @@ pub struct AppModel {
     pub cardio_quick_title: str = "",
     pub cardio_quick_kind: str = "general",
     pub cardio_quick_day_offset: i64 = 0,
-    pub history_mode: HistoryMode = .Workouts,
+    pub history_mode: HistoryMode = .Calendar,
+    pub calendar_month: str = "",
+    pub calendar_selected_date: str = "",
+    pub calendar_data: heem.shared.CalendarMonthResDto = heem.shared.CalendarMonthResDto {},
+    pub pending_calendar_id: i64 = 0,
     pub recent_workouts: Vec<heem.shared.RecentWorkoutSummary> = [],
     pub cardio_logs: Vec<heem.shared.CardioLogDto> = [],
     pub history_search: str = "",
@@ -485,6 +506,7 @@ pub struct AppModel {
     pub food_date: str = "",
     pub food_goal: heem.shared.NutritionGoalDto = heem.shared.NutritionGoalDto {},
     pub food_entries: Vec<heem.shared.FoodLogEntryDto> = [],
+    pub food_collapsed_clusters: Vec<str> = [],
     pub food_totals: heem.shared.FoodDayTotalsDto = heem.shared.FoodDayTotalsDto { log_date: "" },
     pub food_14d: heem.shared.FoodSummary14dDto = heem.shared.FoodSummary14dDto { end_date: "", days: [] },
     pub food_results: Vec<heem.shared.FoodItemDto> = [],
@@ -632,6 +654,10 @@ pub fn AppModel.apply_init_state(mut m: AppModel, init: InitStateDto) {
         m.bw_today_date = init.today_date.trim()
         m.bw_date_text = m.bw_today_date.clone()
         m.food_date = m.bw_today_date.clone()
+        if m.bw_today_date.len() >= 7u64 {
+            m.calendar_month = m.bw_today_date[0u64..7u64].clone()
+        }
+        m.calendar_selected_date = m.bw_today_date.clone()
     }
     if init.now_time.trim().len() > 0 {
         m.now_time = init.now_time.trim()
@@ -812,6 +838,7 @@ pub fn AppModel.has_back_target(m: AppModel) -> bool {
         || m.tab == .Weight
         || m.tab == .Programs
         || m.tab == .History
+        || m.adhoc_picker_open
         || m.swap_card_idx.is_some()
         || m.editing_exercise.is_some()
         || m.sched_picker != .None
@@ -890,6 +917,10 @@ pub fn AppModel.handle_back(mut m: AppModel) -> bool {
         m.cardio_anchor_ns = 0u64
         m.cardio_timer_gen += 1
         m.tab = m.cardio_return_tab
+        return true
+    }
+    if m.adhoc_picker_open {
+        m.adhoc_picker_open = false
         return true
     }
     if m.swap_card_idx.is_some() {

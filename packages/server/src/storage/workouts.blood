@@ -342,7 +342,7 @@ priv fn count_slot_prescriptions(day_slot_id: i64) -> i64 needs { sql.Db } fails
 }
 
 priv fn count_logged_exercises(workout_log_id: i64) -> i64 needs { sql.Db } fails { sql.Error } {
-    sql"SELECT count(DISTINCT s.prescription_id) FROM exercise_sessions s JOIN set_entries se ON se.session_id = s.id WHERE s.workout_log_id = $workout_log_id AND (se.reps > 0 OR se.completed = 1)".scalar<i64>()?
+    sql"SELECT count(DISTINCT CASE WHEN s.prescription_id > 0 THEN s.prescription_id ELSE -s.id END) FROM exercise_sessions s JOIN set_entries se ON se.session_id = s.id WHERE s.workout_log_id = $workout_log_id AND (se.reps > 0 OR se.completed = 1)".scalar<i64>()?
 }
 
 priv fn get_pending_review(run_id: i64) -> Option<heem.shared.PendingReviewWorkout> needs { sql.Db } fails { sql.Error } {
@@ -499,6 +499,73 @@ priv fn get_day_workout_internal(
                 pass_index: g.pass_index,
                 prescriptions: rx_views,
             })
+        }
+        if workout_log_id > 0 {
+            let adhoc_rows = sql"SELECT s.id, s.workout_log_id, s.prescription_id, s.exercise_id, e.name AS exercise_name, s.round_index, s.status, s.completed_at, s.notes, w.rel_day, w.cycle_number, w.tags_json FROM exercise_sessions s JOIN workout_logs w ON w.id = s.workout_log_id JOIN exercises e ON e.id = s.exercise_id WHERE s.workout_log_id = $workout_log_id AND s.prescription_id = 0 ORDER BY s.id ASC".query_as<SessionMetaRow>()?
+            if adhoc_rows.len() > 0u64 {
+                let adhoc_rxs: Vec<PrescriptionView> = []
+                let ord_i: i64 = 1
+                for sm in adhoc_rows {
+                    let s_sets = load_session_sets(sm.id)?
+                    let summ = heem.shared.format_round_summary(s_sets.view_of())
+                    let n_sets: i64 = if s_sets.len() > 0u64 { s_sets.len().to_i64() } else { 3 }
+                    let ex_meta = sql"SELECT id, slug, name, primary_muscle, equipment_note, default_load_mode, custom_notes, custom_video_url FROM exercises WHERE id = ${sm.exercise_id}".query_opt<ExerciseRow>()?
+                    let (ex_muscle, ex_mode, ex_notes, ex_video): (str, i64, str, str) = match ex_meta {
+                        .Some(em) => (em.primary_muscle.clone(), em.default_load_mode, em.custom_notes.clone(), em.custom_video_url.clone()),
+                        .None => ("", 0, "", ""),
+                    }
+                    let bm = find_benchmark(0, sm.exercise_id, workout_log_id, before_ts)?
+                    adhoc_rxs.push(PrescriptionView {
+                        id: 0,
+                        ordinal: ord_i,
+                        primary_exercise_id: sm.exercise_id,
+                        primary_exercise_name: sm.exercise_name.clone(),
+                        primary_muscle: ex_muscle,
+                        default_load_mode: ex_mode,
+                        exercise_notes: ex_notes,
+                        exercise_video_url: ex_video,
+                        sets_min: n_sets,
+                        sets_max: n_sets,
+                        reps_display: "Ad-Hoc",
+                        rpe_min: 0,
+                        rpe_max: 0,
+                        rest_min: 0,
+                        rest_max: 0,
+                        goal: "",
+                        short_cue: "",
+                        coaching_notes: "",
+                        swap_notes: "",
+                        alternatives: [],
+                        recent_swaps: [],
+                        links: [],
+                        benchmark: bm,
+                        current_session: .Some(heem.shared.ExerciseSessionView {
+                            id: sm.id,
+                            workout_log_id: sm.workout_log_id,
+                            prescription_id: 0,
+                            exercise_id: sm.exercise_id,
+                            exercise_name: sm.exercise_name.clone(),
+                            round_index: sm.round_index,
+                            status: sm.status.clone(),
+                            completed_at: sm.completed_at,
+                            notes: sm.notes.clone(),
+                            summary: summ,
+                            sets: s_sets,
+                        }),
+                    })
+                    ord_i += 1
+                }
+                group_views.push(GroupView {
+                    id: 0,
+                    ordinal: 9999,
+                    kind: "adhoc",
+                    label: "Ad-Hoc",
+                    rounds_min: 1,
+                    rounds_max: 1,
+                    pass_index: 1,
+                    prescriptions: adhoc_rxs,
+                })
+            }
         }
         parts.push(DayPartView {
             day_slot: slot.clone(),
@@ -686,7 +753,11 @@ pub fn save_session_round(req: SaveSessionRequest) -> SaveSessionResult needs { 
                 },
             }
 
-            let s_opt = sql"SELECT id FROM exercise_sessions WHERE workout_log_id = $workout_id AND prescription_id = ${req.prescription_id} ORDER BY id DESC LIMIT 1".scalar_opt<i64>()?
+            let s_opt = if req.prescription_id > 0 {
+                sql"SELECT id FROM exercise_sessions WHERE workout_log_id = $workout_id AND prescription_id = ${req.prescription_id} ORDER BY id DESC LIMIT 1".scalar_opt<i64>()?
+            } else {
+                sql"SELECT id FROM exercise_sessions WHERE workout_log_id = $workout_id AND prescription_id = 0 AND exercise_id = ${req.exercise_id} AND round_index = ${req.round_index} ORDER BY id DESC LIMIT 1".scalar_opt<i64>()?
+            }
             let status = if existing_completed_at > 0 {
                 heem.shared.SessionStatus.Completed.as_str()
             } else {
@@ -724,6 +795,23 @@ pub fn save_session_round(req: SaveSessionRequest) -> SaveSessionResult needs { 
                 duplicate: false,
                 summary: heem.shared.format_round_summary(req.sets.view_of()),
             }
+        }
+    })?
+}
+
+pub fn delete_adhoc_session(req: heem.shared.DeleteAdhocSessionReqDto) -> bool needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let ts = now_epoch_sec()
+    sql.tx_write<bool>({ mut tx: sql.Tx =>
+        provide { sql.InTx(tx.id()) } {
+            if req.mutation_id.len() > 0u64 {
+                let seen = sql"SELECT mutation_id FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
+                if seen.is_some() { return false }
+                let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES(${req.mutation_id}, 'delete_adhoc', $ts)".exec()?
+            }
+            let w_opt = sql"SELECT id FROM workout_logs WHERE run_id = ${req.run_id} AND day_slot_id = ${req.day_slot_id} AND cycle_number = ${req.cycle_number} ORDER BY id DESC LIMIT 1".scalar_opt<i64>()?
+            let .Some(wid) = w_opt else { return false }
+            let affected = sql"DELETE FROM exercise_sessions WHERE workout_log_id = $wid AND prescription_id = 0 AND exercise_id = ${req.exercise_id} AND round_index = ${req.round_index}".exec()?
+            affected > 0
         }
     })?
 }
@@ -990,4 +1078,163 @@ pub fn get_exercise_history(exercise_id: i64, limit_n: i64) -> Vec<HistoryRoundV
         })
     }
     out
+}
+
+@derive(sql.Row, Eq, Show)
+priv struct CalWorkoutRow {
+    pub date_str: str,
+    pub id: i64,
+    pub day_slot_id: i64,
+    pub rel_day: i64,
+    pub cycle_number: i64,
+    pub title: str,
+    pub completed_sets: i64,
+}
+
+@derive(sql.Row, Eq, Show)
+priv struct CalCardioRow {
+    pub date_str: str,
+    pub protocol_name: str,
+    pub modality: str,
+    pub duration_sec: i64,
+}
+
+@derive(sql.Row, Eq, Show)
+priv struct CalBwRow {
+    pub measured_date: str,
+    pub weight_x100: i64,
+}
+
+pub fn get_calendar_month(raw_month: str) -> heem.shared.CalendarMonthResDto needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let today_ym = sql"SELECT strftime('%Y-%m', 'now', 'localtime')".scalar<str>()?
+    let use_ym = if heem.shared.parse_ym(raw_month).is_some() {
+        raw_month.trim()
+    } else if heem.shared.parse_ym(today_ym).is_some() {
+        today_ym
+    } else {
+        let now_ymd = heem.shared.epoch_days_to_ymd(now_epoch_sec() / 86400)
+        now_ymd[0u64..7u64].clone()
+    }
+    let (yr, mo) = heem.shared.parse_ym(use_ym) ?? (2027, 1)
+    let month_key = heem.shared.format_ym(yr, mo)
+    let month_label = heem.shared.format_month_year(yr, mo)
+    let (start_ep, end_ep) = heem.shared.calendar_month_grid_bounds(yr, mo)
+    let grid_start = heem.shared.epoch_days_to_ymd(start_ep)
+    let grid_end = heem.shared.epoch_days_to_ymd(end_ep)
+    let goal = get_nutrition_goal()?
+
+    let w_rows = sql"SELECT date(w.completed_at, 'unixepoch', 'localtime') AS date_str, w.id, w.day_slot_id, w.rel_day, w.cycle_number, COALESCE(d.title, 'Workout') AS title, (SELECT count(*) FROM exercise_sessions s JOIN set_entries se ON se.session_id = s.id WHERE s.workout_log_id = w.id AND se.completed = 1) AS completed_sets FROM workout_logs w LEFT JOIN day_slots d ON d.id = w.day_slot_id WHERE w.completed_at > 0 AND date(w.completed_at, 'unixepoch', 'localtime') >= $grid_start AND date(w.completed_at, 'unixepoch', 'localtime') <= $grid_end ORDER BY w.completed_at ASC, w.id ASC".query_as<CalWorkoutRow>()?
+    let c_rows = sql"SELECT date(completed_at, 'unixepoch', 'localtime') AS date_str, protocol_name, modality, duration_sec FROM cardio_logs WHERE completed_at > 0 AND date(completed_at, 'unixepoch', 'localtime') >= $grid_start AND date(completed_at, 'unixepoch', 'localtime') <= $grid_end ORDER BY completed_at ASC, id ASC".query_as<CalCardioRow>()?
+    let f_rows = sql"SELECT log_date, CAST(SUM(calories) AS INTEGER) AS calories, CAST(SUM(protein_x10) AS INTEGER) AS protein_x10, CAST(SUM(carbs_x10) AS INTEGER) AS carbs_x10, CAST(SUM(fat_x10) AS INTEGER) AS fat_x10, COUNT(*) AS entry_count FROM food_log_entries WHERE log_date >= $grid_start AND log_date <= $grid_end GROUP BY log_date ORDER BY log_date ASC".query_as<FoodDayAggRow>()?
+    let b_rows = sql"SELECT measured_date, weight_x100 FROM bodyweight_entries WHERE measured_date >= $grid_start AND measured_date <= $grid_end ORDER BY measured_date ASC".query_as<CalBwRow>()?
+
+    let days: Vec<heem.shared.CalendarDayDto> = []
+    let month_workouts: i64 = 0
+    let month_cardio_sec: i64 = 0
+    let month_food_days: i64 = 0
+    let month_kcal_sum: i64 = 0
+    let month_prot_sum: i64 = 0
+
+    let cur_ep = start_ep
+    while cur_ep <= end_ep {
+        let d_str = heem.shared.epoch_days_to_ymd(cur_ep)
+        let in_month = d_str.starts_with(month_key)
+        let day_num = ((d_str.byte(8u64) - 48u8).to_i64() * 10) + (d_str.byte(9u64) - 48u8).to_i64()
+
+        let d_workouts: Vec<heem.shared.CalendarWorkoutItemDto> = []
+        for wr in w_rows {
+            if wr.date_str == d_str {
+                let tot_ex = count_slot_prescriptions(wr.day_slot_id)?
+                let log_ex = count_logged_exercises(wr.id)?
+                d_workouts.push(heem.shared.CalendarWorkoutItemDto {
+                    workout_log_id: wr.id,
+                    title: wr.title.clone(),
+                    cycle_number: wr.cycle_number,
+                    rel_day: wr.rel_day,
+                    logged_exercises: log_ex,
+                    total_exercises: tot_ex,
+                    completed_sets: wr.completed_sets,
+                })
+                if in_month { month_workouts += 1 }
+            }
+        }
+
+        let c_sec: i64 = 0
+        let c_cnt: i64 = 0
+        let c_summ = ""
+        for cr in c_rows {
+            if cr.date_str == d_str {
+                c_sec += cr.duration_sec
+                c_cnt += 1
+                let mins = (cr.duration_sec + 30) / 60
+                let label = if cr.modality.trim().len() > 0u64 { cr.modality.trim() } else { cr.protocol_name.trim() }
+                if c_summ.len() > 0u64 { c_summ.push(" · ") }
+                c_summ.push("${mins}m $label")
+                if in_month { month_cardio_sec += cr.duration_sec }
+            }
+        }
+        let c_min = if c_sec > 0 { (c_sec + 30) / 60 } else { 0 }
+
+        let kcal: i64 = 0
+        let prot: i64 = 0
+        let carb: i64 = 0
+        let fat: i64 = 0
+        let f_cnt: i64 = 0
+        for fr in f_rows {
+            if fr.log_date == d_str {
+                kcal = fr.calories
+                prot = fr.protein_x10
+                carb = fr.carbs_x10
+                fat = fr.fat_x10
+                f_cnt = fr.entry_count
+                if in_month && f_cnt > 0 {
+                    month_food_days += 1
+                    month_kcal_sum += kcal
+                    month_prot_sum += prot
+                }
+                break
+            }
+        }
+
+        let bw: i64 = 0
+        for br in b_rows {
+            if br.measured_date == d_str {
+                bw = br.weight_x100
+                break
+            }
+        }
+
+        days.push(heem.shared.CalendarDayDto {
+            date: d_str,
+            day_num,
+            in_month,
+            workouts: d_workouts,
+            cardio_minutes: c_min,
+            cardio_count: c_cnt,
+            cardio_summary: c_summ,
+            calories: kcal,
+            protein_x10: prot,
+            carbs_x10: carb,
+            fat_x10: fat,
+            food_entries: f_cnt,
+            bodyweight_x100: bw,
+        })
+        cur_ep += 1
+    }
+
+    let avg_kcal = if month_food_days > 0 { (month_kcal_sum + month_food_days / 2) / month_food_days } else { 0 }
+    let avg_prot = if month_food_days > 0 { (month_prot_sum + month_food_days / 2) / month_food_days } else { 0 }
+
+    heem.shared.CalendarMonthResDto {
+        month: month_key,
+        month_label,
+        grid_start,
+        grid_end,
+        goal,
+        workout_count: month_workouts,
+        cardio_total_min: if month_cardio_sec > 0 { (month_cardio_sec + 30) / 60 } else { 0 },
+        avg_calories: avg_kcal,
+        avg_protein_x10: avg_prot,
+        days,
+    }
 }

@@ -28,7 +28,7 @@ pub fn floating_dock<Msg>(mut v: ui.View<Msg>, key: str, labels: [str], active: 
                 ui.Color.over_srgb(p.raised, p.text, 0.20)
             }
             let item_st = v.style(ui.Style {
-                font: ui.Font.aligned(11.5, if is_sel { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, .Center)
+                font: ui.Font.aligned(12.5, if is_sel { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, .Center)
                 bg: .Some(if is_sel { p.accent_soft } else { ui.Color.clear() })
                 hover_bg: .Some(hover_bg)
                 pressed_bg: .Some(pressed_bg)
@@ -36,10 +36,10 @@ pub fn floating_dock<Msg>(mut v: ui.View<Msg>, key: str, labels: [str], active: 
                 border_w: p.border_w
                 border: .Some(if is_sel { p.accent.with_alpha(0.35) } else { ui.Color.clear() })
                 corners: .Capsule
-                pad: ui.Insets.xy(9.5, 6.0)
+                pad: ui.Insets.xy(9.0, 7.0)
                 animate: true
             })
-            v.button_box(labels[i], labels[i], .Hug, .Fixed { pt: 32.0 }, item_st, pick(i))
+            v.button_box(labels[i], labels[i], .Hug, .Fixed { pt: 36.0 }, item_st, pick(i))
         }
     }
 }

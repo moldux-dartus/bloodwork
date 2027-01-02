@@ -1008,15 +1008,22 @@ test "Phase 3 nutrition: pin foods, edit log entry, selective copy, recipes, and
             logged_time: "18:00",
             servings_x10: 10,
         })?
-        assert logged_rec is .Some(lr) && lr.calories > 250 && lr.calories < rec.calories
+        let .Some(lr_items) = logged_rec else { assert false; return }
+        assert lr_items.len() == 2
+        let lr_kcal: i64 = 0
+        let lr_cid = lr_items[0].cluster_id.clone()
+        assert lr_cid.len() > 0u64 && lr_items[1].cluster_id == lr_cid
+        assert lr_items[0].cluster_name == "Chicken & Rice"
+        for it in lr_items { lr_kcal += it.calories }
+        assert lr_kcal > 250 && lr_kcal < rec.calories
         let logged_dup = log_food_recipe(rec.id, heem.shared.LogRecipeReqDto {
             mutation_id: "p3-log-r1",
             log_date: "2026-12-29",
             logged_time: "18:00",
             servings_x10: 10,
         })?
-        assert logged_dup is .Some(ld) && logged_rec is .Some(lr2) && ld.id == lr2.id
-        assert get_food_day("2026-12-29")?.entries.len() == 2
+        assert logged_dup is .Some(ld) && ld.len() == 2 && ld[0].id == lr_items[0].id
+        assert get_food_day("2026-12-29")?.entries.len() == 3
 
         // Backup export & non-destructive restore includes saved recipes
         let _ = upsert_bodyweight_entry(heem.shared.SaveBodyweightReqDto { measured_date: "2026-12-29", weight_x100: 18250 })?
@@ -1062,7 +1069,7 @@ test "recipe editing updates macros and cooked weight; weigh-by-mass logs g and 
         let .Some(upd) = upd_opt else { assert false; return }
         assert upd.name == "Turkey Chili" && upd.calories == 1680 && upd.total_grams_x10 == 14000 && upd.items.len() == 2
 
-        // Log by grams: 250g out of 1400g batch -> 300 kcal, 25.0g protein
+        // Log by grams: 250g out of 1400g batch -> constituent cluster summing ~300 kcal, ~25.0g protein
         let log_g_opt = log_food_recipe(rec.id, heem.shared.LogRecipeReqDto {
             mutation_id: "rm-log-g",
             log_date: "2026-12-29",
@@ -1070,10 +1077,15 @@ test "recipe editing updates macros and cooked weight; weigh-by-mass logs g and 
             unit_mode: "g",
             quantity_x10: 2500,
         })?
-        let .Some(lg) = log_g_opt else { assert false; return }
-        assert lg.unit_mode == "g" && lg.grams_x10 == 2500 && lg.calories == 300 && lg.protein_x10 == 250
+        let .Some(lg_items) = log_g_opt else { assert false; return }
+        assert lg_items.len() == 2 && lg_items[0].cluster_id == lg_items[1].cluster_id && lg_items[0].cluster_name == "Turkey Chili"
+        let lg_g: i64 = 0
+        let lg_k: i64 = 0
+        let lg_p: i64 = 0
+        for it in lg_items { lg_g += it.grams_x10; lg_k += it.calories; lg_p += it.protein_x10 }
+        assert lg_g == 2500 && lg_k == 300 && lg_p == 250
 
-        // Log by oz: 10 oz (~283.5g) -> 340 kcal
+        // Log by oz: 10 oz (~283.5g) -> constituent cluster summing ~340 kcal
         let log_oz_opt = log_food_recipe(rec.id, heem.shared.LogRecipeReqDto {
             mutation_id: "rm-log-oz",
             log_date: "2026-12-29",
@@ -1081,8 +1093,16 @@ test "recipe editing updates macros and cooked weight; weigh-by-mass logs g and 
             unit_mode: "oz",
             quantity_x10: 100,
         })?
-        let .Some(lo) = log_oz_opt else { assert false; return }
-        assert lo.unit_mode == "oz" && lo.grams_x10 == 2835 && lo.calories == 340
+        let .Some(lo_items) = log_oz_opt else { assert false; return }
+        assert lo_items.len() == 2 && lo_items[0].cluster_id != lg_items[0].cluster_id
+        let lo_g: i64 = 0
+        let lo_k: i64 = 0
+        for it in lo_items { lo_g += it.grams_x10; lo_k += it.calories }
+        assert lo_g >= 2834 && lo_g <= 2836 && lo_k >= 339 && lo_k <= 341
+
+        // Delete entire cluster in 1 call leaves the other cluster intact
+        assert delete_food_cluster(lg_items[0].cluster_id)? == 2
+        assert get_food_day("2026-12-29")?.entries.len() == 2
 
         // Missing recipe returns None
         assert update_food_recipe(99999, heem.shared.SaveRecipeReqDto { name: "Ghost" })?.is_none()
@@ -1268,5 +1288,134 @@ test "unstructured quick-log cardio supports general/zone2 kinds and day_offset"
 
         let snap = export_all_json()?
         assert snap.cardio_logs.len() == 2
+    }
+}
+
+test "ad-hoc exercises persist separately on one workout day and delete cleanly" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
+        init_db("seeds")?
+        let run_opt = get_active_run()?
+        let .Some(run) = run_opt else { assert false; return }
+        let day_opt = get_day_workout(run.id, 1)?
+        let .Some(day) = day_opt else { assert false; return }
+        let slot_id = day.parts[0].day_slot.id
+        let exs = list_exercises()?
+        let ex_a = exs[0]
+        let ex_b = exs[1]
+
+        let _ = save_session_round(SaveSessionRequest {
+            mutation_id: "ah-a",
+            run_id: run.id,
+            day_slot_id: slot_id,
+            rel_day: 1,
+            cycle_number: 1,
+            prescription_id: 0,
+            exercise_id: ex_a.id,
+            round_index: 101,
+            status: "completed",
+            notes: "",
+            sets: [heem.shared.SetEntry { set_index: 1, reps: 12, weight_x100: 4500, load_mode: 0, completed: true }],
+        })?
+        let _ = save_session_round(SaveSessionRequest {
+            mutation_id: "ah-b",
+            run_id: run.id,
+            day_slot_id: slot_id,
+            rel_day: 1,
+            cycle_number: 1,
+            prescription_id: 0,
+            exercise_id: ex_b.id,
+            round_index: 102,
+            status: "completed",
+            notes: "",
+            sets: [heem.shared.SetEntry { set_index: 1, reps: 15, weight_x100: 2500, load_mode: 0, completed: true }],
+        })?
+
+        let reloaded = get_day_workout(run.id, 1)?
+        let .Some(rd) = reloaded else { assert false; return }
+        let adhoc_cnt: i64 = 0
+        for g in rd.parts[0].groups {
+            if g.kind == "adhoc" {
+                adhoc_cnt = g.prescriptions.len().to_i64()
+            }
+        }
+        assert adhoc_cnt == 2
+
+        assert delete_adhoc_session(heem.shared.DeleteAdhocSessionReqDto {
+            mutation_id: "ah-del-a",
+            run_id: run.id,
+            day_slot_id: slot_id,
+            cycle_number: 1,
+            exercise_id: ex_a.id,
+            round_index: 101,
+        })?
+        let after = get_day_workout(run.id, 1)?
+        let .Some(af) = after else { assert false; return }
+        let left_cnt: i64 = 0
+        for g in af.parts[0].groups {
+            if g.kind == "adhoc" {
+                left_cnt = g.prescriptions.len().to_i64()
+            }
+        }
+        assert left_cnt == 1
+    }
+}
+
+test "calendar month aggregates workouts, cardio, food, and bodyweight across grid window" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
+        init_db("seeds")?
+        let today = sql"SELECT strftime('%Y-%m-%d', 'now', 'localtime')".scalar<str>()?
+        let month = today[0u64..7u64].clone()
+        let run_opt = get_active_run()?
+        let .Some(run) = run_opt else { assert false; return }
+        let day_opt = get_day_workout(run.id, 1)?
+        let .Some(day) = day_opt else { assert false; return }
+        let slot_id = day.parts[0].day_slot.id
+        let _ = complete_day_workout(CompleteDayRequest {
+            mutation_id: "cal-w1",
+            run_id: run.id,
+            day_slot_id: slot_id,
+            rel_day: 1,
+            cycle_number: 1,
+        })?
+        let _ = save_cardio_log(SaveCardioLogRequest {
+            mutation_id: "cal-c1",
+            protocol_name: "Exercise Bike",
+            kind: "zone2",
+            modality: "Bike",
+            duration_sec: 1800,
+        })?
+        let _ = add_food_log(heem.shared.AddFoodLogReqDto {
+            mutation_id: "cal-f1",
+            log_date: today.clone(),
+            logged_time: "12:00",
+            food_name: "Lunch",
+            calories: 650,
+            protein_x10: 550,
+            carbs_x10: 600,
+            fat_x10: 180,
+        })?
+        let _ = upsert_bodyweight_entry(heem.shared.SaveBodyweightReqDto {
+            measured_date: today.clone(),
+            weight_x100: 18340,
+        })?
+
+        let cal = get_calendar_month(month)?
+        assert cal.month == month && cal.days.len() % 7u64 == 0u64 && cal.days.len() >= 28u64
+        assert cal.workout_count == 1 && cal.cardio_total_min == 30 && cal.avg_calories == 650
+        let found_today = false
+        for d in cal.days {
+            if d.date == today {
+                assert d.workouts.len() == 1 && d.cardio_minutes == 30 && d.calories == 650 && d.bodyweight_x100 == 18340
+                found_today = true
+            }
+        }
+        assert found_today
+
+        // Pure calendar grid bounds check: Jan 2027 starts on Friday (Mon=0..Sun=6 => 4)
+        let (gs, ge) = heem.shared.calendar_month_grid_bounds(2027, 1)
+        assert heem.shared.epoch_days_to_ymd(gs) == "2026-12-28"
+        assert heem.shared.epoch_days_to_ymd(ge) == "2027-01-31"
+        assert heem.shared.shift_ym("2027-01", -1) == "2026-12"
+        assert heem.shared.shift_ym("2026-12", 1) == "2027-01"
     }
 }

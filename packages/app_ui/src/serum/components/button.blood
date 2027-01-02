@@ -27,25 +27,25 @@ priv struct BtnMetrics {
 priv fn btn_metrics(size: ButtonSize) -> BtnMetrics {
     match size {
         ButtonSize.Sm => BtnMetrics {
-            h: 26.0
-            font_pt: 11.5
-            icon_box: 14.0
-            icon_pt: 12.0
-            pad: ui.Insets.xy(11.0, 4.0)
+            h: 30.0
+            font_pt: 12.5
+            icon_box: 15.0
+            icon_pt: 13.0
+            pad: ui.Insets.xy(12.0, 5.0)
         }
         ButtonSize.Md => BtnMetrics {
-            h: 32.0
-            font_pt: 13.0
-            icon_box: 16.0
-            icon_pt: 14.0
-            pad: ui.Insets.xy(12.0, 6.0)
+            h: 36.0
+            font_pt: 14.0
+            icon_box: 18.0
+            icon_pt: 15.0
+            pad: ui.Insets.xy(14.0, 7.0)
         }
         ButtonSize.Lg => BtnMetrics {
-            h: 40.0
-            font_pt: 14.0
-            icon_box: 20.0
-            icon_pt: 16.0
-            pad: ui.Insets.xy(16.0, 9.0)
+            h: 45.0
+            font_pt: 15.5
+            icon_box: 22.0
+            icon_pt: 18.0
+            pad: ui.Insets.xy(18.0, 10.0)
         }
     }
 }

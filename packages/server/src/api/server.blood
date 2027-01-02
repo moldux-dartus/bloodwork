@@ -232,6 +232,9 @@ priv fn register_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } 
     b.add(.Put, "/api/nutrition/recipes/{id}", 64)?
     b.add(.Put, "/api/foods/{id}", 65)?
     b.add(.Delete, "/api/foods/{id}", 66)?
+    b.add(.Delete, "/api/nutrition/clusters/{cluster_id}", 67)?
+    b.add(.Post, "/api/workouts/adhoc-session/delete", 68)?
+    b.add(.Get, "/api/calendar", 69)?
 
     // Static pure-Blood WASM app & PWA metadata routes
     b.add(.Get, "/", 100)?
@@ -249,7 +252,7 @@ priv fn handle_route(
     paths: ServerPaths,
 ) -> http.Response needs { sql.Db, sql.sqlite.Sqlite, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, tls.Tls, std.Log } fails { ApiError, sql.Error } {
     match req.route_id {
-        1 => http.Response.json(200, HealthResponse { status: "ok", version: "0.5.0" }),
+        1 => http.Response.json(200, HealthResponse { status: "ok", version: "0.5.1" }),
 
         2 => http.Response.json(200, heem.storage.list_programs()?),
 
@@ -687,8 +690,8 @@ priv fn handle_route(
         62 => {
             let rid = req_param_i64(req, 0, "recipe id")?
             let body = req_json<heem.shared.LogRecipeReqDto>(req)?
-            let entry = unwrap_found(heem.storage.log_food_recipe(rid, body)?, "recipe not found")?
-            http.Response.json(200, entry)
+            let entries = unwrap_found(heem.storage.log_food_recipe(rid, body)?, "recipe not found")?
+            http.Response.json(201, entries)
         },
         63 => {
             let body = req_json<heem.storage.ExportPayload>(req)?
@@ -712,6 +715,21 @@ priv fn handle_route(
                 fail ApiError.NotFound("custom food not found")
             }
             http.Response.json(200, DeleteResult { deleted: true })
+        },
+        67 => {
+            let cid = req_param_str(req, 0, "cluster id")?
+            let removed = heem.storage.delete_food_cluster(cid)?
+            http.Response.json(200, RemovedCountResult { removed })
+        },
+        68 => {
+            let body = req_json<heem.shared.DeleteAdhocSessionReqDto>(req)?
+            let deleted = heem.storage.delete_adhoc_session(body)?
+            http.Response.json(200, DeleteResult { deleted })
+        },
+        69 => {
+            let month_s = query_param_str(req, "month")
+            let cal = heem.storage.get_calendar_month(month_s)?
+            http.Response.json(200, cal)
         },
 
         // Static pure-Blood WASM frontend & PWA metadata

@@ -1,6 +1,6 @@
 Package {
     name: "heem_ui"
-    version: "0.5.0"
+    version: "0.5.1"
     caps: []
     deps: [
         Dep { name: "heem_shared", source: .Path { path: "../shared" } }

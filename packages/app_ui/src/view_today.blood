@@ -8,6 +8,10 @@ priv fn has_tag(tags: [str], key: str) -> bool {
 }
 
 pub fn draw_today(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
+    if m.adhoc_picker_open {
+        draw_adhoc_picker(m, p, mut v)
+        return
+    }
     if m.swap_card_idx is .Some(ci) {
         draw_swap_panel(m, ci, p, mut v)
         return
@@ -47,8 +51,8 @@ pub fn draw_today(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
         }
     }
 
-    let day_title_st = v.style(ui.Style { font: font_semi(18.0), color: .Some(p.text) })
-    let sub_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.faint) })
+    let day_title_st = v.style(ui.Style { font: font_semi(19.0), color: .Some(p.text) })
+    let sub_st = v.style(ui.Style { font: font_mono(11.5), color: .Some(p.faint) })
     serum.components.spotlight_card(mut v, "day_banner", "", "", done_sets > 0, p) { mut v =>
         v.row("day_banner_row", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
             v.text("day_title", m.day_title, day_title_st)
@@ -169,6 +173,14 @@ pub fn draw_today(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
             "Refresh",
         )
         if m.run_id > 0 && m.day_slot_id > 0 {
+            serum.components.button(
+                mut v,
+                "btn_adhoc_empty",
+                "+ Add Ad-Hoc Exercise",
+                serum.components.ButtonSpec { kind: .Secondary, size: .Md, fill: true },
+                p,
+                .OpenAdhocPicker,
+            )
             draw_context_footer(m, p, mut v)
         }
         return
@@ -176,6 +188,17 @@ pub fn draw_today(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
 
     for ci in 0..m.cards.len() {
         draw_exercise_card(m, ci, m.cards[ci], p, mut v)
+    }
+
+    if m.run_id > 0 && m.day_slot_id > 0 {
+        serum.components.button(
+            mut v,
+            "btn_add_adhoc",
+            "+ Add Ad-Hoc Exercise",
+            serum.components.ButtonSpec { kind: .Secondary, size: .Md, fill: true },
+            p,
+            .OpenAdhocPicker,
+        )
     }
 
     if m.today_cardio_logs.len() > 0 {
@@ -192,7 +215,7 @@ pub fn draw_today(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_exercise_card(m: AppModel, ci: u64, card: CardDraft, p: serum.Palette, mut v: ui.View<Msg>) {
-    let name_st = v.style(ui.Style { font: font_semi(15.0), color: .Some(p.text) })
+    let name_st = v.style(ui.Style { font: font_semi(16.0), color: .Some(p.text) })
     let note_st = v.style(ui.Style {
         bg: .Some(p.raised),
         radius: 8.0,
@@ -201,8 +224,8 @@ priv fn draw_exercise_card(m: AppModel, ci: u64, card: CardDraft, p: serum.Palet
         border: .Some(p.subtle.with_alpha(0.35)),
         pad: ui.Insets.xy(10.0, 7.0),
     })
-    let note_txt_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.muted) })
-    let bm_txt_st = v.style(ui.Style { font: font_mono(10.5), color: .Some(p.faint) })
+    let note_txt_st = v.style(ui.Style { font: font_body(13.0), color: .Some(p.muted) })
+    let bm_txt_st = v.style(ui.Style { font: font_mono(11.5), color: .Some(p.faint) })
     let bm_slate_st = v.style(ui.Style {
         bg: .Some(p.raised),
         radius: 8.0,
@@ -211,7 +234,7 @@ priv fn draw_exercise_card(m: AppModel, ci: u64, card: CardDraft, p: serum.Palet
         border: .Some(p.border.with_alpha(0.65)),
         pad: ui.Insets.xy(10.0, 6.0),
     })
-    let bm_slate_txt = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.muted) })
+    let bm_slate_txt = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.muted) })
 
     let has_bm_ctx = card.benchmark_tags.len() > 0 || card.benchmark_sub_note.len() > 0
     let all_done = card.sets.len() > 0
@@ -223,7 +246,11 @@ priv fn draw_exercise_card(m: AppModel, ci: u64, card: CardDraft, p: serum.Palet
         // Title row: Exercise name + inline target badge, Swap, and folded Edit button (no muscle subtitle)
         v.row("ex_hdr_$ci", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
             v.text("ex_name_$ci", card.exercise_name, name_st)
-            serum.components.badge(mut v, "ex_targ_$ci", card.target_label, .Neutral, p)
+            if card.prescription_id == 0 {
+                serum.components.badge(mut v, "ex_targ_$ci", "AD-HOC", .Accent, p)
+            } else {
+                serum.components.badge(mut v, "ex_targ_$ci", card.target_label, .Neutral, p)
+            }
             v.space()
             serum.components.button(
                 mut v,
@@ -319,8 +346,13 @@ priv fn draw_exercise_card(m: AppModel, ci: u64, card: CardDraft, p: serum.Palet
             }
         }
 
-        for si in 0..card.sets.len() {
-            draw_set_row(ci, si, card.load_mode, card.sets[si], p, mut v)
+        v.col("ex_sets_$ci", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+            for si in 0..card.sets.len() {
+                if si > 0 {
+                    serum.hairline(mut v, "sdiv_${ci}_${si}", p)
+                }
+                draw_set_row(ci, si, card.load_mode, card.sets[si], p, mut v)
+            }
         }
 
         if card.editing_sets {
@@ -343,6 +375,17 @@ priv fn draw_exercise_card(m: AppModel, ci: u64, card: CardDraft, p: serum.Palet
                         .RemoveSet(ci),
                     )
                 }
+                if card.prescription_id == 0 {
+                    v.space()
+                    serum.components.button(
+                        mut v,
+                        "ex_remex_$ci",
+                        "Remove",
+                        serum.components.ButtonSpec { kind: .Danger, size: .Sm },
+                        p,
+                        .RemoveAdhocCard(ci),
+                    )
+                }
             }
         }
     }
@@ -350,34 +393,30 @@ priv fn draw_exercise_card(m: AppModel, ci: u64, card: CardDraft, p: serum.Palet
 
 priv fn draw_set_row(ci: u64, si: u64, load_mode: heem.shared.LoadMode, s: SetDraft, p: serum.Palette, mut v: ui.View<Msg>) {
     let done = s.completed
-    let row_bg = if done { p.accent_soft } else { p.raised }
-    let row_bd = if done { p.accent.with_alpha(0.45) } else { p.subtle.with_alpha(0.35) }
+    let row_bg = if done { p.accent_soft } else { ui.Color.clear() }
     let row_st = v.style(ui.Style {
         bg: .Some(row_bg),
-        radius: 8.0,
-        corners: .Squircle,
-        border_w: p.border_w,
-        border: .Some(row_bd),
-        pad: ui.Insets.xy(10.0, 5.0),
+        radius: 6.0,
+        pad: ui.Insets.xy(6.0, 8.0),
         animate: true,
     })
-    let idx_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.faint) })
-    let val_st = v.style(ui.Style { font: font_mono(14.0), color: .Some(p.text) })
+    let idx_st = v.style(ui.Style { font: font_mono(12.0), color: .Some(if done { p.accent } else { p.faint }) })
+    let val_st = v.style(ui.Style { font: font_mono(15.0), color: .Some(p.text) })
     let inp_bd = if done { p.accent.with_alpha(0.45) } else { p.border }
     let f_st = v.style(field_style(p, inp_bd))
-    let (step_hv, step_pr) = serum.hover_pair(p.surface, p.text)
+    let (step_hv, step_pr) = serum.hover_pair(p.raised, p.text)
     let step_st = v.style(ui.Style {
-        bg: .Some(p.surface),
+        bg: .Some(p.raised),
         hover_bg: step_hv,
         pressed_bg: step_pr,
-        radius: 6.0,
+        radius: 7.0,
         corners: .Squircle,
         border_w: p.border_w,
-        border: .Some(p.subtle.with_alpha(0.4)),
+        border: .Some(p.subtle.with_alpha(0.35)),
         animate: true,
     })
-    let step_txt = v.style(ui.Style { font: font_mono(14.0), color: .Some(p.muted) })
-    let chk_bg = if done { p.accent } else { p.surface }
+    let step_txt = v.style(ui.Style { font: font_mono(15.0), color: .Some(p.muted) })
+    let chk_bg = if done { p.accent } else { p.raised }
     let chk_bd = if done { p.accent } else { p.subtle.with_alpha(0.45) }
     let chk_fg = if done { ui.Color.from_rgb(0xffffffu32, 1.0) } else { p.faint }
     let (chk_hv, chk_pr) = serum.hover_pair(chk_bg, chk_fg)
@@ -385,25 +424,25 @@ priv fn draw_set_row(ci: u64, si: u64, load_mode: heem.shared.LoadMode, s: SetDr
         bg: .Some(chk_bg),
         hover_bg: chk_hv,
         pressed_bg: chk_pr,
-        radius: 6.0,
+        radius: 7.0,
         corners: .Squircle,
         border_w: p.border_w,
         border: .Some(chk_bd),
         animate: true,
     })
-    let chk_txt = v.style(ui.Style { font: font_semi(13.0), color: .Some(chk_fg) })
+    let chk_txt = v.style(ui.Style { font: font_semi(14.0), color: .Some(chk_fg) })
     let sidx = s.set_index
     let srep = s.reps
 
-    v.row("sr_${ci}_${si}", ui.Box { w: .Fill, h: .Hug, gap: 7.0, align: .Center, style: row_st }) { mut v =>
+    v.row("sr_${ci}_${si}", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
         v.text("si_${ci}_${si}", "$sidx", idx_st)
         if load_mode == .Bodyweight {
             serum.components.badge(mut v, "sw_bw_${ci}_${si}", "BW", .Neutral, p)
         } else {
             let fspec = ui.FieldSpec {
-                w: .Fixed(72.0),
-                h: .Fixed(30.0),
-                font: .Some(font_mono(13.0)),
+                w: .Fixed(78.0),
+                h: .Fixed(35.0),
+                font: .Some(font_mono(14.0)),
                 style: f_st,
             }
             v.field("sw_${ci}_${si}", "wt", s.weight_text, fspec) { move txt =>
@@ -411,16 +450,16 @@ priv fn draw_set_row(ci: u64, si: u64, load_mode: heem.shared.LoadMode, s: SetDr
             }
         }
         v.space()
-        v.row("sm_${ci}_${si}", ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: step_st }) { mut v =>
+        v.row("sm_${ci}_${si}", ui.Box { w: .Fixed(35.0), h: .Fixed(35.0), align: .Center, justify: .Center, style: step_st }) { mut v =>
             v.on_click(.StepReps(ci, si, -1))
             v.text("smt_${ci}_${si}", "-", step_txt)
         }
         v.text("srp_${ci}_${si}", "$srep", val_st)
-        v.row("sp_${ci}_${si}", ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: step_st }) { mut v =>
+        v.row("sp_${ci}_${si}", ui.Box { w: .Fixed(35.0), h: .Fixed(35.0), align: .Center, justify: .Center, style: step_st }) { mut v =>
             v.on_click(.StepReps(ci, si, 1))
             v.text("spt_${ci}_${si}", "+", step_txt)
         }
-        v.row("sc_${ci}_${si}", ui.Box { w: .Fixed(32.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: chk_st }) { mut v =>
+        v.row("sc_${ci}_${si}", ui.Box { w: .Fixed(38.0), h: .Fixed(35.0), align: .Center, justify: .Center, style: chk_st }) { mut v =>
             v.on_click(.ToggleSet(ci, si))
             v.text("sct_${ci}_${si}", "✓", chk_txt)
         }
@@ -437,19 +476,21 @@ priv fn draw_context_footer(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) 
             draw_tag_pill(m, p, "incomplete", "Incomplete", false, mut v)
             draw_tag_pill(m, p, "sick", "Sick", false, mut v)
             draw_tag_pill(m, p, "fatigued", "Fatigued", false, mut v)
-            draw_tag_pill(m, p, "poor_sleep", "Poor Sleep", false, mut v)
         }
         v.row("ctx_tags_2", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            draw_tag_pill(m, p, "poor_sleep", "Poor Sleep", false, mut v)
             draw_tag_pill(m, p, "rushed", "Rushed", false, mut v)
             draw_tag_pill(m, p, "sore", "Sore", false, mut v)
+        }
+        v.row("ctx_tags_3", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
             draw_tag_pill(m, p, "felt_strong", "Felt Strong", true, mut v)
         }
         v.text("ctx_note_lbl", "WORKOUT NOTES", lbl_st)
         v.row("ctx_note_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
             let nspec = ui.FieldSpec {
                 w: .Fill,
-                h: .Fixed(36.0),
-                font: .Some(font_body(13.0)),
+                h: .Fixed(40.0),
+                font: .Some(font_body(14.0)),
                 style: f_st,
             }
             v.field("ctx_note_inp", "Notes for next week...", m.workout_notes, nspec) { move txt =>
@@ -510,7 +551,7 @@ priv fn draw_tag_pill(
         p.muted
     }
     let box_st = v.style(serum.pill_style(p, bg, fg))
-    let txt_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(fg) })
+    let txt_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(fg) })
     v.row("tag_$key", ui.Box { w: .Hug, h: .Hug, style: box_st }) { mut v =>
         v.on_click(.ToggleTag(key.clone()))
         v.text("tagt_$key", label, txt_st)
@@ -520,10 +561,10 @@ priv fn draw_tag_pill(
 priv fn draw_swap_panel(m: AppModel, ci: u64, p: serum.Palette, mut v: ui.View<Msg>) {
     if ci >= m.cards.len() { return }
     let card = m.cards[ci]
-    let lbl_st = v.style(ui.Style { font: font_mono(10.0), color: .Some(p.faint) })
+    let lbl_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.faint) })
     let f_st = v.style(field_style(p, p.border))
-    let row_st = v.style(serum.interactive_surface_style(p, p.raised, p.text, 8.0, 10.0))
-    let row_txt = v.style(ui.Style { font: font_body(13.0), color: .Some(p.text) })
+    let row_st = v.style(flat_list_row_style(p, ui.Color.clear(), p.text, 6.0, 10.0))
+    let row_txt = v.style(ui.Style { font: font_body(14.0), color: .Some(p.text) })
 
     serum.components.card(mut v, "swap_panel", "Swap: ${card.exercise_name}", "", p) { mut v =>
         v.row("swap_top", ui.Box { w: .Fill, h: .Hug, justify: .End }) { mut v =>
@@ -538,8 +579,8 @@ priv fn draw_swap_panel(m: AppModel, ci: u64, p: serum.Palette, mut v: ui.View<M
         }
         let sspec = ui.FieldSpec {
             w: .Fill,
-            h: .Fixed(36.0),
-            font: .Some(font_body(13.0)),
+            h: .Fixed(40.0),
+            font: .Some(font_body(14.0)),
             style: f_st,
         }
         v.field("swap_search", "Search exercises...", m.swap_search, sspec) { move txt =>
@@ -552,38 +593,125 @@ priv fn draw_swap_panel(m: AppModel, ci: u64, p: serum.Palette, mut v: ui.View<M
 
         if card.alternatives.len() > 0 && m.swap_search.len() == 0 && m.swap_muscle == "All" {
             v.text("swap_alt_lbl", "SUGGESTED ALTERNATIVES", lbl_st)
-            for i in 0u64..card.alternatives.len() {
-                let ex = card.alternatives[i]
-                v.row("sw_alt_$i", ui.Box { w: .Fill, h: .Hug, style: row_st }) { mut v =>
-                    v.on_click(.ApplySwap(ex.id))
-                    v.text("sw_altt_$i", ex.name, row_txt)
+            v.col("sw_alt_list", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+                for i in 0u64..card.alternatives.len() {
+                    if i > 0u64 { serum.hairline(mut v, "swadiv_$i", p) }
+                    let ex = card.alternatives[i]
+                    v.row("sw_alt_$i", ui.Box { w: .Fill, h: .Hug, style: row_st }) { mut v =>
+                        v.on_click(.ApplySwap(ex.id))
+                        v.text("sw_altt_$i", ex.name, row_txt)
+                    }
                 }
             }
         }
         if card.recent_swaps.len() > 0 && m.swap_search.len() == 0 && m.swap_muscle == "All" {
             v.text("swap_rec_lbl", "RECENT SWAPS", lbl_st)
-            for i in 0u64..card.recent_swaps.len() {
-                let ex = card.recent_swaps[i]
-                v.row("sw_rec_$i", ui.Box { w: .Fill, h: .Hug, style: row_st }) { mut v =>
-                    v.on_click(.ApplySwap(ex.id))
-                    v.text("sw_rect_$i", ex.name, row_txt)
+            v.col("sw_rec_list", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+                for i in 0u64..card.recent_swaps.len() {
+                    if i > 0u64 { serum.hairline(mut v, "swrdiv_$i", p) }
+                    let ex = card.recent_swaps[i]
+                    v.row("sw_rec_$i", ui.Box { w: .Fill, h: .Hug, style: row_st }) { mut v =>
+                        v.on_click(.ApplySwap(ex.id))
+                        v.text("sw_rect_$i", ex.name, row_txt)
+                    }
                 }
             }
         }
 
         v.text("swap_cat_lbl", "LIBRARY", lbl_st)
-        let shown: u64 = 0
-        for i in 0u64..m.exercises.len() {
-            if shown >= 20 { break }
-            let ex = m.exercises[i]
-            let mus_ok = m.swap_muscle == "All" || ex.primary_muscle == m.swap_muscle
-            let q_ok = heem.shared.contains_ci(ex.name, m.swap_search)
-            if mus_ok && q_ok {
-                shown += 1
-                let eid = ex.id
-                v.row("sw_cat_$i", ui.Box { w: .Fill, h: .Hug, style: row_st }) { mut v =>
-                    v.on_click(.ApplySwap(eid))
-                    v.text("sw_catt_$i", ex.name, row_txt)
+        v.col("sw_cat_list", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+            let shown: u64 = 0
+            for i in 0u64..m.exercises.len() {
+                if shown >= 20 { break }
+                let ex = m.exercises[i]
+                let mus_ok = m.swap_muscle == "All" || ex.primary_muscle == m.swap_muscle
+                let q_ok = heem.shared.contains_ci(ex.name, m.swap_search)
+                if mus_ok && q_ok {
+                    if shown > 0u64 { serum.hairline(mut v, "swcdiv_$i", p) }
+                    shown += 1
+                    let eid = ex.id
+                    v.row("sw_cat_$i", ui.Box { w: .Fill, h: .Hug, style: row_st }) { mut v =>
+                        v.on_click(.ApplySwap(eid))
+                        v.text("sw_catt_$i", ex.name, row_txt)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_adhoc_picker(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
+    let lbl_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.faint) })
+    let f_st = v.style(field_style(p, p.border))
+    let row_st = v.style(flat_list_row_style(p, ui.Color.clear(), p.text, 6.0, 10.0))
+    let row_txt = v.style(ui.Style { font: font_body(14.0), color: .Some(p.text) })
+    let meta_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.faint) })
+    let accent_st = v.style(ui.Style { font: font_mono(13.0), color: .Some(p.accent) })
+
+    serum.components.card(mut v, "adhoc_panel", "Add Ad-Hoc Exercise", "Log an extra exercise on this day", p) { mut v =>
+        v.row("adhoc_top", ui.Box { w: .Fill, h: .Hug, justify: .End }) { mut v =>
+            serum.components.button(
+                mut v,
+                "adhoc_close",
+                "Cancel",
+                serum.components.ButtonSpec { kind: .Ghost, size: .Sm },
+                p,
+                .CloseAdhocPicker,
+            )
+        }
+        let sspec = ui.FieldSpec {
+            w: .Fill,
+            h: .Fixed(40.0),
+            font: .Some(font_body(14.0)),
+            style: f_st,
+        }
+        v.field("adhoc_search", "Search or type new exercise...", m.swap_search, sspec) { move txt =>
+            Msg.SetSwapSearch(move txt)
+        }
+        draw_category_trigger("ah_cat", m.swap_muscle, m.swap_cat_open, p, .ToggleSwapCatMenu, mut v)
+        if m.swap_cat_open {
+            draw_category_menu("ah_cat_m", m.swap_muscle, p, |val| Msg.SetSwapMuscle(val.clone()), mut v)
+        }
+
+        let trimmed_q = m.swap_search.trim()
+        if trimmed_q.len() >= 2u64 {
+            let exact = for ex in m.exercises {
+                if ex.name.lower() == trimmed_q.lower() { break true }
+            } else {
+                false
+            }
+            if !exact {
+                serum.components.button(
+                    mut v,
+                    "adhoc_create",
+                    "+ Create & Add \"$trimmed_q\"",
+                    serum.components.ButtonSpec { kind: .Primary, size: .Md, fill: true },
+                    p,
+                    .CreateAndAddAdhocExercise,
+                )
+            }
+        }
+
+        v.text("adhoc_cat_lbl", "LIBRARY", lbl_st)
+        v.col("adhoc_list", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+            let shown: u64 = 0
+            for i in 0u64..m.exercises.len() {
+                if shown >= 25 { break }
+                let ex = m.exercises[i]
+                let mus_ok = m.swap_muscle == "All" || ex.primary_muscle == m.swap_muscle
+                let q_ok = heem.shared.contains_ci(ex.name, m.swap_search)
+                if mus_ok && q_ok {
+                    if shown > 0u64 { serum.hairline(mut v, "ahdiv_$i", p) }
+                    shown += 1
+                    let eid = ex.id
+                    v.row("ah_row_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
+                        v.on_click(.AddAdhocExercise(eid))
+                        v.col("ah_c_$i", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+                            v.text("ah_t_$i", ex.name, row_txt)
+                            v.text("ah_m_$i", ex.primary_muscle, meta_st)
+                        }
+                        v.text("ah_p_$i", "+", accent_st)
+                    }
                 }
             }
         }

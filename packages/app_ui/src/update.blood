@@ -1,11 +1,23 @@
 namespace heem.ui
 
+impl ui.App<Msg> for AppModel {
+    fn draw(s: AppModel, mut v: ui.View<Msg>) {
+        app_draw(s, mut v)
+    }
+
+    fn on(mut s: AppModel, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        let taken = std.mem.replace(mut cmds, ui.Cmds.new<Msg>())
+        cmds = app_on(mut s, msg.clone(), move taken)
+    }
+}
+
 pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
         .SelectTab(t) => {
             m.tab = t
             m.status_note = ""
             m.swap_card_idx = .None
+            m.adhoc_picker_open = false
             m.show_settings = false
             m.skip_armed = false
             m.ex_cat_open = false
@@ -59,6 +71,9 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.server_url = trimmed.clone()
             m.server_url_draft = trimmed.clone()
             m.status_note = ""
+            if m.cycle_label == "SERVER SETUP" {
+                m.cycle_label = "CONNECTING..."
+            }
             push_save_storage(mut m, STORAGE_KEY_SERVER_URL, trimmed)
             m.show_settings = false
             pump_outbox(mut m)
@@ -161,6 +176,59 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                         m.pending_swap_bm_card_idx = ci
                         push_http_get(mut m, bm_req, "/api/exercises/$new_ex_id/benchmark?prescription_id=$rx_id")
                     }
+                }
+            }
+        }
+        .OpenAdhocPicker => {
+            m.adhoc_picker_open = true
+            m.swap_card_idx = .None
+            m.swap_search = ""
+            m.swap_muscle = "All"
+            m.swap_cat_open = false
+        }
+        .CloseAdhocPicker => {
+            m.adhoc_picker_open = false
+            m.swap_cat_open = false
+        }
+        .AddAdhocExercise(ex_id) => {
+            if find_exercise_meta(m, ex_id) is .Some((ex_name, ex_mode)) {
+                append_adhoc_card(mut m, ex_id, ex_name, ex_mode)
+            }
+        }
+        .CreateAndAddAdhocExercise => {
+            let name = m.swap_search.trim()
+            if name.len() == 0u64 {
+                m.status_note = "Enter an exercise name"
+                return move cmds
+            }
+            let mus = if m.swap_muscle == "All" { "Chest" } else { m.swap_muscle.clone() }
+            let req = heem.shared.CreateExerciseReqDto {
+                name,
+                primary_muscle: mus,
+                equipment_note: "",
+                default_load_mode: 0,
+            }
+            let rid = next_id(mut m)
+            m.pending_adhoc_create_id = rid
+            push_http_req(mut m, rid, "POST", "/api/exercises", std.json.encode(req))
+        }
+        .RemoveAdhocCard(ci) => {
+            if ci < m.cards.len() && m.cards[ci].prescription_id == 0 {
+                let c = m.cards[ci].clone()
+                let ex_id = c.exercise_id
+                let r_idx = c.round_index
+                let slot_id = c.day_slot_id
+                let _ = try { m.cards.remove(ci)? } catch { std.NotFound => c }
+                if m.run_id > 0 && slot_id > 0 {
+                    let req = heem.shared.DeleteAdhocSessionReqDto {
+                        mutation_id: next_mut_id(mut m),
+                        run_id: m.run_id,
+                        day_slot_id: slot_id,
+                        cycle_number: m.cycle_number,
+                        exercise_id: ex_id,
+                        round_index: r_idx,
+                    }
+                    enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/workouts/adhoc-session/delete", body: std.json.encode(req), reload_after: false })
                 }
             }
         }
@@ -571,7 +639,9 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         }
         .SetHistoryMode(mode) => {
             m.history_mode = mode
-            if mode == .Workouts {
+            if mode == .Calendar {
+                enqueue_calendar_refresh(mut m)
+            } else if mode == .Workouts {
                 let rw_id = next_id(mut m)
                 m.pending_recent_workouts_id = rw_id
                 push_http_get(mut m, rw_id, "/api/workouts/recent?limit=30")
@@ -587,6 +657,49 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 m.pending_ex_history_id = h_id
                 push_http_get(mut m, h_id, "/api/exercises/$eid/history?limit=40")
             }
+        }
+        .CalendarPrevMonth => {
+            let base = if m.calendar_month.len() == 7u64 { m.calendar_month.clone() } else if m.bw_today_date.len() >= 7u64 { m.bw_today_date[0u64..7u64].clone() } else { "2027-01" }
+            m.calendar_month = heem.shared.shift_ym(base, -1)
+            enqueue_calendar_refresh(mut m)
+        }
+        .CalendarNextMonth => {
+            let base = if m.calendar_month.len() == 7u64 { m.calendar_month.clone() } else if m.bw_today_date.len() >= 7u64 { m.bw_today_date[0u64..7u64].clone() } else { "2027-01" }
+            m.calendar_month = heem.shared.shift_ym(base, 1)
+            enqueue_calendar_refresh(mut m)
+        }
+        .CalendarGoToday => {
+            if m.bw_today_date.len() >= 7u64 {
+                m.calendar_month = m.bw_today_date[0u64..7u64].clone()
+                m.calendar_selected_date = m.bw_today_date.clone()
+            }
+            enqueue_calendar_refresh(mut m)
+        }
+        .SelectCalendarDate(d) => {
+            m.calendar_selected_date = d
+        }
+        .OpenFoodForDate(d) => {
+            m.food_date = d.clone()
+            m.food_edit_id = 0
+            m.food_copy_open = false
+            m.food_picker_open = false
+            m.tab = .Food
+            enqueue_food_day_refresh(mut m)
+            enqueue_food_search(mut m)
+        }
+        .OpenWeightForDate(d) => {
+            m.bw_date_text = d.clone()
+            m.tab = .Weight
+            for e in m.bw_entries {
+                if e.measured_date == d {
+                    m.bw_weight_text = heem.shared.format_bw_x100(e.weight_x100)
+                    m.bw_notes_text = e.notes.clone()
+                    m.bw_weight_dirty = true
+                    break
+                }
+            }
+            enqueue_bw_refresh(mut m)
+            enqueue_food_14d_refresh(mut m)
         }
         .OpenPastWorkout(wid) => {
             let req_id = next_id(mut m)
@@ -1195,6 +1308,78 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 enqueue_mutation(mut m, MutationSpec { method: "DELETE", path: "/api/nutrition/logs/$eid", reload_after: true })
             }
         }
+        .StepFoodLogQty(eid, delta_dir) => {
+            for i in 0u64..m.food_entries.len() {
+                if m.food_entries[i].id == eid {
+                    let e = m.food_entries[i].clone()
+                    let cur_q = if e.quantity_x10 > 0 { e.quantity_x10 } else { 10 }
+                    let step_q: i64 = match e.unit_mode {
+                        "g" => 100,
+                        "oz" => 10,
+                        _ => if delta_dir < 0 && cur_q <= 10 { 5 } else { 10 },
+                    }
+                    let min_q: i64 = match e.unit_mode {
+                        "g" => 10,
+                        "oz" => 5,
+                        _ => 5,
+                    }
+                    let raw_next = if delta_dir > 0 { cur_q + step_q } else { cur_q - step_q }
+                    let next_q = if raw_next < min_q { min_q } else { raw_next }
+                    if next_q != cur_q {
+                        m.food_entries[i].quantity_x10 = next_q
+                        m.food_entries[i].grams_x10 = (e.grams_x10 * next_q + cur_q / 2) / cur_q
+                        m.food_entries[i].calories = (e.calories * next_q + cur_q / 2) / cur_q
+                        m.food_entries[i].protein_x10 = (e.protein_x10 * next_q + cur_q / 2) / cur_q
+                        m.food_entries[i].carbs_x10 = (e.carbs_x10 * next_q + cur_q / 2) / cur_q
+                        m.food_entries[i].fat_x10 = (e.fat_x10 * next_q + cur_q / 2) / cur_q
+                        m.food_totals = heem.shared.compute_day_totals(m.food_date.clone(), m.food_entries.view_of())
+                        persist_food_day_cache(mut m)
+                        if eid > 0 {
+                            let req = heem.shared.UpdateFoodLogReqDto {
+                                logged_time: e.logged_time.clone(),
+                                food_name: e.food_name.clone(),
+                                quantity_x10: next_q,
+                                unit_mode: e.unit_mode.clone(),
+                                calories: m.food_entries[i].calories,
+                                protein_x10: m.food_entries[i].protein_x10,
+                                carbs_x10: m.food_entries[i].carbs_x10,
+                                fat_x10: m.food_entries[i].fat_x10,
+                            }
+                            enqueue_mutation(mut m, MutationSpec {
+                                method: "PUT",
+                                path: "/api/nutrition/logs/$eid",
+                                body: std.json.encode(req),
+                                coalesce_key: "flog:$eid",
+                                reload_after: false,
+                            })
+                        }
+                    }
+                    break
+                }
+            }
+        }
+        .ToggleFoodCluster(cid) => {
+            let exists = for x in m.food_collapsed_clusters {
+                if x == cid { break true }
+            } else {
+                false
+            }
+            if exists {
+                m.food_collapsed_clusters = [x.clone() for x in m.food_collapsed_clusters if x != cid]
+            } else {
+                m.food_collapsed_clusters.push(cid)
+            }
+        }
+        .DeleteFoodCluster(cid) => {
+            let kept = [e.clone() for e in m.food_entries if e.cluster_id != cid]
+            m.food_entries = kept
+            m.food_collapsed_clusters = [x.clone() for x in m.food_collapsed_clusters if x != cid]
+            m.food_totals = heem.shared.compute_day_totals(m.food_date.clone(), m.food_entries.view_of())
+            persist_food_day_cache(mut m)
+            if cid.len() > 0u64 && !cid.starts_with("tmp_") {
+                enqueue_mutation(mut m, MutationSpec { method: "DELETE", path: "/api/nutrition/clusters/$cid", reload_after: true })
+            }
+        }
         .ToggleFoodCustom => {
             m.food_show_custom = !m.food_show_custom
             if m.food_show_custom {
@@ -1550,23 +1735,13 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 let d = if m.food_date.trim().len() > 0u64 { m.food_date.trim() } else { m.bw_today_date.trim() }
                 let now_t = m.current_hhmm()
                 let unit_use = m.recipe_log_unit.clone()
-                let (grams, sk, sp, sc, sf) = heem.shared.scale_recipe_portion(rec, qty, unit_use)
-                let temp_id = -next_id(mut m)
-                m.food_entries.push(heem.shared.FoodLogEntryDto {
-                    id: temp_id,
-                    log_date: d.clone(),
-                    logged_time: now_t.clone(),
-                    food_id: 0,
-                    food_name: rec.name.clone(),
-                    brand: "Recipe",
-                    quantity_x10: qty,
-                    unit_mode: unit_use.clone(),
-                    grams_x10: grams,
-                    calories: sk,
-                    protein_x10: sp,
-                    carbs_x10: sc,
-                    fat_x10: sf,
-                })
+                let tmp_cid = "tmp_${next_id(mut m)}"
+                let expanded = heem.shared.expand_recipe_cluster_entries(rec, d, now_t, qty, unit_use, tmp_cid)
+                for item in expanded {
+                    let temp_id = -next_id(mut m)
+                    let owned = item.clone()
+                    m.food_entries.push(heem.shared.FoodLogEntryDto { id: temp_id, ..owned })
+                }
                 m.food_totals = heem.shared.compute_day_totals(d, m.food_entries.view_of())
                 persist_food_day_cache(mut m)
                 let req = heem.shared.LogRecipeReqDto {

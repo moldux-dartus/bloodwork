@@ -16,27 +16,286 @@ pub fn draw_history(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     }
 
     let sel_ix: u64 = match m.history_mode {
-        .Workouts => 0u64,
-        .Cardio => 1u64,
-        .ByExercise => 2u64,
+        .Calendar => 0u64,
+        .Workouts => 1u64,
+        .Cardio => 2u64,
+        .ByExercise => 3u64,
     }
     let vp_w = v.width()
-    let seg_w: f32 = if vp_w > 390.0 { 362.0 } else if vp_w > 60.0 { vp_w - 28.0 } else { 300.0 }
-    let seg_labels: [str; 3] = ["Workouts", "Cardio", "By Exercise"]
+    let seg_w: f32 = if vp_w > 390.0 { 362.0 } else if vp_w > 60.0 { vp_w - 28.0 } else { 320.0 }
+    let seg_labels: [str; 4] = ["Calendar", "Workouts", "Cardio", "Exercises"]
     v.row("hist_seg_wrap", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center }) { mut v =>
         serum.components.tabs(mut v, "hist_seg", seg_labels, sel_ix, seg_w, p) { ix =>
             match ix {
-                1u64 => Msg.SetHistoryMode(.Cardio),
-                2u64 => Msg.SetHistoryMode(.ByExercise),
-                _ => Msg.SetHistoryMode(.Workouts),
+                1u64 => Msg.SetHistoryMode(.Workouts),
+                2u64 => Msg.SetHistoryMode(.Cardio),
+                3u64 => Msg.SetHistoryMode(.ByExercise),
+                _ => Msg.SetHistoryMode(.Calendar),
             }
         }
     }
 
     match m.history_mode {
+        .Calendar => draw_hist_calendar(m, p, mut v),
         .Workouts => draw_hist_workouts(m, p, mut v),
         .Cardio => draw_hist_cardio(m, p, mut v),
         .ByExercise => draw_hist_by_exercise(m, p, mut v),
+    }
+}
+
+priv fn draw_hist_calendar(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
+    let title_st = v.style(ui.Style { font: font_semi(16.0), color: .Some(p.text) })
+    let lbl_st = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.faint) })
+    let day_hdr_st = v.style(ui.Style { font: font_mono(10.5), color: .Some(p.faint) })
+    let muted_st = v.style(ui.Style { font: font_body(13.0), color: .Some(p.muted) })
+    let val_st = v.style(ui.Style { font: font_semi(14.5), color: .Some(p.text) })
+    let accent_st = v.style(ui.Style { font: font_mono(11.5), color: .Some(p.accent) })
+    let ok_st = v.style(ui.Style { font: font_mono(11.5), color: .Some(p.ok) })
+
+    let cal = m.calendar_data
+    let month_title = if cal.month_label.len() > 0u64 {
+        cal.month_label.clone()
+    } else if m.calendar_month.len() == 7u64 {
+        m.calendar_month.clone()
+    } else {
+        "Calendar"
+    }
+    let today_s = m.bw_today_date
+    let sel_date = if m.calendar_selected_date.len() > 0u64 {
+        m.calendar_selected_date.clone()
+    } else if today_s.len() > 0u64 {
+        today_s.clone()
+    } else if cal.days.len() > 0u64 {
+        cal.days[0u64].date.clone()
+    } else {
+        ""
+    }
+    let goal_kcal = if cal.goal.calories > 0 { cal.goal.calories } else if m.food_goal.calories > 0 { m.food_goal.calories } else { 2400 }
+
+    serum.components.card(mut v, "cal_card", "", "", p) { mut v =>
+        v.row("cal_hdr", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+            serum.components.button(mut v, "cal_prev", "‹", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .CalendarPrevMonth)
+            v.space()
+            v.text("cal_title", month_title, title_st)
+            v.space()
+            if today_s.len() >= 7u64 && cal.month.len() == 7u64 && cal.month != today_s[0u64..7u64] {
+                serum.components.button(mut v, "cal_today", "Today", serum.components.ButtonSpec { kind: .Ghost, size: .Sm }, p, .CalendarGoToday)
+            }
+            serum.components.button(mut v, "cal_next", "›", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .CalendarNextMonth)
+        }
+
+        // Month summary metrics
+        let kcal_avg_s = if cal.avg_calories > 0 { "${heem.shared.format_kcal(cal.avg_calories)} avg kcal" } else { "0 avg kcal" }
+        v.row("cal_sum", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center }) { mut v =>
+            v.text("cal_sum_w", "${cal.workout_count} lifts", accent_st)
+            v.text("cal_sum_c", "${cal.cardio_total_min}m cardio", ok_st)
+            v.space()
+            v.text("cal_sum_k", kcal_avg_s, lbl_st)
+        }
+
+        let vp_w = v.width()
+        let avail_w: f32 = if vp_w > 324.0 { vp_w - 64.0 } else { 290.0 }
+        let cell_gap: f32 = 3.0
+        let cell_w: f32 = (avail_w - 6.0 * cell_gap) / 7.0
+        let cell_h: f32 = 46.0
+
+        // Mon..Sun header row
+        let dow: [str; 7] = ["M", "T", "W", "T", "F", "S", "S"]
+        v.row("cal_dow", ui.Box { w: .Fill, h: .Hug, gap: cell_gap, justify: .Center }) { mut v =>
+            for di in 0u64..7u64 {
+                v.row("cal_d_$di", ui.Box { w: .Fixed(cell_w), h: .Fixed(20.0), align: .Center, justify: .Center }) { mut v =>
+                    v.text("cal_dt_$di", dow[di], day_hdr_st)
+                }
+            }
+        }
+
+        if cal.days.len() == 0u64 {
+            v.row("cal_loading", ui.Box { w: .Fill, h: .Fixed(120.0), align: .Center, justify: .Center }) { mut v =>
+                v.text("cal_lt", "Loading calendar...", muted_st)
+            }
+        } else {
+            let num_weeks = cal.days.len() / 7u64
+            let bar_track_st = v.style(ui.Style { bg: .Some(p.border.with_alpha(0.35)), radius: 1.5 })
+            let lift_dot_st = v.style(ui.Style { bg: .Some(p.accent), corners: .Capsule })
+            let cardio_dot_st = v.style(ui.Style { bg: .Some(p.ok), corners: .Capsule })
+            let lift_fill_st = v.style(ui.Style { bg: .Some(p.accent.with_alpha(0.85)), radius: 1.5 })
+            let ok_fill_st = v.style(ui.Style { bg: .Some(p.ok.with_alpha(0.85)), radius: 1.5 })
+            let warn_fill_st = v.style(ui.Style { bg: .Some(p.warn.with_alpha(0.85)), radius: 1.5 })
+
+            for wi in 0u64..num_weeks {
+                v.row("cal_w_$wi", ui.Box { w: .Fill, h: .Hug, gap: cell_gap, justify: .Center }) { mut v =>
+                    for di in 0u64..7u64 {
+                        let idx = wi * 7u64 + di
+                        let d = cal.days[idx]
+                        let is_sel = d.date == sel_date
+                        let is_today = d.date == today_s
+                        let has_lift = d.workouts.len() > 0u64
+                        let has_cardio = d.cardio_minutes > 0
+                        let has_food = d.food_entries > 0
+                        let bg = if is_sel {
+                            p.accent_soft
+                        } else if d.in_month {
+                            p.raised.with_alpha(0.65)
+                        } else {
+                            p.bg.with_alpha(0.35)
+                        }
+                        let bd = if is_sel {
+                            p.accent
+                        } else if is_today {
+                            p.accent.with_alpha(0.55)
+                        } else {
+                            p.subtle.with_alpha(0.14)
+                        }
+                        let (hv, pr) = serum.hover_pair(p.raised, p.text)
+                        let c_st = v.style(ui.Style {
+                            bg: .Some(bg),
+                            hover_bg: hv,
+                            pressed_bg: pr,
+                            border_w: if is_sel { 1.5 } else { p.border_w },
+                            border: .Some(bd),
+                            radius: 7.0,
+                            pad: ui.Insets.xy(3.0, 4.0),
+                            animate: true,
+                        })
+                        let num_col = if is_today || is_sel {
+                            p.accent
+                        } else if d.in_month {
+                            p.text
+                        } else {
+                            p.faint.with_alpha(0.55)
+                        }
+                        let num_st = v.style(ui.Style {
+                            font: if is_today || is_sel { font_semi(12.0) } else { font_mono(11.0) },
+                            color: .Some(num_col),
+                        })
+                        let d_clone = d.date.clone()
+                        v.col("cc_$idx", ui.Box { w: .Fixed(cell_w), h: .Fixed(cell_h), align: .Center, style: c_st }) { mut v =>
+                            v.on_click(.SelectCalendarDate(d_clone))
+                            v.text("ccn_$idx", "${d.day_num}", num_st)
+                            v.space()
+                            v.row("ccd_$idx", ui.Box { w: .Hug, h: .Fixed(7.0), gap: 3.0, align: .Center, justify: .Center }) { mut v =>
+                                if has_lift {
+                                    v.rect("ccl_$idx", ui.Box { w: .Fixed(6.5), h: .Fixed(6.5), style: lift_dot_st })
+                                    v.decorative()
+                                }
+                                if has_cardio {
+                                    v.rect("ccc_$idx", ui.Box { w: .Fixed(6.5), h: .Fixed(6.5), style: cardio_dot_st })
+                                    v.decorative()
+                                }
+                            }
+                            v.space()
+                            if has_food {
+                                let ratio_raw = d.calories.to_f32() / goal_kcal.to_f32()
+                                let ratio = if ratio_raw < 0.08 { 0.08 } else if ratio_raw > 1.0 { 1.0 } else { ratio_raw }
+                                let bar_w = cell_w - 8.0
+                                let fill_w = bar_w * ratio
+                                let over = d.calories > goal_kcal + 150
+                                let near = d.calories >= goal_kcal - 250 && d.calories <= goal_kcal + 150
+                                let f_st = if over { warn_fill_st } else if near { ok_fill_st } else { lift_fill_st }
+                                v.row("ccf_$idx", ui.Box { w: .Fixed(bar_w), h: .Fixed(3.5), style: bar_track_st }) { mut v =>
+                                    v.decorative()
+                                    v.rect("ccff_$idx", ui.Box { w: .Fixed(fill_w), h: .Fill, style: f_st })
+                                    v.decorative()
+                                }
+                            } else {
+                                v.spacer("ccsp_$idx", .Fixed(4.0), .Fixed(3.5))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Compact legend
+        v.row("cal_leg", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+            serum.components.status_dot(mut v, "cl_lift", "Lift", .Accent, p)
+            serum.components.status_dot(mut v, "cl_car", "Cardio", .Ok, p)
+            v.text("cl_mac", "━ Macros vs goal", lbl_st)
+        }
+    }
+
+    // --- Selected Day Summary Card ---
+    let day_opt: Option<heem.shared.CalendarDayDto> = for d in cal.days {
+        if d.date == sel_date { break .Some(d.clone()) }
+    } else {
+        .None
+    }
+    let day_lbl = if sel_date.len() > 0u64 { heem.shared.format_short_date(sel_date) } else { "Selected Day" }
+    let is_sel_today = today_s.len() > 0u64 && sel_date == today_s
+
+    serum.components.card(mut v, "cal_det_card", "", "", p) { mut v =>
+        v.row("cd_hdr", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            v.text("cd_dt", day_lbl, title_st)
+            if is_sel_today {
+                serum.components.badge(mut v, "cd_tdy", "TODAY", .Accent, p)
+            }
+            v.space()
+            if day_opt is .Some(d) && d.bodyweight_x100 > 0 {
+                serum.components.badge(mut v, "cd_bw", "${heem.shared.format_bw_x100(d.bodyweight_x100)} lb", .Neutral, p)
+            }
+        }
+
+        serum.hairline(mut v, "cd_h1", p)
+        // Lifting section
+        v.text("cd_wlbl", "LIFTING", lbl_st)
+        if day_opt is .Some(d) && d.workouts.len() > 0u64 {
+            for wi in 0u64..d.workouts.len() {
+                let wk = d.workouts[wi]
+                let wid = wk.workout_log_id
+                v.row("cd_w_$wi", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    v.col("cd_wc_$wi", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                        v.text("cd_wn_$wi", "Cycle ${wk.cycle_number} · Day ${wk.rel_day} — ${wk.title}", val_st)
+                        v.text("cd_wm_$wi", "${wk.logged_exercises}/${wk.total_exercises} ex · ${wk.completed_sets} sets done", lbl_st)
+                    }
+                    serum.components.button(mut v, "cd_we_$wi", "Edit", serum.components.ButtonSpec { kind: .Danger, size: .Sm }, p, .OpenPastWorkout(wid))
+                }
+            }
+        } else {
+            v.text("cd_wnone", "No lifting logged.", muted_st)
+        }
+
+        serum.hairline(mut v, "cd_h2", p)
+        // Cardio section
+        v.row("cd_cr", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            v.col("cd_cc", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                v.text("cd_clbl", "CARDIO", lbl_st)
+                if day_opt is .Some(d) && d.cardio_minutes > 0 {
+                    v.text("cd_cv", d.cardio_summary, val_st)
+                } else {
+                    v.text("cd_cn", "No cardio logged.", muted_st)
+                }
+            }
+            serum.components.button(mut v, "cd_cbtn", "+ Cardio", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .OpenCardio)
+        }
+
+        serum.hairline(mut v, "cd_h3", p)
+        // Food / Macros section
+        v.row("cd_fr", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            v.col("cd_fc", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                v.text("cd_flbl", "NUTRITION", lbl_st)
+                if day_opt is .Some(d) && d.food_entries > 0 {
+                    v.text("cd_fk", "${heem.shared.format_kcal(d.calories)} / ${heem.shared.format_kcal(goal_kcal)} kcal", val_st)
+                    v.text("cd_fm", "P ${heem.shared.format_x10(d.protein_x10)}g · C ${heem.shared.format_x10(d.carbs_x10)}g · F ${heem.shared.format_x10(d.fat_x10)}g", lbl_st)
+                } else {
+                    v.text("cd_fn", "No food logged.", muted_st)
+                }
+            }
+            serum.components.button(mut v, "cd_fbtn", "Open Food", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .OpenFoodForDate(sel_date.clone()))
+        }
+
+        serum.hairline(mut v, "cd_h4", p)
+        // Weight section
+        v.row("cd_br", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            v.col("cd_bc", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                v.text("cd_blbl", "BODYWEIGHT", lbl_st)
+                if day_opt is .Some(d) && d.bodyweight_x100 > 0 {
+                    v.text("cd_bv", "${heem.shared.format_bw_x100(d.bodyweight_x100)} lb", val_st)
+                } else {
+                    v.text("cd_bn", "No weigh-in logged.", muted_st)
+                }
+            }
+            serum.components.button(mut v, "cd_bbtn", "Log Weight", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .OpenWeightForDate(sel_date.clone()))
+        }
     }
 }
 
@@ -165,15 +424,15 @@ priv fn draw_hist_by_exercise(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>
     let sum_st = v.style(ui.Style { font: font_mono(12.0), color: .Some(p.accent) })
     let note_st = v.style(ui.Style { font: font_body(12.0), color: .Some(p.muted) })
     let f_st = v.style(field_style(p, p.border))
-    let row_off = v.style(serum.interactive_surface_style(p, p.raised, p.text, 8.0, 9.0))
-    let row_on = v.style(serum.interactive_surface_style(p, p.accent_soft, p.accent, 8.0, 9.0))
-    let row_on_t = v.style(ui.Style { font: font_mono(11.0), color: .Some(p.accent) })
+    let row_off = v.style(flat_list_row_style(p, ui.Color.clear(), p.text, 6.0, 9.0))
+    let row_on = v.style(flat_list_row_style(p, p.accent_soft, p.accent, 6.0, 9.0))
+    let row_on_t = v.style(ui.Style { font: font_mono(12.0), color: .Some(p.accent) })
 
     serum.components.card(mut v, "he_pick", "", "", p) { mut v =>
         let sspec = ui.FieldSpec {
             w: .Fill,
-            h: .Fixed(34.0),
-            font: .Some(font_body(12.0)),
+            h: .Fixed(38.0),
+            font: .Some(font_body(13.0)),
             style: f_st,
         }
         v.field("he_search", "Search exercises...", m.history_search, sspec) { move txt =>
@@ -183,19 +442,22 @@ priv fn draw_hist_by_exercise(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>
         if m.history_cat_open {
             draw_category_menu("he_cat_m", m.history_muscle, p, |val| Msg.SetHistoryMuscle(val.clone()), mut v)
         }
-        let shown: u64 = 0
-        for i in 0u64..m.exercises.len() {
-            if shown >= 8 { break }
-            let ex = m.exercises[i]
-            let mus_ok = m.history_muscle == "All" || ex.primary_muscle == m.history_muscle
-            let q_ok = heem.shared.contains_ci(ex.name, m.history_search)
-            if mus_ok && q_ok {
-                shown += 1
-                let active = ex.id == m.history_exercise_id
-                let eid = ex.id
-                v.row("hex_$i", ui.Box { w: .Fill, h: .Hug, style: if active { row_on } else { row_off } }) { mut v =>
-                    v.on_click(.SelectHistoryExercise(eid))
-                    v.text("hext_$i", ex.name, if active { row_on_t } else { note_st })
+        v.col("he_list", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+            let shown: u64 = 0
+            for i in 0u64..m.exercises.len() {
+                if shown >= 8 { break }
+                let ex = m.exercises[i]
+                let mus_ok = m.history_muscle == "All" || ex.primary_muscle == m.history_muscle
+                let q_ok = heem.shared.contains_ci(ex.name, m.history_search)
+                if mus_ok && q_ok {
+                    if shown > 0u64 { serum.hairline(mut v, "hexdiv_$i", p) }
+                    shown += 1
+                    let active = ex.id == m.history_exercise_id
+                    let eid = ex.id
+                    v.row("hex_$i", ui.Box { w: .Fill, h: .Hug, style: if active { row_on } else { row_off } }) { mut v =>
+                        v.on_click(.SelectHistoryExercise(eid))
+                        v.text("hext_$i", ex.name, if active { row_on_t } else { note_st })
+                    }
                 }
             }
         }
@@ -220,27 +482,30 @@ priv fn draw_hist_by_exercise(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>
     if prog.len() >= 1u64 {
         draw_exercise_progress_card(m, prog.view_of(), p, mut v)
     }
-    for i in 0u64..m.history_rounds.len() {
-        let r = m.history_rounds[i]
-        let tag_str = ""
-        for ti in 0u64..r.tags.len() {
-            if ti > 0 { tag_str.push(", ") }
-            tag_str.push(format_tag_label(r.tags[ti]))
-        }
-        serum.components.card(mut v, "hr_$i", "", "", p) { mut v =>
-            v.row("hrh_$i", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
-                v.text("hrd_$i", "Cycle ${r.cycle_number} · Day ${r.rel_day}", title_st)
-                v.space()
-                v.text("hrs_$i", r.summary, sum_st)
+    list_card(mut v, "hr_list_card", p) { mut v =>
+        for i in 0u64..m.history_rounds.len() {
+            if i > 0u64 { serum.hairline(mut v, "hrdiv_$i", p) }
+            let r = m.history_rounds[i]
+            let tag_str = ""
+            for ti in 0u64..r.tags.len() {
+                if ti > 0 { tag_str.push(", ") }
+                tag_str.push(format_tag_label(r.tags[ti]))
             }
-            if tag_str.len() > 0 {
-                v.text("hrt_$i", "Tags: $tag_str", lbl_st)
-            }
-            if r.substituted_for_name.len() > 0 {
-                v.text("hrsub_$i", "Subbed for ${r.substituted_for_name}", lbl_st)
-            }
-            if r.notes.len() > 0 {
-                v.text("hrn_$i", r.notes, note_st)
+            v.col("hr_$i", ui.Box { w: .Fill, h: .Hug, gap: 3.0, pad: ui.Insets.xy(4.0, 9.0) }) { mut v =>
+                v.row("hrh_$i", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                    v.text("hrd_$i", "Cycle ${r.cycle_number} · Day ${r.rel_day}", title_st)
+                    v.space()
+                    v.text("hrs_$i", r.summary, sum_st)
+                }
+                if tag_str.len() > 0 {
+                    v.text("hrt_$i", "Tags: $tag_str", lbl_st)
+                }
+                if r.substituted_for_name.len() > 0 {
+                    v.text("hrsub_$i", "Subbed for ${r.substituted_for_name}", lbl_st)
+                }
+                if r.notes.len() > 0 {
+                    v.text("hrn_$i", r.notes, note_st)
+                }
             }
         }
     }

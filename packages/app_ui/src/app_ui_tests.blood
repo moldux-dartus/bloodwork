@@ -6,7 +6,7 @@ priv fn sample_today_json() -> str {
 
 test "AppModel full Milestone 1 logging, offline queue, swap, settings, and headless render" {
     let m = AppModel.new("")
-    assert m.pending_cmds.len() == 12
+    assert m.pending_cmds.len() == 14
 
     // Hydrate cached Today + show_info via apply_init_state
     m.apply_init_state(InitStateDto {
@@ -384,10 +384,10 @@ test "Rest timer, wall-clock cardio sync, keep_screen_on, haptic, and back stack
     assert !m.ex_cat_open
     assert m.handle_back() // show_settings
     assert !m.show_settings
+    assert m.handle_back() // Swap (overlay closes before tab)
+    assert m.swap_card_idx == .None
     assert m.handle_back() // Cardio
     assert m.tab == .Training
-    assert m.handle_back() // Swap
-    assert m.swap_card_idx == .None
     assert !m.has_back_target()
     assert !m.handle_back()
 
@@ -585,7 +585,7 @@ test "Food tab: goals, quick add, search/select/log food, copy prev, back stack,
     let fd_json = r#"{"log_date":"2026-12-29","goal":{"calories":2400,"protein_x10":1800,"carbs_x10":2500,"fat_x10":750,"updated_at":1},"entries":[],"totals":{"log_date":"2026-12-29","calories":0,"protein_x10":0,"carbs_x10":0,"fat_x10":0,"entry_count":0}}"#
     apply_http_response(mut m, m.pending_food_day_id, true, 200, fd_json)
     let foods_json = r#"[{"id":1,"name":"Chicken Breast, Cooked","brand":"USDA","barcode":"","source":"usda","serving_label":"4 oz (113g)","serving_grams_x10":1134,"kcal_per_100g":165,"protein_x10_per_100g":310,"carbs_x10_per_100g":0,"fat_x10_per_100g":36,"use_count":0,"last_used_at":0}]"#
-    apply_http_response(mut m, m.pending_foods_id, true, 200, foods_json)
+    apply_http_response(mut m, m.pending_foods_cache_id, true, 200, foods_json)
     let s14_json = r#"{"end_date":"2026-12-29","days":[{"log_date":"2026-12-28","calories":2200,"protein_x10":1750,"carbs_x10":2300,"fat_x10":650,"entry_count":3},{"log_date":"2026-12-29","calories":2400,"protein_x10":1850,"carbs_x10":2500,"fat_x10":750,"entry_count":4}],"logged_days":2,"avg_calories":2300,"avg_protein_x10":1800,"avg_carbs_x10":2400,"avg_fat_x10":700,"total_calories":4600}"#
     apply_http_response(mut m, m.pending_food_14d_id, true, 200, s14_json)
 
@@ -1166,4 +1166,308 @@ test "Ad-hoc exercises append and remove; History Calendar renders and jumps to 
     assert m.tab == .Food && m.food_date == "2027-01-01"
     let _ = app_on(mut m, .OpenWeightForDate("2027-01-01"), ui.Cmds.new<Msg>())
     assert m.tab == .Weight && m.bw_date_text == "2027-01-01"
+}
+
+test "Expanded offline cache hydration, local food search/barcode fallback, Today edit persistence, and outbox-first sync" {
+    let ex_json = r#"[{"id":77,"slug":"curl","name":"Cable Curl","primary_muscle":"Biceps","equipment_note":"","default_load_mode":0,"custom_notes":"","custom_video_url":""}]"#
+    let prog_json = r#"[{"id":1,"slug":"gbr","name":"Generic Bulking Routine","author":"Lyle McDonald","cycle_days":7,"repeatable":true,"allow_block_reorder":false,"overview":"Upper/Lower","default_rest_min":120,"default_rest_max":180}]"#
+    let proto_json = r#"[{"id":5,"slug":"zone2-bike","name":"Zone 2 Bike","kind":"zone2","description":"Easy ride","phases_json":"[{\"kind\":\"steady\",\"label\":\"Ride\",\"duration_sec\":1800,\"hint\":\"Easy\"}]","is_builtin":true}]"#
+    let foods_json = r#"[{"id":1,"name":"Greek Yogurt","brand":"Fage","barcode":"0689544080305","source":"custom","serving_label":"170g","serving_grams_x10":1700,"kcal_per_100g":90,"protein_x10_per_100g":100,"carbs_x10_per_100g":35,"fat_x10_per_100g":50,"use_count":3,"last_used_at":1,"is_pinned":true},{"id":2,"name":"Rolled Oats","brand":"Quaker","barcode":"0030000010402","source":"custom","serving_label":"40g","serving_grams_x10":400,"kcal_per_100g":375,"protein_x10_per_100g":125,"carbs_x10_per_100g":675,"fat_x10_per_100g":75,"use_count":2,"last_used_at":1,"is_pinned":false}]"#
+    let rec_json = r#"[{"id":9,"name":"Protein Oats","servings_x10":10,"total_grams_x10":0,"calories":0,"protein_x10":0,"carbs_x10":0,"fat_x10":0,"items":[],"use_count":0}]"#
+    let cal_json = r#"{"month":"2027-01","month_label":"January 2027","workout_count":2,"cardio_total_min":45,"avg_calories":2200,"days":[]}"#
+    let rw_json = r#"[{"workout_log_id":12,"run_id":1,"rel_day":1,"cycle_number":1,"title":"Lower A","completed_at":100,"logged_exercises":6,"total_exercises":6,"tags":[],"notes":""}]"#
+    let cl_json = r#"[{"id":3,"run_id":1,"rel_day":1,"cycle_number":1,"protocol_id":0,"protocol_name":"Bike","kind":"zone2","modality":"Bike","duration_sec":1800,"phases_json":"[]","completed_at":100,"notes":""}]"#
+
+    let m = AppModel.new("")
+    m.apply_init_state(InitStateDto {
+        seed: "off1",
+        server_url: "http://heem.local:8083",
+        cached_today_json: sample_today_json(),
+        today_date: "2027-01-02",
+        cached_exercises_json: ex_json,
+        cached_programs_json: prog_json,
+        cached_cardio_protos_json: proto_json,
+        cached_foods_json: foods_json,
+        cached_recipes_json: rec_json,
+        cached_calendar_json: cal_json,
+        cached_recent_workouts_json: rw_json,
+        cached_cardio_logs_json: cl_json,
+    })
+
+    assert m.exercises.len() == 1 && m.exercises[0].name == "Cable Curl"
+    assert m.programs.len() == 1 && m.programs[0].slug == "gbr"
+    assert m.cardio_protocols.len() == 1 && m.cardio_phases.len() == 1
+    assert m.cached_foods.len() == 2 && m.food_results.len() == 2
+    assert m.food_recipes.len() == 1 && m.food_recipes[0].name == "Protein Oats"
+    assert m.calendar_data.month == "2027-01" && m.calendar_data.workout_count == 2
+    assert m.recent_workouts.len() == 1 && m.recent_workouts[0].workout_log_id == 12
+    assert m.cardio_logs.len() == 1 && m.cardio_logs[0].protocol_name == "Bike"
+
+    // 1. Instant local food search filtering & offline barcode fallback
+    let _ = app_on(mut m, .SetFoodSearch("fage"), ui.Cmds.new<Msg>())
+    assert m.food_results.len() == 1 && m.food_results[0].name == "Greek Yogurt"
+    let _ = app_on(mut m, .SetFoodSearch(""), ui.Cmds.new<Msg>())
+    assert m.food_results.len() == 2
+
+    apply_scan_result(mut m, r#"{"kind":"barcode","barcode":"0689544080305"}"#)
+    let bc_req = m.pending_barcode_id
+    assert bc_req > 0
+    apply_http_response(mut m, bc_req, false, 0, "")
+    assert m.food_selected is .Some(f) && f.name == "Greek Yogurt"
+    assert m.food_scan_note == "Found in offline cache"
+
+    // 2. Offline workout edits persist to STORAGE_KEY_CACHED_TODAY and rehydrate cleanly
+    m.pending_cmds = []
+    m.outbox = []
+    m.inflight_mut_req_id = 0
+    let _ = app_on(mut m, .SetWeight(0, 0, "235"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .ToggleSet(0, 0), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .AddAdhocExercise(77), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .ToggleTag("fatigued"), ui.Cmds.new<Msg>())
+    let latest_today_json = ""
+    for c in m.pending_cmds {
+        if c.kind == "save_storage" && c.target == STORAGE_KEY_CACHED_TODAY {
+            latest_today_json = c.body.clone()
+        }
+    }
+    assert latest_today_json.len() > 0u64
+
+    let m2 = AppModel.new("")
+    m2.apply_init_state(InitStateDto {
+        seed: "off2",
+        server_url: "http://heem.local:8083",
+        cached_today_json: latest_today_json,
+        outbox_json: std.json.encode(m.outbox),
+        today_date: "2027-01-02",
+    })
+    assert m2.cards.len() == 2
+    assert m2.cards[0].sets[0].weight_text == "235" && m2.cards[0].sets[0].completed
+    assert m2.cards[1].prescription_id == 0 && m2.cards[1].exercise_name == "Cable Curl"
+    assert m2.workout_tags.len() == 1 && m2.workout_tags[0] == "fatigued"
+
+    // 3. Outbox-before-sync ordering: cold start with queued outbox sends ONLY the head mutation first
+    assert m2.drain_followup == .FullSync
+    assert m2.pending_cmds.len() == 1 && m2.inflight_mut_req_id > 0
+
+    // Stale in-flight /api/today must NOT clobber local unsynced cards while outbox is non-empty
+    m2.pending_today_id = 555
+    apply_http_response(mut m2, 555, true, 200, sample_today_json())
+    assert m2.cards.len() == 2 && m2.cards[0].sets[0].weight_text == "235"
+
+    // Draining the last queued mutation triggers enqueue_initial_sync
+    m2.pending_cmds = []
+    while m2.outbox.len() > 0u64 {
+        let rid = m2.inflight_mut_req_id
+        assert rid > 0
+        apply_http_response(mut m2, rid, true, 200, "{}")
+    }
+    assert m2.drain_followup == .None
+    let saw_today_get = false
+    for c in m2.pending_cmds {
+        if c.kind == "http_req" && c.method == "GET" && c.target == "/api/today" {
+            saw_today_get = true
+        }
+    }
+    assert saw_today_get
+}
+
+test "pass b: drain followup merges monotonically and fires on 4xx" {
+    assert merge_followup(.None, .ReloadMutations) == .ReloadMutations
+    assert merge_followup(.ReloadMutations, .FullSync) == .FullSync
+    assert merge_followup(.FullSync, .ReloadMutations) == .FullSync
+    assert merge_followup(.FullSync, .None) == .FullSync
+
+    let m = AppModel.new_uninitialized()
+    m.apply_init_state(InitStateDto {
+        seed: "pb1",
+        server_url: "http://heem.local:8083",
+        today_date: "2027-01-02",
+        cached_today_json: sample_today_json(),
+    })
+    m.pending_cmds = []
+    let _ = app_on(mut m, .FinishWorkout, ui.Cmds.new<Msg>())
+    assert m.outbox.len() == 1u64
+    let rid = m.inflight_mut_req_id
+    m.pending_cmds = []
+    m.drain_followup = .FullSync
+    apply_http_response(mut m, rid, true, 400, "{\"error\":\"bad\"}")
+    assert m.outbox.len() == 0u64
+    assert m.drain_followup == .None
+    let saw_health = for c in m.pending_cmds {
+        if c.kind == "http_req" && c.target == "/api/health" { break true }
+    } else {
+        false
+    }
+    assert saw_health
+}
+
+test "pass b: outbox coalescing stops at barriers" {
+    let m = AppModel.new_uninitialized()
+    m.apply_init_state(InitStateDto {
+        seed: "pb2",
+        server_url: "http://heem.local:8083",
+        today_date: "2027-01-02",
+        cached_today_json: sample_today_json(),
+    })
+    // Make first mutation inflight, then queue a session edit, a complete-day barrier, then another session edit.
+    let _ = app_on(mut m, .ToggleSet(0, 0), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .StepReps(0, 0, 1), ui.Cmds.new<Msg>())
+    assert m.outbox.len() == 2u64
+    let _ = app_on(mut m, .FinishWorkout, ui.Cmds.new<Msg>())
+    assert m.outbox.len() == 3u64
+    let _ = app_on(mut m, .StepReps(0, 0, 1), ui.Cmds.new<Msg>())
+    // Must NOT coalesce across the FinishWorkout barrier.
+    assert m.outbox.len() == 4u64
+}
+
+test "pass b: temp ids never collide across restarts and cancel queued posts" {
+    let m = AppModel.new_uninitialized()
+    m.apply_init_state(InitStateDto {
+        seed: "pb3",
+        server_url: "http://heem.local:8083",
+        today_date: "2027-01-02",
+        cached_bodyweight_json: "[{\"id\":-7,\"measured_date\":\"2027-01-01\",\"weight_x100\":18000,\"recorded_at\":0,\"notes\":\"\"}]",
+    })
+    assert m.next_temp_id == -8
+
+    // Queue an inflight dummy mutation first so the quick food POST stays pending (not inflight).
+    let _ = app_on(mut m, .SaveFoodGoals, ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SetFoodQuickName("Banana"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SetFoodQuickKcal("105"), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SubmitFoodQuick, ui.Cmds.new<Msg>())
+    assert m.food_entries.len() == 1u64
+    let tid = m.food_entries[0].id
+    assert tid == -8
+    assert m.outbox.len() == 2u64
+
+    // Delete queued temp food entry cancels the pending POST before it ever fires.
+    let _ = app_on(mut m, .DeleteFoodLog(tid), ui.Cmds.new<Msg>())
+    assert m.food_entries.len() == 0u64
+    assert m.outbox.len() == 1u64
+}
+
+test "pass b: step food log qty is symmetric and patches queued post" {
+    let m = AppModel.new_uninitialized()
+    m.apply_init_state(InitStateDto {
+        seed: "pb4",
+        server_url: "http://heem.local:8083",
+        today_date: "2027-01-02",
+        cached_foods_json: "[{\"id\":11,\"name\":\"Eggs\",\"brand\":\"\",\"barcode\":\"\",\"source\":\"custom\",\"serving_label\":\"1 egg\",\"serving_grams_x10\":500,\"kcal_per_100g\":140,\"protein_x10_per_100g\":120,\"carbs_x10_per_100g\":10,\"fat_x10_per_100g\":100,\"use_count\":0,\"last_used_at\":0,\"is_pinned\":false}]",
+    })
+    // Hold outbox head with goals mutation so SubmitFoodLog stays queued (patchable).
+    let _ = app_on(mut m, .SaveFoodGoals, ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SelectFoodItem(11), ui.Cmds.new<Msg>())
+    let _ = app_on(mut m, .SubmitFoodLog, ui.Cmds.new<Msg>())
+    assert m.food_entries.len() == 1u64
+    let eid = m.food_entries[0].id
+    assert m.food_entries[0].quantity_x10 == 10
+    let _ = app_on(mut m, .StepFoodLogQty(eid, -1), ui.Cmds.new<Msg>())
+    assert m.food_entries[0].quantity_x10 == 5
+    let _ = app_on(mut m, .StepFoodLogQty(eid, 1), ui.Cmds.new<Msg>())
+    assert m.food_entries[0].quantity_x10 == 10
+    let _ = app_on(mut m, .StepFoodLogQty(eid, 1), ui.Cmds.new<Msg>())
+    assert m.food_entries[0].quantity_x10 == 20
+    let patched = std.json.decode<heem.shared.AddFoodLogReqDto>(m.outbox[1].body) ?? heem.shared.AddFoodLogReqDto { food_name: "" }
+    assert patched.quantity_x10 == 20
+}
+
+test "pass b: handle_back closes overlays before switching tabs" {
+    let m = AppModel.new_uninitialized()
+    m.tab = .Programs
+    m.show_new_ex = true
+    assert m.handle_back()
+    assert !m.show_new_ex
+    assert m.tab == .Programs
+
+    m.editing_exercise = .Some(heem.shared.ExerciseDetailDto {
+        exercise: heem.shared.ExerciseDto { id: 1, slug: "sq", name: "Squat", primary_muscle: "Quads", equipment_note: "", default_load_mode: 0, custom_notes: "", custom_video_url: "" },
+        links: [],
+        program_notes: [],
+    })
+    assert m.handle_back()
+    assert m.editing_exercise.is_none()
+    assert m.tab == .Programs
+
+    assert m.handle_back()
+    assert m.tab == .Training
+}
+
+test "pass b: unmatched http error never flips offline" {
+    let m = AppModel.new_uninitialized()
+    m.apply_init_state(InitStateDto {
+        seed: "pb6",
+        server_url: "http://heem.local:8083",
+        today_date: "2027-01-02",
+        cached_today_json: sample_today_json(),
+    })
+    m.sync_status = .Synced
+    apply_http_response(mut m, 999999, false, 0, "")
+    assert m.sync_status == .Synced
+    // Known pending GET returning 404 also does not mark offline.
+    m.pending_ex_detail_id = 777
+    apply_http_response(mut m, 777, true, 404, "{\"error\":\"missing\"}")
+    assert m.sync_status == .Synced
+}
+
+test "property: offline/online outbox preserves invariants" {
+    verify.property(verify.TrialOptions { seed: 31415u64, trials: 120u64, name: "outbox_invariants" }) { mut t =>
+        let m = AppModel.new_uninitialized()
+        m.apply_init_state(InitStateDto {
+            seed: "prop",
+            server_url: "http://heem.local:8083",
+            today_date: "2027-01-02",
+            cached_today_json: sample_today_json(),
+        })
+        let steps = t.pick(12) + 4
+        for _ in 0..steps {
+            let op = t.pick(6)
+            if op == 0 {
+                let _ = app_on(mut m, .ToggleSet(0, 0), ui.Cmds.new<Msg>())
+            } else if op == 1 {
+                let _ = app_on(mut m, .StepReps(0, 0, 1), ui.Cmds.new<Msg>())
+            } else if op == 2 {
+                let _ = app_on(mut m, .FinishWorkout, ui.Cmds.new<Msg>())
+            } else if op == 3 && m.inflight_mut_req_id != 0 {
+                let rid = m.inflight_mut_req_id
+                apply_http_response(mut m, rid, true, 200, "{}")
+            } else if op == 4 && m.inflight_mut_req_id != 0 {
+                let rid = m.inflight_mut_req_id
+                apply_http_response(mut m, rid, true, 400, "{}")
+            } else if op == 5 {
+                let _ = app_on(mut m, .Refresh, ui.Cmds.new<Msg>())
+            }
+            if m.outbox.len() == 0u64 && m.inflight_mut_req_id != 0 {
+                return false
+            }
+            if m.next_temp_id >= 0 {
+                return false
+            }
+        }
+        true
+    }
+}
+
+test "pass c: apply_clock_sync rolls midnight dates and refreshes food" {
+    let m = AppModel.new_uninitialized()
+    m.apply_init_state(InitStateDto {
+        seed: "pc1",
+        server_url: "http://heem.local:8083",
+        today_date: "2027-01-01",
+        now_time: "23:55",
+    })
+    m.food_entries = [heem.shared.FoodLogEntryDto { id: 1, log_date: "2027-01-01", food_name: "Steak", calories: 500 }]
+    m.pending_cmds = []
+    m.apply_clock_sync("2027-01-02", "00:05", 5_000_000_000u64)
+    assert m.bw_today_date == "2027-01-02"
+    assert m.bw_date_text == "2027-01-02"
+    assert m.food_date == "2027-01-02"
+    assert m.food_entries.len() == 0u64
+    assert m.now_time == "00:05"
+    assert m.calendar_selected_date == "2027-01-02"
+    let saw_food_refresh = for c in m.pending_cmds {
+        if c.kind == "http_req" && c.target == "/api/nutrition/day?date=2027-01-02" { break true }
+    } else {
+        false
+    }
+    assert saw_food_refresh
 }

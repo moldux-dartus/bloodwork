@@ -464,10 +464,18 @@ priv fn parse_serving_line(raw_line: str) -> (str, i64) {
     let low = ascii_lower_str(line)
     let after = if low.contains("serving size") {
         let bytes: [u8] = low
+        let needle: [u8] = "serving size"
         let pos: u64 = 0u64
-        while pos + 12u64 <= bytes.len() {
-            if low[pos..pos + 12u64] == "serving size" {
-                pos += 12u64
+        while pos + needle.len() <= bytes.len() {
+            let matched = for k in 0u64..needle.len() {
+                if bytes[pos + k] != needle[k] {
+                    break false
+                }
+            } else {
+                true
+            }
+            if matched {
+                pos += needle.len()
                 break
             }
             pos += 1u64
@@ -475,7 +483,12 @@ priv fn parse_serving_line(raw_line: str) -> (str, i64) {
         while pos < bytes.len() && (bytes[pos] == 58u8 || bytes[pos] == 32u8 || bytes[pos] == 45u8) {
             pos += 1u64
         }
-        if pos < line.len() { line[pos..line.len()].trim() } else { line }
+        if pos < line.len() {
+            let safe_pos = line.floor_char_boundary(pos)
+            line[safe_pos..line.len()].trim()
+        } else {
+            line
+        }
     } else {
         line
     }
@@ -513,14 +526,39 @@ priv fn parse_kcal_from_str(s: str) -> Option<i64> {
     if ns.len() == 0u64 { return .None }
     let x10 = parse_x10(ns)
     let k = (x10 + 5) / 10
-    if k > 0 && k <= 20000 { .Some(k) } else { .None }
+    if k >= 0 && k <= 20000 { .Some(k) } else { .None }
+}
+
+priv fn extract_non_pct_number_str(s: str) -> str {
+    let bytes: [u8] = s
+    let n = bytes.len()
+    let i: u64 = 0u64
+    while i < n {
+        if bytes[i] >= 48u8 && bytes[i] <= 57u8 {
+            let start = i
+            let saw_dot = false
+            while i < n && ((bytes[i] >= 48u8 && bytes[i] <= 57u8) || (!saw_dot && bytes[i] == 46u8)) {
+                if bytes[i] == 46u8 { saw_dot = true }
+                i += 1u64
+            }
+            let j = i
+            while j < n && bytes[j] == 32u8 { j += 1u64 }
+            if j < n && bytes[j] == 37u8 {
+                i = j + 1u64
+                continue
+            }
+            return s[start..i].clone()
+        }
+        i += 1u64
+    }
+    ""
 }
 
 priv fn parse_macro_from_line_or_next(line: str, next_line: str) -> Option<i64> {
     if extract_grams_x10(line) is .Some(gx) {
         return .Some(gx)
     }
-    let ns = extract_first_number_str(line)
+    let ns = extract_non_pct_number_str(line)
     if ns.len() > 0u64 {
         return .Some(parse_x10(ns))
     }
@@ -528,7 +566,7 @@ priv fn parse_macro_from_line_or_next(line: str, next_line: str) -> Option<i64> 
         if extract_grams_x10(next_line) is .Some(gx) {
             return .Some(gx)
         }
-        let n2 = extract_first_number_str(next_line)
+        let n2 = extract_non_pct_number_str(next_line)
         if n2.len() > 0u64 {
             return .Some(parse_x10(n2))
         }
@@ -580,7 +618,7 @@ pub fn parse_nutrition_label_text(raw: str, barcode: str) -> ScanLabelResDto {
             }
         }
 
-        if !have_kcal && low.contains("calories") && !low.contains("from fat") && !low.contains("daily") {
+        if !have_kcal && low.contains("calories") && !low.contains("from fat") && !low.contains("daily") && !low.contains("a day") && !low.contains("2,000") && !low.contains("2000") {
             if parse_kcal_from_str(line) is .Some(k) {
                 calories = k
                 have_kcal = true
@@ -638,12 +676,12 @@ pub fn parse_nutrition_label_text(raw: str, barcode: str) -> ScanLabelResDto {
 pub struct UpdateFoodLogReqDto {
     pub logged_time: str = "",
     pub food_name: str = "",
-    pub quantity_x10: i64 = 0,
+    pub quantity_x10: Option<i64> = .None,
     pub unit_mode: str = "",
-    pub calories: i64 = 0,
-    pub protein_x10: i64 = 0,
-    pub carbs_x10: i64 = 0,
-    pub fat_x10: i64 = 0,
+    pub calories: Option<i64> = .None,
+    pub protein_x10: Option<i64> = .None,
+    pub carbs_x10: Option<i64> = .None,
+    pub fat_x10: Option<i64> = .None,
 }
 
 @derive(Eq, Show, std.Json)
@@ -814,7 +852,7 @@ pub fn scale_recipe_portion(rec: FoodRecipeDto, quantity_x10: i64, unit_mode: st
             (grams, kcal, prot, carb, fat)
         }
         _ => {
-            let grams = (rec.total_grams_x10 * quantity_x10 + denom_srv / 2) / denom_srv
+            let grams = (total_g * quantity_x10 + denom_srv / 2) / denom_srv
             let kcal = (rec.calories * quantity_x10 + denom_srv / 2) / denom_srv
             let prot = (rec.protein_x10 * quantity_x10 + denom_srv / 2) / denom_srv
             let carb = (rec.carbs_x10 * quantity_x10 + denom_srv / 2) / denom_srv

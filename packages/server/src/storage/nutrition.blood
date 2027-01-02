@@ -210,7 +210,7 @@ pub fn search_foods(
     raw_query: str,
     limit_n: i64,
 ) -> Vec<heem.shared.FoodItemDto> needs { sql.Db } fails { sql.Error } {
-    let lim: i64 = if limit_n > 0 && limit_n <= 100 { limit_n } else { 30 }
+    let lim: i64 = if limit_n > 0 && limit_n <= 250 { limit_n } else { 30 }
     let q = raw_query.trim()
     if q.len() == 0u64 {
         let rows = sql"SELECT id, name, brand, barcode, source, serving_label, serving_grams_x10, kcal_per_100g, protein_x10_per_100g, carbs_x10_per_100g, fat_x10_per_100g, use_count, last_used_at, is_pinned FROM food_items ORDER BY is_pinned DESC, last_used_at DESC, use_count DESC, name ASC LIMIT $lim".query_as<FoodItemRow>()?
@@ -274,12 +274,15 @@ pub fn create_food_item(
     sql.tx_write<heem.shared.FoodItemDto>({ mut tx: sql.Tx =>
         provide { sql.InTx(tx.id()) } {
             if req.mutation_id.len() > 0u64 {
-                let seen = sql"SELECT mutation_id FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
-                if seen.is_some() {
+                let seen_resp = sql"SELECT response_json FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
+                if seen_resp is .Some(raw) {
+                    if raw.len() > 0u64 {
+                        let cached: Option<heem.shared.FoodItemDto> = try { .Some(std.json.decode<heem.shared.FoodItemDto>(raw)?) } catch { std.json.Bad { .. } => .None }
+                        if cached is .Some(dto) { return dto }
+                    }
                     let existing = sql"SELECT id, name, brand, barcode, source, serving_label, serving_grams_x10, kcal_per_100g, protein_x10_per_100g, carbs_x10_per_100g, fat_x10_per_100g, use_count, last_used_at, is_pinned FROM food_items WHERE name = $name AND brand = $brand ORDER BY id DESC LIMIT 1".query_opt<FoodItemRow>()?
                     if existing is .Some(r) { return r.to_dto() }
-                } else {
-                    let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES(${req.mutation_id}, 'create_food', $ts)".exec()?
+                    fail sql.Error.NotFound
                 }
             }
             let row = insert_food_row(InsertFoodSpec {
@@ -294,7 +297,12 @@ pub fn create_food_item(
                 carbs_x10_per_100g: c_100,
                 fat_x10_per_100g: f_100,
             })?
-            row.to_dto()
+            let dto = row.to_dto()
+            if req.mutation_id.len() > 0u64 {
+                let rjson = std.json.encode(dto)
+                let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at, response_json) VALUES(${req.mutation_id}, 'create_food', $ts, $rjson)".exec()?
+            }
+            dto
         }
     })?
 }
@@ -380,12 +388,15 @@ pub fn add_food_log(
     sql.tx_write<heem.shared.FoodLogEntryDto>({ mut tx: sql.Tx =>
         provide { sql.InTx(tx.id()) } {
             if req.mutation_id.len() > 0u64 {
-                let seen = sql"SELECT mutation_id FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
-                if seen.is_some() {
+                let seen_resp = sql"SELECT response_json FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
+                if seen_resp is .Some(raw) {
+                    if raw.len() > 0u64 {
+                        let cached: Option<heem.shared.FoodLogEntryDto> = try { .Some(std.json.decode<heem.shared.FoodLogEntryDto>(raw)?) } catch { std.json.Bad { .. } => .None }
+                        if cached is .Some(dto) { return dto }
+                    }
                     let prev = sql"SELECT id, log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at, cluster_id, cluster_name FROM food_log_entries WHERE log_date = $log_date ORDER BY id DESC LIMIT 1".query_opt<FoodLogRow>()?
                     if prev is .Some(r) { return r.to_dto() }
-                } else {
-                    let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES(${req.mutation_id}, 'add_food_log', $ts)".exec()?
+                    fail sql.Error.NotFound
                 }
             }
 
@@ -421,7 +432,12 @@ pub fn add_food_log(
             }
 
             let row = sql"INSERT INTO food_log_entries(log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at, cluster_id, cluster_name) VALUES($log_date, $logged_time, $food_id, $food_name, $brand, $qty_x10, $unit_mode, $grams_x10, $kcal, $prot, $carb, $fat, $notes, $ts, ${req.cluster_id}, ${req.cluster_name}) RETURNING id, log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at, cluster_id, cluster_name".returning_one<FoodLogRow>()?
-            row.to_dto()
+            let dto = row.to_dto()
+            if req.mutation_id.len() > 0u64 {
+                let rjson = std.json.encode(dto)
+                let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at, response_json) VALUES(${req.mutation_id}, 'add_food_log', $ts, $rjson)".exec()?
+            }
+            dto
         }
     })?
 }
@@ -581,31 +597,35 @@ pub fn upsert_external_food(spec: ExternalFoodSpec) -> heem.shared.FoodItemDto n
     if name.len() == 0u64 { fail sql.Error.Usage }
     let brand = spec.brand.trim()
     let barcode = heem.shared.normalize_barcode(spec.barcode)
-    if barcode.len() > 0u64 {
-        if find_food_by_barcode(barcode)? is .Some(existing) {
-            return existing
-        }
-    }
     let source = if spec.source.trim().len() > 0u64 { spec.source.trim() } else { "openfoodfacts" }
-    let by_name = sql"SELECT id, name, brand, barcode, source, serving_label, serving_grams_x10, kcal_per_100g, protein_x10_per_100g, carbs_x10_per_100g, fat_x10_per_100g, use_count, last_used_at, is_pinned FROM food_items WHERE name = $name AND brand = $brand AND source = $source LIMIT 1".query_opt<FoodItemRow>()?
-    if by_name is .Some(r) {
-        return r.to_dto()
-    }
     let sg = if spec.serving_grams_x10 > 0 { spec.serving_grams_x10 } else { 1000 }
     let sl = if spec.serving_label.trim().len() > 0u64 { spec.serving_label.trim() } else { "100 g" }
-    let row = insert_food_row(InsertFoodSpec {
-        name,
-        brand,
-        barcode,
-        source,
-        serving_label: sl,
-        serving_grams_x10: sg,
-        kcal_per_100g: spec.kcal_per_100g,
-        protein_x10_per_100g: spec.protein_x10_per_100g,
-        carbs_x10_per_100g: spec.carbs_x10_per_100g,
-        fat_x10_per_100g: spec.fat_x10_per_100g,
+    sql.tx_write<heem.shared.FoodItemDto>({ mut tx: sql.Tx =>
+        provide { sql.InTx(tx.id()) } {
+            if barcode.len() > 0u64 {
+                if find_food_by_barcode(barcode)? is .Some(existing) {
+                    return existing
+                }
+            }
+            let by_name = sql"SELECT id, name, brand, barcode, source, serving_label, serving_grams_x10, kcal_per_100g, protein_x10_per_100g, carbs_x10_per_100g, fat_x10_per_100g, use_count, last_used_at, is_pinned FROM food_items WHERE name = $name AND brand = $brand AND source = $source LIMIT 1".query_opt<FoodItemRow>()?
+            if by_name is .Some(r) {
+                return r.to_dto()
+            }
+            let row = insert_food_row(InsertFoodSpec {
+                name,
+                brand,
+                barcode,
+                source,
+                serving_label: sl,
+                serving_grams_x10: sg,
+                kcal_per_100g: spec.kcal_per_100g,
+                protein_x10_per_100g: spec.protein_x10_per_100g,
+                carbs_x10_per_100g: spec.carbs_x10_per_100g,
+                fat_x10_per_100g: spec.fat_x10_per_100g,
+            })?
+            row.to_dto()
+        }
     })?
-    row.to_dto()
 }
 
 pub fn toggle_food_pin(food_id: i64) -> Option<heem.shared.FoodItemDto> needs { sql.Db } fails { sql.Error } {
@@ -624,26 +644,36 @@ pub fn update_food_log(
     let .Some(cur) = existing_opt else { return .None }
     let logged_time = if req.logged_time.trim().len() > 0u64 { req.logged_time.trim() } else { cur.logged_time }
     let food_name = if req.food_name.trim().len() > 0u64 { req.food_name.trim() } else { cur.food_name }
-    let qty_x10 = if req.quantity_x10 > 0 { req.quantity_x10 } else { cur.quantity_x10 }
+    let qty_x10 = match req.quantity_x10 {
+        .Some(q) => if q > 0 { q } else { cur.quantity_x10 },
+        .None => cur.quantity_x10,
+    }
     let unit_mode = if req.unit_mode.trim().len() > 0u64 { req.unit_mode.trim() } else { cur.unit_mode }
     let grams_x10 = cur.grams_x10
-    let kcal = if req.calories >= 0 { req.calories } else { cur.calories }
-    let prot = if req.protein_x10 >= 0 { req.protein_x10 } else { cur.protein_x10 }
-    let carb = if req.carbs_x10 >= 0 { req.carbs_x10 } else { cur.carbs_x10 }
-    let fat = if req.fat_x10 >= 0 { req.fat_x10 } else { cur.fat_x10 }
+    let kcal = cur.calories
+    let prot = cur.protein_x10
+    let carb = cur.carbs_x10
+    let fat = cur.fat_x10
 
-    if cur.food_id > 0 && req.quantity_x10 > 0 {
+    let explicit_macros = req.calories.is_some() || req.protein_x10.is_some() || req.carbs_x10.is_some() || req.fat_x10.is_some()
+    if cur.food_id > 0 && req.quantity_x10 is .Some(rq) && rq > 0 {
         let frow = sql"SELECT id, name, brand, barcode, source, serving_label, serving_grams_x10, kcal_per_100g, protein_x10_per_100g, carbs_x10_per_100g, fat_x10_per_100g, use_count, last_used_at, is_pinned FROM food_items WHERE id = ${cur.food_id}".query_opt<FoodItemRow>()?
         if frow is .Some(fr) {
             let fdto = fr.to_dto()
             grams_x10 = heem.shared.compute_grams_x10(fdto, qty_x10, unit_mode)
-            let (sk, sp, sc, sf) = heem.shared.scale_food_macros(fdto, grams_x10)
-            kcal = sk
-            prot = sp
-            carb = sc
-            fat = sf
+            if !explicit_macros {
+                let (sk, sp, sc, sf) = heem.shared.scale_food_macros(fdto, grams_x10)
+                kcal = sk
+                prot = sp
+                carb = sc
+                fat = sf
+            }
         }
     }
+    if req.calories is .Some(v) && v >= 0 { kcal = v }
+    if req.protein_x10 is .Some(v) && v >= 0 { prot = v }
+    if req.carbs_x10 is .Some(v) && v >= 0 { carb = v }
+    if req.fat_x10 is .Some(v) && v >= 0 { fat = v }
     let updated = sql"UPDATE food_log_entries SET logged_time = $logged_time, food_name = $food_name, quantity_x10 = $qty_x10, unit_mode = $unit_mode, grams_x10 = $grams_x10, calories = $kcal, protein_x10 = $prot, carbs_x10 = $carb, fat_x10 = $fat WHERE id = $entry_id RETURNING id, log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at, cluster_id, cluster_name".returning_one<FoodLogRow>()?
     .Some(updated.to_dto())
 }
@@ -675,10 +705,24 @@ pub fn copy_food_items(
             }
             let src_rows = sql"SELECT id, log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at, cluster_id, cluster_name FROM food_log_entries WHERE log_date = $from_d ORDER BY logged_time ASC, id ASC".query_as<FoodLogRow>()?
             let filter_ids = req.entry_ids.len() > 0u64
+            let copy_seq = sql"SELECT COALESCE(MAX(id), 0) + 1 FROM food_log_entries".scalar<i64>()?
+            let cluster_remap: Map<str, str> = Map.new()
             let copied: i64 = 0
             for r in src_rows {
                 if filter_ids && !contains_id(req.entry_ids.view_of(), r.id) { continue }
-                let next_cid = if r.cluster_id.len() > 0u64 { "${r.cluster_id}_cp_$ts" } else { "" }
+                let next_cid = if r.cluster_id.len() > 0u64 {
+                    match cluster_remap.lookup(r.cluster_id) {
+                        .Some(existing_cid) => existing_cid,
+                        .None => {
+                            let fresh = "${r.cluster_id}_cp_${ts}_${copy_seq}"
+                            copy_seq += 1
+                            cluster_remap.insert(r.cluster_id.clone(), fresh.clone())
+                            fresh
+                        }
+                    }
+                } else {
+                    ""
+                }
                 let _ = sql"INSERT INTO food_log_entries(log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at, cluster_id, cluster_name) VALUES($to_d, ${r.logged_time}, ${r.food_id}, ${r.food_name}, ${r.brand}, ${r.quantity_x10}, ${r.unit_mode}, ${r.grams_x10}, ${r.calories}, ${r.protein_x10}, ${r.carbs_x10}, ${r.fat_x10}, ${r.notes}, $ts, $next_cid, ${r.cluster_name})".exec()?
                 copied += 1
             }
@@ -795,12 +839,15 @@ pub fn create_food_recipe(
     sql.tx_write<heem.shared.FoodRecipeDto>({ mut tx: sql.Tx =>
         provide { sql.InTx(tx.id()) } {
             if req.mutation_id.len() > 0u64 {
-                let seen = sql"SELECT mutation_id FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
-                if seen.is_some() {
+                let seen_resp = sql"SELECT response_json FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
+                if seen_resp is .Some(raw) {
+                    if raw.len() > 0u64 {
+                        let cached: Option<heem.shared.FoodRecipeDto> = try { .Some(std.json.decode<heem.shared.FoodRecipeDto>(raw)?) } catch { std.json.Bad { .. } => .None }
+                        if cached is .Some(dto) { return dto }
+                    }
                     let prev = sql"SELECT id, name, servings_x10, total_grams_x10, calories, protein_x10, carbs_x10, fat_x10, use_count, last_used_at FROM food_recipes WHERE name = $name ORDER BY id DESC LIMIT 1".query_opt<FoodRecipeRow>()?
                     if prev is .Some(pr) { return recipe_row_to_dto(pr)? }
-                } else {
-                    let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES(${req.mutation_id}, 'create_recipe', $ts)".exec()?
+                    fail sql.Error.NotFound
                 }
             }
 
@@ -810,7 +857,12 @@ pub fn create_food_recipe(
             for ri in resolved {
                 let _ = sql"INSERT INTO food_recipe_items(recipe_id, food_id, food_name, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10) VALUES(${r_row.id}, ${ri.food_id}, ${ri.food_name}, ${ri.quantity_x10}, ${ri.unit_mode}, ${ri.grams_x10}, ${ri.calories}, ${ri.protein_x10}, ${ri.carbs_x10}, ${ri.fat_x10})".exec()?
             }
-            recipe_row_to_dto(r_row)?
+            let dto = recipe_row_to_dto(r_row)?
+            if req.mutation_id.len() > 0u64 {
+                let rjson = std.json.encode(dto)
+                let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at, response_json) VALUES(${req.mutation_id}, 'create_recipe', $ts, $rjson)".exec()?
+            }
+            dto
         }
     })?
 }
@@ -877,8 +929,12 @@ pub fn log_food_recipe(
     sql.tx_write<Option<Vec<heem.shared.FoodLogEntryDto>>>({ mut tx: sql.Tx =>
         provide { sql.InTx(tx.id()) } {
             if req.mutation_id.len() > 0u64 {
-                let seen = sql"SELECT mutation_id FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
-                if seen.is_some() {
+                let seen_resp = sql"SELECT response_json FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
+                if seen_resp is .Some(raw) {
+                    if raw.len() > 0u64 {
+                        let cached: Option<Vec<heem.shared.FoodLogEntryDto>> = try { .Some(std.json.decode<Vec<heem.shared.FoodLogEntryDto>>(raw)?) } catch { std.json.Bad { .. } => .None }
+                        if cached is .Some(rows) { return .Some(rows) }
+                    }
                     let prev = sql"SELECT id, log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at, cluster_id, cluster_name FROM food_log_entries WHERE log_date = $log_date ORDER BY id DESC LIMIT 1".query_opt<FoodLogRow>()?
                     if prev is .Some(pr) {
                         if pr.cluster_id.len() > 0u64 {
@@ -887,9 +943,8 @@ pub fn log_food_recipe(
                         }
                         return .Some([pr.to_dto()])
                     }
-                    return .None
+                    return .Some([])
                 }
-                let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES(${req.mutation_id}, 'log_recipe', $ts)".exec()?
             }
             let r_opt = sql"SELECT id, name, servings_x10, total_grams_x10, calories, protein_x10, carbs_x10, fat_x10, use_count, last_used_at FROM food_recipes WHERE id = $recipe_id".query_opt<FoodRecipeRow>()?
             let .Some(rec) = r_opt else { return .None }
@@ -902,6 +957,10 @@ pub fn log_food_recipe(
             for item in expanded {
                 let row = sql"INSERT INTO food_log_entries(log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at, cluster_id, cluster_name) VALUES(${item.log_date}, ${item.logged_time}, ${item.food_id}, ${item.food_name}, ${item.brand}, ${item.quantity_x10}, ${item.unit_mode}, ${item.grams_x10}, ${item.calories}, ${item.protein_x10}, ${item.carbs_x10}, ${item.fat_x10}, ${item.notes}, $ts, ${item.cluster_id}, ${item.cluster_name}) RETURNING id, log_date, logged_time, food_id, food_name, brand, quantity_x10, unit_mode, grams_x10, calories, protein_x10, carbs_x10, fat_x10, notes, logged_at, cluster_id, cluster_name".returning_one<FoodLogRow>()?
                 inserted.push(row.to_dto())
+            }
+            if req.mutation_id.len() > 0u64 {
+                let rjson = std.json.encode(inserted)
+                let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at, response_json) VALUES(${req.mutation_id}, 'log_recipe', $ts, $rjson)".exec()?
             }
             .Some(inserted)
         }

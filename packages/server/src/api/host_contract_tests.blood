@@ -143,11 +143,33 @@ test "web wasm host contract matches bridge hooks and WGSL bindings" {
         assert str_contains(host_js, "input::placeholder")
         assert str_contains(host_js, "hitControlCursor")
 
-        // bridge.js requires exports/handle/alloc/free exposed by window.js
+        // bridge.js requires exports/handle/alloc/free/callExport exposed by window.js
         assert str_contains(window_js, "exports: e,")
         assert str_contains(window_js, "handle,")
         assert str_contains(window_js, "alloc,")
+        assert str_contains(window_js, "callExport,")
         assert str_contains(window_js, "free:")
+
+        // Every @export("heem_*") in packages/web_wasm/main.blood must be routed via callExport in bridge.js
+        let web_main = std.sys.Fs.read_text("packages/web_wasm/main.blood")?
+        let checked_exports: i64 = 0
+        for raw_line in web_main.split("\n") {
+            let line = raw_line.trim()
+            if line.starts_with("@export(\"heem_") {
+                let q1: i64 = -1
+                let q2: i64 = -1
+                for i in 0u64..line.len() {
+                    if line.byte(i) == 34u8 {
+                        if q1 < 0 { q1 = i.to_i64() } else { q2 = i.to_i64(); break }
+                    }
+                }
+                assert q1 >= 0 && q2 > q1
+                let sym = line[(q1 + 1).to_u64()..q2.to_u64()].clone()
+                assert str_contains(bridge_js, "ui.callExport(() => ui.exports.$sym(")
+                checked_exports += 1
+            }
+        }
+        assert checked_exports >= 6
 
         // WebGPU validation errors surface in #error and OutlineText tight clip stays disabled
         assert str_contains(render_js, "uncapturederror")
@@ -213,5 +235,42 @@ test "android vendored host C headers, sources, and Java classes are complete" {
         // v0.0.29+ decimal keypad flag required by android/main_android.blood (.Decimal)
         let editor_java = std.sys.Fs.read_text("android/gradle/app/src/main/java/org/bloodlang/ui/BloodEditor.java")?
         assert str_contains(editor_java, "TYPE_NUMBER_FLAG_DECIMAL")
+
+        // Pass A/C JNI & Android entry contracts
+        let bridge_c = std.sys.Fs.read_text("android/android/host/heem_bridge.c")?
+        assert !str_contains(bridge_c, "NewStringUTF")
+        assert str_contains(bridge_c, "()[B")
+        let main_android = std.sys.Fs.read_text("android/main_android.blood")?
+        assert str_contains(main_android, "view_requests")
+        assert str_contains(main_android, "AppModel.new_uninitialized()")
+
+        // Every STORAGE_KEY_CACHED_* declared in model.blood must be wired in both MainActivity.java and bridge.js
+        let model_src = std.sys.Fs.read_text("packages/app_ui/src/model.blood")?
+        let main_java = std.sys.Fs.read_text("android/gradle/app/src/main/java/io/heem/app/MainActivity.java")?
+        let bridge_js = std.sys.Fs.read_text("web/wasm/bridge.js")?
+        let checked_caches: i64 = 0
+        for raw_line in model_src.split("\n") {
+            let line = raw_line.trim()
+            if line.starts_with("pub const STORAGE_KEY_CACHED_") {
+                let q1: i64 = -1
+                let q2: i64 = -1
+                for i in 0u64..line.len() {
+                    if line.byte(i) == 34u8 {
+                        if q1 < 0 {
+                            q1 = i.to_i64()
+                        } else {
+                            q2 = i.to_i64()
+                            break
+                        }
+                    }
+                }
+                assert q1 >= 0 && q2 > q1
+                let key_val = line[(q1 + 1).to_u64()..q2.to_u64()].clone()
+                assert str_contains(main_java, key_val)
+                assert str_contains(bridge_js, key_val)
+                checked_caches += 1
+            }
+        }
+        assert checked_caches >= 11
     }
 }

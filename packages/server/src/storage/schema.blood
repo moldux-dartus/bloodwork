@@ -333,6 +333,15 @@ ALTER TABLE food_log_entries ADD COLUMN cluster_name TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS idx_food_log_cluster ON food_log_entries(log_date, cluster_id);
 "#,
         },
+        sql.Migration {
+            version: 11,
+            name: "hardening_indexes_and_idempotency",
+            up: r#"
+ALTER TABLE client_mutations ADD COLUMN response_json TEXT NOT NULL DEFAULT '';
+ALTER TABLE exercises ADD COLUMN user_customized INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_workout_logs_run_slot_rel_cyc ON workout_logs(run_id, day_slot_id, rel_day, cycle_number);
+"#,
+        },
     ]
 }
 

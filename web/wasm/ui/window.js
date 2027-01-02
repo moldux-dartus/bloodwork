@@ -199,6 +199,7 @@ export async function openWindow(bytes, width, height, reduced) {
     exports: e,
     handle,
     alloc,
+    callExport,
     free: (ptr, len) => { if (!dead) callExport(() => e.blood_free(ptr, len)) },
     edit(now, id, command, anchor, caret, data = '', basis = undefined) {
       const payload = encoder.encode(data)

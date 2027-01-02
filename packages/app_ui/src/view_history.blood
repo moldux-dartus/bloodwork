@@ -53,7 +53,7 @@ priv fn draw_hist_calendar(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
     let ok_st = v.style(ui.Style { font: font_mono(11.5), color: .Some(p.ok) })
 
     let cal = m.calendar_data
-    let month_title = if cal.month_label.len() > 0u64 {
+    let month_title = if cal.month_label.len() > 0u64 && (m.calendar_month.len() != 7u64 || cal.month == m.calendar_month) {
         cal.month_label.clone()
     } else if m.calendar_month.len() == 7u64 {
         m.calendar_month.clone()
@@ -265,7 +265,7 @@ priv fn draw_hist_calendar(m: AppModel, p: serum.Palette, mut v: ui.View<Msg>) {
                     v.text("cd_cn", "No cardio logged.", muted_st)
                 }
             }
-            serum.components.button(mut v, "cd_cbtn", "+ Cardio", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .OpenCardio)
+            serum.components.button(mut v, "cd_cbtn", "+ Cardio", serum.components.ButtonSpec { kind: .Secondary, size: .Sm }, p, .OpenCardioForDate(sel_date.clone()))
         }
 
         serum.hairline(mut v, "cd_h3", p)

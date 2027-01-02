@@ -51,6 +51,13 @@ pub enum SyncStatus {
     Offline,
 }
 
+@derive(Copy, Eq, Show)
+pub enum DrainFollowup {
+    None,
+    ReloadMutations,
+    FullSync,
+}
+
 @derive(Eq, Show)
 pub struct SetDraft {
     pub set_index: i64,
@@ -114,6 +121,8 @@ pub struct QueuedMutation {
     pub body: str,
     pub coalesce_key: str = "",
     pub reload_after: bool = false,
+    pub temp_ref_id: i64 = 0,
+    pub temp_cluster_id: str = "",
 }
 
 pub struct MutationSpec {
@@ -122,6 +131,14 @@ pub struct MutationSpec {
     pub body: str = "",
     pub coalesce_key: str = "",
     pub reload_after: bool = false,
+    pub temp_ref_id: i64 = 0,
+    pub temp_cluster_id: str = "",
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ClockSyncDto {
+    pub today_date: str = "",
+    pub now_time: str = "",
 }
 
 @derive(Eq, Show, std.Json)
@@ -138,6 +155,14 @@ pub struct InitStateDto {
     pub cached_food_day_json: str = "",
     pub cached_food_14d_json: str = "",
     pub now_time: str = "",
+    pub cached_exercises_json: str = "",
+    pub cached_programs_json: str = "",
+    pub cached_cardio_protos_json: str = "",
+    pub cached_foods_json: str = "",
+    pub cached_recipes_json: str = "",
+    pub cached_calendar_json: str = "",
+    pub cached_recent_workouts_json: str = "",
+    pub cached_cardio_logs_json: str = "",
 }
 
 @derive(Eq, Show)
@@ -211,6 +236,7 @@ pub enum Msg {
     CalendarNextMonth,
     CalendarGoToday,
     SelectCalendarDate(str),
+    OpenCardioForDate(str),
     OpenFoodForDate(str),
     OpenWeightForDate(str),
     OpenPastWorkout(i64),
@@ -364,6 +390,14 @@ pub const STORAGE_KEY_THEME_PACK: str = "heem_theme_pack"
 pub const STORAGE_KEY_CACHED_BODYWEIGHT: str = "heem_cached_bodyweight"
 pub const STORAGE_KEY_CACHED_FOOD_DAY: str = "heem_cached_food_day"
 pub const STORAGE_KEY_CACHED_FOOD_14D: str = "heem_cached_food_14d"
+pub const STORAGE_KEY_CACHED_EXERCISES: str = "heem_cached_exercises"
+pub const STORAGE_KEY_CACHED_PROGRAMS: str = "heem_cached_programs"
+pub const STORAGE_KEY_CACHED_CARDIO_PROTOS: str = "heem_cached_cardio_protos"
+pub const STORAGE_KEY_CACHED_FOODS: str = "heem_cached_foods"
+pub const STORAGE_KEY_CACHED_RECIPES: str = "heem_cached_recipes"
+pub const STORAGE_KEY_CACHED_CALENDAR: str = "heem_cached_calendar"
+pub const STORAGE_KEY_CACHED_RECENT_WORKOUTS: str = "heem_cached_recent_workouts"
+pub const STORAGE_KEY_CACHED_CARDIO_LOGS: str = "heem_cached_cardio_logs"
 
 @derive(Eq)
 pub struct AppModel {
@@ -410,6 +444,7 @@ pub struct AppModel {
     pub session_seed: str = "s0",
     pub next_req_id: i64 = 1,
     pub next_mut_seq: i64 = 1,
+    pub next_temp_id: i64 = -1,
     pub outbox: Vec<QueuedMutation> = [],
     pub inflight_mut_req_id: i64 = 0,
     pub pending_health_id: i64 = 0,
@@ -417,7 +452,12 @@ pub struct AppModel {
     pub pending_programs_id: i64 = 0,
     pub pending_exercises_id: i64 = 0,
     pub pending_swap_bm_req_id: i64 = 0,
-    pub pending_swap_bm_card_idx: u64 = 0,
+    pub pending_swap_bm_run_id: i64 = 0,
+    pub pending_swap_bm_slot_id: i64 = 0,
+    pub pending_swap_bm_rx_id: i64 = 0,
+    pub pending_swap_bm_round_idx: i64 = 0,
+    pub pending_swap_bm_ex_id: i64 = 0,
+    pub pending_swap_bm_editing_id: i64 = 0,
     pub editing_workout_id: i64 = 0,
     pub today_cardio_logs: Vec<heem.shared.CardioLogDto> = [],
     pub cardio_protocols: Vec<heem.shared.CardioProtocolDto> = [],
@@ -579,6 +619,8 @@ pub struct AppModel {
     pub pending_food_day_id: i64 = 0,
     pub pending_food_14d_id: i64 = 0,
     pub pending_foods_id: i64 = 0,
+    pub pending_foods_cache_id: i64 = 0,
+    pub pending_foods_query: str = "",
     pub pending_barcode_id: i64 = 0,
     pub pending_online_search_id: i64 = 0,
     pub pending_scan_label_id: i64 = 0,
@@ -587,7 +629,17 @@ pub struct AppModel {
     pub pending_recipes_id: i64 = 0,
     pub pending_copy_src_id: i64 = 0,
     pub pending_backup_restore_id: i64 = 0,
+    pub cached_today_dto: Option<heem.shared.ActiveDayDto> = .None,
+    pub cached_foods: Vec<heem.shared.FoodItemDto> = [],
+    pub drain_followup: DrainFollowup = .None,
     pub pending_cmds: Vec<PlatformCmd> = [],
+}
+
+pub fn AppModel.new_uninitialized() -> AppModel {
+    AppModel {
+        server_url: "",
+        server_url_draft: "",
+    }
 }
 
 pub fn AppModel.new(server_url: str) -> AppModel {
@@ -620,6 +672,42 @@ pub fn AppModel.apply_init_state(mut m: AppModel, init: InitStateDto) {
     // Discard pre-init commands created by AppModel.new before local state hydrated.
     m.pending_cmds = []
     m.inflight_mut_req_id = 0
+    m.pending_health_id = 0
+    m.pending_today_id = 0
+    m.pending_programs_id = 0
+    m.pending_exercises_id = 0
+    m.pending_cardio_protos_id = 0
+    m.pending_recent_workouts_id = 0
+    m.pending_cardio_logs_id = 0
+    m.pending_ex_history_id = 0
+    m.pending_edit_workout_id = 0
+    m.pending_ex_detail_id = 0
+    m.pending_schedule_id = 0
+    m.pending_bw_id = 0
+    m.pending_bw_import_id = 0
+    m.pending_food_day_id = 0
+    m.pending_food_14d_id = 0
+    m.pending_foods_id = 0
+    m.pending_foods_cache_id = 0
+    m.pending_foods_query = ""
+    m.pending_barcode_id = 0
+    m.pending_online_search_id = 0
+    m.pending_scan_label_id = 0
+    m.pending_nutr_settings_id = 0
+    m.pending_vision_test_id = 0
+    m.pending_recipes_id = 0
+    m.pending_copy_src_id = 0
+    m.pending_backup_restore_id = 0
+    m.pending_calendar_id = 0
+    m.pending_adhoc_create_id = 0
+    m.pending_swap_bm_req_id = 0
+    m.pending_swap_bm_run_id = 0
+    m.pending_swap_bm_slot_id = 0
+    m.pending_swap_bm_rx_id = 0
+    m.pending_swap_bm_round_idx = 0
+    m.pending_swap_bm_ex_id = 0
+    m.pending_swap_bm_editing_id = 0
+    m.drain_followup = .None
     m.is_native = init.is_native
     if init.seed.len() > 0 {
         m.session_seed = init.seed.clone()
@@ -695,6 +783,88 @@ pub fn AppModel.apply_init_state(mut m: AppModel, init: InitStateDto) {
             m.status_note = "Could not load cached 14-day nutrition"
         }
     }
+    if init.cached_exercises_json.len() > 0 {
+        if decode_json_opt<Vec<heem.shared.ExerciseCatalogDto>>(init.cached_exercises_json) is .Some(exs) {
+            m.exercises = exs
+        } else {
+            m.status_note = "Could not load cached exercises"
+        }
+    }
+    if init.cached_programs_json.len() > 0 {
+        if decode_json_opt<Vec<heem.shared.ProgramSummaryDto>>(init.cached_programs_json) is .Some(progs) {
+            m.programs = progs
+        } else {
+            m.status_note = "Could not load cached programs"
+        }
+    }
+    if init.cached_cardio_protos_json.len() > 0 {
+        if decode_json_opt<Vec<heem.shared.CardioProtocolDto>>(init.cached_cardio_protos_json) is .Some(protos) {
+            m.cardio_protocols = protos
+            if m.cardio_phases.len() == 0 && m.cardio_protocols.len() > 0 {
+                load_protocol_into_editor(mut m, m.cardio_protocols[0])
+            }
+        } else {
+            m.status_note = "Could not load cached cardio protocols"
+        }
+    }
+    if init.cached_foods_json.len() > 0 {
+        if decode_json_opt<Vec<heem.shared.FoodItemDto>>(init.cached_foods_json) is .Some(foods) {
+            m.cached_foods = foods.clone()
+            m.food_results = foods
+        } else {
+            m.status_note = "Could not load cached foods"
+        }
+    }
+    if init.cached_recipes_json.len() > 0 {
+        if decode_json_opt<Vec<heem.shared.FoodRecipeDto>>(init.cached_recipes_json) is .Some(recs) {
+            m.food_recipes = recs
+        } else {
+            m.status_note = "Could not load cached recipes"
+        }
+    }
+    if init.cached_calendar_json.len() > 0 {
+        if decode_json_opt<heem.shared.CalendarMonthResDto>(init.cached_calendar_json) is .Some(cal) {
+            if m.calendar_month.len() == 0u64 && cal.month.len() == 7u64 {
+                m.calendar_month = cal.month.clone()
+            }
+            m.calendar_data = cal
+        } else {
+            m.status_note = "Could not load cached calendar"
+        }
+    }
+    if init.cached_recent_workouts_json.len() > 0 {
+        if decode_json_opt<Vec<heem.shared.RecentWorkoutSummary>>(init.cached_recent_workouts_json) is .Some(rows) {
+            m.recent_workouts = rows
+        } else {
+            m.status_note = "Could not load cached recent workouts"
+        }
+    }
+    if init.cached_cardio_logs_json.len() > 0 {
+        if decode_json_opt<Vec<heem.shared.CardioLogDto>>(init.cached_cardio_logs_json) is .Some(rows) {
+            m.cardio_logs = rows
+        } else {
+            m.status_note = "Could not load cached cardio logs"
+        }
+    }
+
+    // Ensure temp IDs generated in this session never collide with persisted negative IDs.
+    let min_neg: i64 = 0
+    for q in m.outbox {
+        if q.temp_ref_id < min_neg { min_neg = q.temp_ref_id }
+    }
+    for e in m.bw_entries {
+        if e.id < min_neg { min_neg = e.id }
+    }
+    for e in m.food_entries {
+        if e.id < min_neg { min_neg = e.id }
+    }
+    for c in m.cardio_logs {
+        if c.id < min_neg { min_neg = c.id }
+    }
+    for c in m.today_cardio_logs {
+        if c.id < min_neg { min_neg = c.id }
+    }
+    m.next_temp_id = min_neg - 1
 
     if m.needs_server_setup() {
         m.sync_status = .Offline
@@ -704,8 +874,12 @@ pub fn AppModel.apply_init_state(mut m: AppModel, init: InitStateDto) {
     }
 
     // Flush any queued offline mutations before pulling fresh state.
-    pump_outbox(mut m)
-    enqueue_initial_sync(mut m)
+    if m.outbox.len() > 0u64 {
+        m.drain_followup = merge_followup(m.drain_followup, .FullSync)
+        pump_outbox(mut m)
+    } else {
+        enqueue_initial_sync(mut m)
+    }
 }
 
 pub fn AppModel.needs_server_setup(m: AppModel) -> bool {
@@ -716,10 +890,53 @@ pub fn AppModel.set_ime_open(mut m: AppModel, open: bool) {
     m.ime_open = open
 }
 
+pub fn AppModel.apply_clock_sync(mut m: AppModel, today_date: str, now_time: str, now_ns: u64) {
+    let trimmed_time = now_time.trim()
+    if trimmed_time.len() > 0u64 {
+        if parse_hhmm_minutes(trimmed_time) is .Some(mins) {
+            m.now_time = trimmed_time.clone()
+            m.init_minute_of_day = mins
+            if now_ns > 0u64 {
+                m.init_clock_ns = now_ns
+            }
+        }
+    }
+    if now_ns > 0u64 {
+        let _ = m.sync_clock(now_ns)
+    }
+    let next_today = today_date.trim()
+    if next_today.len() == 10u64 && next_today != m.bw_today_date {
+        let prev_today = m.bw_today_date.clone()
+        m.bw_today_date = next_today.clone()
+        if m.bw_date_text == prev_today || m.bw_date_text.len() == 0u64 {
+            m.bw_date_text = next_today.clone()
+        }
+        if m.calendar_selected_date == prev_today || m.calendar_selected_date.len() == 0u64 {
+            m.calendar_selected_date = next_today.clone()
+            if prev_today.len() >= 7u64 && m.calendar_month == prev_today[0u64..7u64] {
+                m.calendar_month = next_today[0u64..7u64].clone()
+            } else if m.calendar_month.len() == 0u64 {
+                m.calendar_month = next_today[0u64..7u64].clone()
+            }
+        }
+        if m.food_date == prev_today || m.food_date.len() == 0u64 {
+            m.food_date = next_today.clone()
+            m.food_entries = []
+            m.food_totals = heem.shared.compute_day_totals(next_today, m.food_entries.view_of())
+            if !m.needs_server_setup() {
+                enqueue_food_day_refresh(mut m)
+                enqueue_food_14d_refresh(mut m)
+            }
+        }
+    }
+}
+
 pub fn AppModel.on_network_online(mut m: AppModel) {
     if m.needs_server_setup() { return }
-    pump_outbox(mut m)
-    if m.sync_status == .Offline && m.outbox.len() == 0 {
+    if m.outbox.len() > 0u64 {
+        m.drain_followup = merge_followup(m.drain_followup, .FullSync)
+        pump_outbox(mut m)
+    } else if m.sync_status == .Offline {
         enqueue_initial_sync(mut m)
     }
 }
@@ -796,8 +1013,13 @@ pub fn AppModel.sync_clock(mut m: AppModel, now_ns: u64) -> bool {
             }
         }
     }
-    if m.rest_running && m.rest_end_ns > 0u64 {
-        if now_ns >= m.rest_end_ns {
+    if m.rest_running {
+        if m.rest_end_ns == 0u64 {
+            let rem = if m.rest_rem_sec > 0 { m.rest_rem_sec } else { m.rest_total_sec }
+            if rem > 0 {
+                m.rest_end_ns = now_ns + rem.to_u64() * 1_000_000_000u64
+            }
+        } else if now_ns >= m.rest_end_ns {
             m.rest_rem_sec = 0
             m.rest_running = false
             m.rest_end_ns = 0u64
@@ -905,20 +1127,6 @@ pub fn AppModel.handle_back(mut m: AppModel) -> bool {
         m.food_show_goals = false
         return true
     }
-    if m.tab == .Food || m.tab == .Weight || m.tab == .Programs || m.tab == .History {
-        m.tab = .Training
-        return true
-    }
-    if m.tab == .Cardio {
-        if m.cardio_running {
-            push_keep_screen_on(mut m, false)
-        }
-        m.cardio_running = false
-        m.cardio_anchor_ns = 0u64
-        m.cardio_timer_gen += 1
-        m.tab = m.cardio_return_tab
-        return true
-    }
     if m.adhoc_picker_open {
         m.adhoc_picker_open = false
         return true
@@ -945,8 +1153,25 @@ pub fn AppModel.handle_back(mut m: AppModel) -> bool {
         m.show_new_ex = false
         return true
     }
+    if m.tab == .Food || m.tab == .Weight || m.tab == .Programs || m.tab == .History {
+        m.tab = .Training
+        return true
+    }
+    if m.tab == .Cardio {
+        if m.cardio_running {
+            push_keep_screen_on(mut m, false)
+        }
+        m.cardio_running = false
+        m.cardio_anchor_ns = 0u64
+        m.cardio_timer_gen += 1
+        m.tab = m.cardio_return_tab
+        return true
+    }
     if m.editing_workout_id > 0 {
         m.editing_workout_id = 0
+        if m.cached_today_dto is .Some(dto) {
+            apply_active_day(mut m, dto.clone())
+        }
         enqueue_today_reload(mut m)
         return true
     }

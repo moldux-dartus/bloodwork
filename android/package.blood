@@ -1,6 +1,6 @@
 Package {
     name: "heem_android"
-    version: "0.5.1"
+    version: "0.5.2"
     entry: "heem_android.main"
     deps: [
         Dep { name: "heem_shared", source: .Path { path: "../packages/shared" } }
@@ -27,6 +27,7 @@ Package {
             "blood_android_snapshot",
             "heem_register_bridge",
             "heem_push_cmd",
+            "heem_clear_cmds",
         ]
         links: [
             Link {

@@ -142,17 +142,33 @@ pub struct CompleteWorkoutResult {
     pub duplicate: bool,
 }
 pub fn get_active_run() -> Option<RunRow> needs { sql.Db } fails { sql.Error } {
-    sql"SELECT r.id, r.program_id, p.slug AS program_slug, p.name AS program_name, p.cycle_days, p.allow_block_reorder, r.cycle_number, r.current_rel_day, r.block_order_json, r.started_at, r.active, r.day_entered_at FROM program_runs r JOIN programs p ON p.id = r.program_id WHERE r.active = 1 ORDER BY r.id DESC LIMIT 1".query_opt<RunRow>()?
+    sql"SELECT r.id, r.program_id, p.slug AS program_slug, p.name AS program_name, p.cycle_days, p.repeatable, p.allow_block_reorder, r.cycle_number, r.current_rel_day, r.block_order_json, r.started_at, r.active, r.day_entered_at FROM program_runs r JOIN programs p ON p.id = r.program_id WHERE r.active = 1 ORDER BY r.id DESC LIMIT 1".query_opt<RunRow>()?
 }
 
 pub fn get_run_by_id(run_id: i64) -> Option<RunRow> needs { sql.Db } fails { sql.Error } {
-    sql"SELECT r.id, r.program_id, p.slug AS program_slug, p.name AS program_name, p.cycle_days, p.allow_block_reorder, r.cycle_number, r.current_rel_day, r.block_order_json, r.started_at, r.active, r.day_entered_at FROM program_runs r JOIN programs p ON p.id = r.program_id WHERE r.id = $run_id".query_opt<RunRow>()?
+    sql"SELECT r.id, r.program_id, p.slug AS program_slug, p.name AS program_name, p.cycle_days, p.repeatable, p.allow_block_reorder, r.cycle_number, r.current_rel_day, r.block_order_json, r.started_at, r.active, r.day_entered_at FROM program_runs r JOIN programs p ON p.id = r.program_id WHERE r.id = $run_id".query_opt<RunRow>()?
 }
 
 pub fn start_run(program_slug: str, custom_block_order: [i64]) -> RunRow needs { sql.Db, std.sys.Clock } fails { sql.Error } {
     let prog = sql"SELECT id, slug, name, author, cycle_days, repeatable, allow_block_reorder, overview, default_rest_min, default_rest_max FROM programs WHERE slug = $program_slug".query_one<ProgramSummaryRow>()?
-    if custom_block_order.len() > 0 && !heem.shared.validate_block_order(custom_block_order) {
+    if prog.cycle_days < 1 || prog.cycle_days > 366 {
         fail sql.Error.Usage
+    }
+    if custom_block_order.len() > 0 {
+        if !heem.shared.validate_block_order(custom_block_order) {
+            fail sql.Error.Usage
+        }
+        let valid_rows = sql"SELECT ordinal AS id FROM training_blocks WHERE program_id = ${prog.id} ORDER BY ordinal ASC".query_as<IdRow>()?
+        for ord in custom_block_order {
+            let found = for vr in valid_rows {
+                if vr.id == ord { break true }
+            } else {
+                false
+            }
+            if !found {
+                fail sql.Error.Usage
+            }
+        }
     }
     let order_vec: Vec<i64> = []
     for x in custom_block_order {
@@ -389,9 +405,9 @@ priv fn get_day_workout_internal(
     for slot in slots {
         let block = sql"SELECT id, program_id, ordinal, name, week_start, week_end, description, notes FROM training_blocks WHERE id = ${slot.block_id}".query_one<BlockRow>()?
         let wlog_opt = if editing_workout_id > 0 {
-            sql"SELECT id, run_id, day_slot_id, rel_day, cycle_number, started_at, completed_at, notes, tags_json, last_activity_at, needs_review FROM workout_logs WHERE id = $editing_workout_id".query_opt<WorkoutLogRow>()?
+            sql"SELECT id, run_id, day_slot_id, rel_day, cycle_number, started_at, completed_at, notes, tags_json, last_activity_at, needs_review FROM workout_logs WHERE id = $editing_workout_id AND day_slot_id = ${slot.id}".query_opt<WorkoutLogRow>()?
         } else {
-            sql"SELECT id, run_id, day_slot_id, rel_day, cycle_number, started_at, completed_at, notes, tags_json, last_activity_at, needs_review FROM workout_logs WHERE run_id = ${run.id} AND day_slot_id = ${slot.id} AND cycle_number = $cycle_for_view ORDER BY id DESC LIMIT 1".query_opt<WorkoutLogRow>()?
+            sql"SELECT id, run_id, day_slot_id, rel_day, cycle_number, started_at, completed_at, notes, tags_json, last_activity_at, needs_review FROM workout_logs WHERE run_id = ${run.id} AND day_slot_id = ${slot.id} AND rel_day = $logical_rel_day AND cycle_number = $cycle_for_view ORDER BY id DESC LIMIT 1".query_opt<WorkoutLogRow>()?
         }
         let (workout_log_id, workout_completed_at, workout_notes, workout_tags): (i64, i64, str, Vec<str>) = match wlog_opt {
             .Some(w) => (w.id, w.completed_at, w.notes.clone(), parse_tags(w.tags_json)),
@@ -671,7 +687,7 @@ pub fn reconcile_active_run(
                 }
                 let new_tags_json = std.json.encode(tags)
                 let rev_flag: i64 = if needs_rev { 1 } else { 0 }
-                let (next_day, next_cycle) = heem.shared.next_rel_day(cur_day, eff_days, cur_cycle, true)
+                let (next_day, next_cycle) = heem.shared.next_rel_day(cur_day, eff_days, cur_cycle, run_initial.repeatable)
                 let _ = sql.tx_write<i64>({ mut tx: sql.Tx =>
                     provide { sql.InTx(tx.id()) } {
                         let _ = sql"UPDATE workout_logs SET completed_at = $eff_ts, tags_json = $new_tags_json, needs_review = $rev_flag WHERE id = ${w.id}".exec()?
@@ -704,10 +720,11 @@ pub fn reconcile_active_run(
             break
         }
         let rest_end = cur_entered + rest_day_sec
-        let (next_day, next_cycle) = heem.shared.next_rel_day(cur_day, eff_days, cur_cycle, true)
+        let (next_day, next_cycle) = heem.shared.next_rel_day(cur_day, eff_days, cur_cycle, run_initial.repeatable)
         let _ = sql.tx_write<i64>({ mut tx: sql.Tx =>
             provide { sql.InTx(tx.id()) } {
                 let _ = sql"UPDATE workout_logs SET completed_at = $rest_end WHERE run_id = $run_id AND rel_day = $cur_day AND cycle_number = $cur_cycle AND completed_at = 0".exec()?
+                let _ = sql"UPDATE exercise_sessions SET status = 'completed', completed_at = $rest_end WHERE workout_log_id IN (SELECT id FROM workout_logs WHERE run_id = $run_id AND rel_day = $cur_day AND cycle_number = $cur_cycle) AND EXISTS (SELECT 1 FROM set_entries se WHERE se.session_id = exercise_sessions.id AND (se.reps > 0 OR se.completed = 1))".exec()?
                 let _ = sql"UPDATE program_runs SET current_rel_day = $next_day, cycle_number = $next_cycle, day_entered_at = $rest_end WHERE id = $run_id".exec()?
                 0
             }
@@ -725,11 +742,25 @@ pub fn save_session_round(req: SaveSessionRequest) -> SaveSessionResult needs { 
     sql.tx_write({ mut tx: sql.Tx =>
         provide { sql.InTx(tx.id()) } {
             if req.mutation_id.len() > 0 {
-                let seen = sql"SELECT mutation_id FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
-                if seen.is_some() {
-                    let existing_w = sql"SELECT id FROM workout_logs WHERE run_id = ${req.run_id} AND day_slot_id = ${req.day_slot_id} AND cycle_number = ${req.cycle_number} ORDER BY id DESC LIMIT 1".scalar_opt<i64>()? ?? 0
+                let seen_resp = sql"SELECT response_json FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
+                if seen_resp is .Some(raw) {
+                    if raw.len() > 0u64 {
+                        let cached_opt: Option<SaveSessionResult> = try {
+                            .Some(std.json.decode<SaveSessionResult>(raw)?)
+                        } catch {
+                            std.json.Bad { .. } => .None,
+                        }
+                        if cached_opt is .Some(cached) {
+                            return SaveSessionResult { duplicate: true, ..cached }
+                        }
+                    }
+                    let existing_w = sql"SELECT id FROM workout_logs WHERE run_id = ${req.run_id} AND day_slot_id = ${req.day_slot_id} AND rel_day = ${req.rel_day} AND cycle_number = ${req.cycle_number} ORDER BY id DESC LIMIT 1".scalar_opt<i64>()? ?? 0
                     let existing_s = if existing_w > 0 {
-                        sql"SELECT id FROM exercise_sessions WHERE workout_log_id = $existing_w AND prescription_id = ${req.prescription_id} ORDER BY id DESC LIMIT 1".scalar_opt<i64>()? ?? 0
+                        if req.prescription_id > 0 {
+                            sql"SELECT id FROM exercise_sessions WHERE workout_log_id = $existing_w AND prescription_id = ${req.prescription_id} ORDER BY id DESC LIMIT 1".scalar_opt<i64>()? ?? 0
+                        } else {
+                            sql"SELECT id FROM exercise_sessions WHERE workout_log_id = $existing_w AND prescription_id = 0 AND exercise_id = ${req.exercise_id} AND round_index = ${req.round_index} ORDER BY id DESC LIMIT 1".scalar_opt<i64>()? ?? 0
+                        }
                     } else { 0 }
                     return SaveSessionResult {
                         workout_log_id: existing_w,
@@ -738,10 +769,9 @@ pub fn save_session_round(req: SaveSessionRequest) -> SaveSessionResult needs { 
                         summary: heem.shared.format_round_summary(req.sets.view_of()),
                     }
                 }
-                let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES(${req.mutation_id}, 'save_session', $ts)".exec()?
             }
 
-            let w_opt = sql"SELECT id, run_id, day_slot_id, rel_day, cycle_number, started_at, completed_at, notes, tags_json, last_activity_at, needs_review FROM workout_logs WHERE run_id = ${req.run_id} AND day_slot_id = ${req.day_slot_id} AND cycle_number = ${req.cycle_number} ORDER BY id DESC LIMIT 1".query_opt<WorkoutLogRow>()?
+            let w_opt = sql"SELECT id, run_id, day_slot_id, rel_day, cycle_number, started_at, completed_at, notes, tags_json, last_activity_at, needs_review FROM workout_logs WHERE run_id = ${req.run_id} AND day_slot_id = ${req.day_slot_id} AND rel_day = ${req.rel_day} AND cycle_number = ${req.cycle_number} ORDER BY id DESC LIMIT 1".query_opt<WorkoutLogRow>()?
             let (workout_id, existing_completed_at): (i64, i64) = match w_opt {
                 .Some(w) => {
                     let _ = sql"UPDATE workout_logs SET last_activity_at = $ts WHERE id = ${w.id}".exec()?
@@ -789,12 +819,17 @@ pub fn save_session_round(req: SaveSessionRequest) -> SaveSessionResult needs { 
                 let _ = sql"INSERT INTO set_entries(session_id, set_index, reps, weight_x100, load_mode, rpe_tenth, completed) VALUES($session_id, $idx, ${st.reps}, ${st.weight_x100}, ${st.load_mode}, ${st.rpe_tenth}, ${st.completed})".exec()?
             }
 
-            SaveSessionResult {
+            let res = SaveSessionResult {
                 workout_log_id: workout_id,
                 session_id,
                 duplicate: false,
                 summary: heem.shared.format_round_summary(req.sets.view_of()),
             }
+            if req.mutation_id.len() > 0 {
+                let rjson = std.json.encode(res)
+                let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at, response_json) VALUES(${req.mutation_id}, 'save_session', $ts, $rjson)".exec()?
+            }
+            res
         }
     })?
 }
@@ -808,7 +843,11 @@ pub fn delete_adhoc_session(req: heem.shared.DeleteAdhocSessionReqDto) -> bool n
                 if seen.is_some() { return false }
                 let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES(${req.mutation_id}, 'delete_adhoc', $ts)".exec()?
             }
-            let w_opt = sql"SELECT id FROM workout_logs WHERE run_id = ${req.run_id} AND day_slot_id = ${req.day_slot_id} AND cycle_number = ${req.cycle_number} ORDER BY id DESC LIMIT 1".scalar_opt<i64>()?
+            let w_opt = if req.rel_day > 0 {
+                sql"SELECT id FROM workout_logs WHERE run_id = ${req.run_id} AND day_slot_id = ${req.day_slot_id} AND rel_day = ${req.rel_day} AND cycle_number = ${req.cycle_number} ORDER BY id DESC LIMIT 1".scalar_opt<i64>()?
+            } else {
+                sql"SELECT id FROM workout_logs WHERE run_id = ${req.run_id} AND day_slot_id = ${req.day_slot_id} AND cycle_number = ${req.cycle_number} ORDER BY id DESC LIMIT 1".scalar_opt<i64>()?
+            }
             let .Some(wid) = w_opt else { return false }
             let affected = sql"DELETE FROM exercise_sessions WHERE workout_log_id = $wid AND prescription_id = 0 AND exercise_id = ${req.exercise_id} AND round_index = ${req.round_index}".exec()?
             affected > 0
@@ -834,7 +873,7 @@ pub fn save_workout_context(req: SaveWorkoutContextRequest) -> SaveWorkoutContex
             if req.mutation_id.len() > 0 {
                 let seen = sql"SELECT mutation_id FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
                 if seen.is_some() {
-                    let existing_w = sql"SELECT id FROM workout_logs WHERE run_id = ${req.run_id} AND day_slot_id = ${req.day_slot_id} AND cycle_number = ${req.cycle_number} ORDER BY id DESC LIMIT 1".scalar_opt<i64>()? ?? 0
+                    let existing_w = sql"SELECT id FROM workout_logs WHERE run_id = ${req.run_id} AND day_slot_id = ${req.day_slot_id} AND rel_day = ${req.rel_day} AND cycle_number = ${req.cycle_number} ORDER BY id DESC LIMIT 1".scalar_opt<i64>()? ?? 0
                     return SaveWorkoutContextResult {
                         workout_log_id: existing_w,
                         duplicate: true,
@@ -843,7 +882,7 @@ pub fn save_workout_context(req: SaveWorkoutContextRequest) -> SaveWorkoutContex
                 let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES(${req.mutation_id}, 'save_context', $ts)".exec()?
             }
 
-            let w_opt = sql"SELECT id FROM workout_logs WHERE run_id = ${req.run_id} AND day_slot_id = ${req.day_slot_id} AND cycle_number = ${req.cycle_number} ORDER BY id DESC LIMIT 1".scalar_opt<i64>()?
+            let w_opt = sql"SELECT id FROM workout_logs WHERE run_id = ${req.run_id} AND day_slot_id = ${req.day_slot_id} AND rel_day = ${req.rel_day} AND cycle_number = ${req.cycle_number} ORDER BY id DESC LIMIT 1".scalar_opt<i64>()?
             let workout_id = match w_opt {
                 .Some(wid) => {
                     let _ = sql"UPDATE workout_logs SET notes = ${req.notes}, tags_json = $tags_json, last_activity_at = $ts WHERE id = $wid".exec()?
@@ -875,7 +914,7 @@ pub fn complete_workout(
     sql.tx_write({ mut tx: sql.Tx =>
         provide { sql.InTx(tx.id()) } {
             let wlog = sql"SELECT id, run_id, day_slot_id, rel_day, cycle_number, started_at, completed_at, notes, tags_json, last_activity_at, needs_review FROM workout_logs WHERE id = $workout_log_id".query_one<WorkoutLogRow>()?
-            let run = sql"SELECT r.id, r.program_id, p.slug AS program_slug, p.name AS program_name, p.cycle_days, p.allow_block_reorder, r.cycle_number, r.current_rel_day, r.block_order_json, r.started_at, r.active, r.day_entered_at FROM program_runs r JOIN programs p ON p.id = r.program_id WHERE r.id = ${wlog.run_id}".query_one<RunRow>()?
+            let run = sql"SELECT r.id, r.program_id, p.slug AS program_slug, p.name AS program_name, p.cycle_days, p.repeatable, p.allow_block_reorder, r.cycle_number, r.current_rel_day, r.block_order_json, r.started_at, r.active, r.day_entered_at FROM program_runs r JOIN programs p ON p.id = r.program_id WHERE r.id = ${wlog.run_id}".query_one<RunRow>()?
             if mutation_id.len() > 0 {
                 let seen = sql"SELECT mutation_id FROM client_mutations WHERE mutation_id = $mutation_id".scalar_opt<str>()?
                 if seen.is_some() {
@@ -889,15 +928,28 @@ pub fn complete_workout(
                 let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES($mutation_id, 'complete_workout', $ts)".exec()?
             }
 
+            let eff_completed_ts = if wlog.completed_at > 0 { wlog.completed_at } else { ts }
             if has_context {
-                let _ = sql"UPDATE workout_logs SET completed_at = $ts, last_activity_at = $ts, needs_review = 0, notes = $notes, tags_json = $tags_json WHERE id = $workout_log_id".exec()?
+                let _ = sql"UPDATE workout_logs SET completed_at = $eff_completed_ts, last_activity_at = $ts, needs_review = 0, notes = $notes, tags_json = $tags_json WHERE id = $workout_log_id".exec()?
             } else {
-                let _ = sql"UPDATE workout_logs SET completed_at = $ts, last_activity_at = $ts, needs_review = 0 WHERE id = $workout_log_id".exec()?
+                let _ = sql"UPDATE workout_logs SET completed_at = $eff_completed_ts, last_activity_at = $ts, needs_review = 0 WHERE id = $workout_log_id".exec()?
             }
-            let _ = sql"UPDATE exercise_sessions SET status = 'completed', completed_at = $ts WHERE workout_log_id = $workout_log_id".exec()?
-            let eff_days = effective_cycle_days(run)
-            let (next_day, next_cycle) = heem.shared.next_rel_day(run.current_rel_day, eff_days, run.cycle_number, true)
-            let _ = sql"UPDATE program_runs SET current_rel_day = $next_day, cycle_number = $next_cycle, day_entered_at = $ts WHERE id = ${run.id}".exec()?
+            let _ = sql"UPDATE exercise_sessions SET status = 'completed', completed_at = $eff_completed_ts WHERE workout_log_id = $workout_log_id AND completed_at = 0".exec()?
+            let next_day = run.current_rel_day
+            let next_cycle = run.cycle_number
+            if wlog.rel_day == run.current_rel_day && wlog.cycle_number == run.cycle_number {
+                let mapped_rel = sql"SELECT rel_day FROM day_slots WHERE id = ${wlog.day_slot_id}".scalar_opt<i64>()? ?? 0
+                let incomplete_slots = if mapped_rel > 0 {
+                    sql"SELECT count(*) FROM day_slots ds WHERE ds.program_id = ${run.program_id} AND ds.rel_day = $mapped_rel AND NOT EXISTS (SELECT 1 FROM workout_logs wl WHERE wl.run_id = ${run.id} AND wl.day_slot_id = ds.id AND wl.rel_day = ${wlog.rel_day} AND wl.cycle_number = ${wlog.cycle_number} AND wl.completed_at > 0)".scalar<i64>()?
+                } else { 0 }
+                if incomplete_slots == 0 {
+                    let eff_days = effective_cycle_days(run)
+                    let (nd, nc) = heem.shared.next_rel_day(run.current_rel_day, eff_days, run.cycle_number, run.repeatable)
+                    next_day = nd
+                    next_cycle = nc
+                    let _ = sql"UPDATE program_runs SET current_rel_day = $next_day, cycle_number = $next_cycle, day_entered_at = $ts WHERE id = ${run.id}".exec()?
+                }
+            }
 
             CompleteWorkoutResult {
                 workout_log_id,
@@ -916,11 +968,11 @@ pub fn complete_day_workout(req: CompleteDayRequest) -> CompleteWorkoutResult ne
     let tags_json = if req.has_context { encode_tags(req.tags.view_of()) } else { "" }
     sql.tx_write({ mut tx: sql.Tx =>
         provide { sql.InTx(tx.id()) } {
-            let run = sql"SELECT r.id, r.program_id, p.slug AS program_slug, p.name AS program_name, p.cycle_days, p.allow_block_reorder, r.cycle_number, r.current_rel_day, r.block_order_json, r.started_at, r.active, r.day_entered_at FROM program_runs r JOIN programs p ON p.id = r.program_id WHERE r.id = ${req.run_id}".query_one<RunRow>()?
+            let run = sql"SELECT r.id, r.program_id, p.slug AS program_slug, p.name AS program_name, p.cycle_days, p.repeatable, p.allow_block_reorder, r.cycle_number, r.current_rel_day, r.block_order_json, r.started_at, r.active, r.day_entered_at FROM program_runs r JOIN programs p ON p.id = r.program_id WHERE r.id = ${req.run_id}".query_one<RunRow>()?
             if req.mutation_id.len() > 0 {
                 let seen = sql"SELECT mutation_id FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
                 if seen.is_some() {
-                    let existing_w = sql"SELECT id FROM workout_logs WHERE run_id = ${req.run_id} AND day_slot_id = ${req.day_slot_id} AND cycle_number = ${req.cycle_number} ORDER BY id DESC LIMIT 1".scalar_opt<i64>()? ?? 0
+                    let existing_w = sql"SELECT id FROM workout_logs WHERE run_id = ${req.run_id} AND day_slot_id = ${req.day_slot_id} AND rel_day = ${req.rel_day} AND cycle_number = ${req.cycle_number} ORDER BY id DESC LIMIT 1".scalar_opt<i64>()? ?? 0
                     return CompleteWorkoutResult {
                         workout_log_id: existing_w,
                         next_rel_day: run.current_rel_day,
@@ -931,28 +983,41 @@ pub fn complete_day_workout(req: CompleteDayRequest) -> CompleteWorkoutResult ne
                 let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES(${req.mutation_id}, 'complete_day', $ts)".exec()?
             }
 
-            let w_opt = sql"SELECT id FROM workout_logs WHERE run_id = ${req.run_id} AND day_slot_id = ${req.day_slot_id} AND cycle_number = ${req.cycle_number} ORDER BY id DESC LIMIT 1".scalar_opt<i64>()?
-            let workout_id = match w_opt {
-                .Some(wid) => {
+            let w_opt = sql"SELECT id, run_id, day_slot_id, rel_day, cycle_number, started_at, completed_at, notes, tags_json, last_activity_at, needs_review FROM workout_logs WHERE run_id = ${req.run_id} AND day_slot_id = ${req.day_slot_id} AND rel_day = ${req.rel_day} AND cycle_number = ${req.cycle_number} ORDER BY id DESC LIMIT 1".query_opt<WorkoutLogRow>()?
+            let (workout_id, eff_completed_ts): (i64, i64) = match w_opt {
+                .Some(w) => {
+                    let ets = if w.completed_at > 0 { w.completed_at } else { ts }
                     if req.has_context {
-                        let _ = sql"UPDATE workout_logs SET completed_at = $ts, last_activity_at = $ts, needs_review = 0, notes = ${req.notes}, tags_json = $tags_json WHERE id = $wid".exec()?
+                        let _ = sql"UPDATE workout_logs SET completed_at = $ets, last_activity_at = $ts, needs_review = 0, notes = ${req.notes}, tags_json = $tags_json WHERE id = ${w.id}".exec()?
                     } else {
-                        let _ = sql"UPDATE workout_logs SET completed_at = $ts, last_activity_at = $ts, needs_review = 0 WHERE id = $wid".exec()?
+                        let _ = sql"UPDATE workout_logs SET completed_at = $ets, last_activity_at = $ts, needs_review = 0 WHERE id = ${w.id}".exec()?
                     }
-                    wid
+                    (w.id, ets)
                 },
                 .None => {
                     let init_notes = if req.has_context { req.notes.clone() } else { "" }
                     let init_tags = if req.has_context { tags_json.clone() } else { "[]" }
                     let created = sql"INSERT INTO workout_logs(run_id, day_slot_id, rel_day, cycle_number, started_at, completed_at, notes, tags_json, last_activity_at, needs_review) VALUES(${req.run_id}, ${req.day_slot_id}, ${req.rel_day}, ${req.cycle_number}, $ts, $ts, $init_notes, $init_tags, $ts, 0) RETURNING id".returning_one<IdRow>()?
-                    created.id
+                    (created.id, ts)
                 },
             }
 
-            let _ = sql"UPDATE exercise_sessions SET status = 'completed', completed_at = $ts WHERE workout_log_id = $workout_id".exec()?
-            let eff_days = effective_cycle_days(run)
-            let (next_day, next_cycle) = heem.shared.next_rel_day(run.current_rel_day, eff_days, run.cycle_number, true)
-            let _ = sql"UPDATE program_runs SET current_rel_day = $next_day, cycle_number = $next_cycle, day_entered_at = $ts WHERE id = ${run.id}".exec()?
+            let _ = sql"UPDATE exercise_sessions SET status = 'completed', completed_at = $eff_completed_ts WHERE workout_log_id = $workout_id AND completed_at = 0".exec()?
+            let next_day = run.current_rel_day
+            let next_cycle = run.cycle_number
+            if req.rel_day == run.current_rel_day && req.cycle_number == run.cycle_number {
+                let mapped_rel = sql"SELECT rel_day FROM day_slots WHERE id = ${req.day_slot_id}".scalar_opt<i64>()? ?? 0
+                let incomplete_slots = if mapped_rel > 0 {
+                    sql"SELECT count(*) FROM day_slots ds WHERE ds.program_id = ${run.program_id} AND ds.rel_day = $mapped_rel AND NOT EXISTS (SELECT 1 FROM workout_logs wl WHERE wl.run_id = ${run.id} AND wl.day_slot_id = ds.id AND wl.rel_day = ${req.rel_day} AND wl.cycle_number = ${req.cycle_number} AND wl.completed_at > 0)".scalar<i64>()?
+                } else { 0 }
+                if incomplete_slots == 0 {
+                    let eff_days = effective_cycle_days(run)
+                    let (nd, nc) = heem.shared.next_rel_day(run.current_rel_day, eff_days, run.cycle_number, run.repeatable)
+                    next_day = nd
+                    next_cycle = nc
+                    let _ = sql"UPDATE program_runs SET current_rel_day = $next_day, cycle_number = $next_cycle, day_entered_at = $ts WHERE id = ${run.id}".exec()?
+                }
+            }
 
             CompleteWorkoutResult {
                 workout_log_id: workout_id,
@@ -1023,7 +1088,7 @@ pub fn skip_day(run_id: i64, mutation_id: str) -> CompleteWorkoutResult needs { 
     let ts = now_epoch_sec()
     sql.tx_write({ mut tx: sql.Tx =>
         provide { sql.InTx(tx.id()) } {
-            let run = sql"SELECT r.id, r.program_id, p.slug AS program_slug, p.name AS program_name, p.cycle_days, p.allow_block_reorder, r.cycle_number, r.current_rel_day, r.block_order_json, r.started_at, r.active, r.day_entered_at FROM program_runs r JOIN programs p ON p.id = r.program_id WHERE r.id = $run_id".query_one<RunRow>()?
+            let run = sql"SELECT r.id, r.program_id, p.slug AS program_slug, p.name AS program_name, p.cycle_days, p.repeatable, p.allow_block_reorder, r.cycle_number, r.current_rel_day, r.block_order_json, r.started_at, r.active, r.day_entered_at FROM program_runs r JOIN programs p ON p.id = r.program_id WHERE r.id = $run_id".query_one<RunRow>()?
             if mutation_id.len() > 0 {
                 let seen = sql"SELECT mutation_id FROM client_mutations WHERE mutation_id = $mutation_id".scalar_opt<str>()?
                 if seen.is_some() {
@@ -1037,7 +1102,7 @@ pub fn skip_day(run_id: i64, mutation_id: str) -> CompleteWorkoutResult needs { 
                 let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES($mutation_id, 'skip_day', $ts)".exec()?
             }
             let eff_days = effective_cycle_days(run)
-            let (next_day, next_cycle) = heem.shared.next_rel_day(run.current_rel_day, eff_days, run.cycle_number, true)
+            let (next_day, next_cycle) = heem.shared.next_rel_day(run.current_rel_day, eff_days, run.cycle_number, run.repeatable)
             let _ = sql"UPDATE program_runs SET current_rel_day = $next_day, cycle_number = $next_cycle, day_entered_at = $ts WHERE id = ${run.id}".exec()?
             CompleteWorkoutResult {
                 workout_log_id: 0,
@@ -1088,7 +1153,9 @@ priv struct CalWorkoutRow {
     pub rel_day: i64,
     pub cycle_number: i64,
     pub title: str,
+    pub slot_kind: str,
     pub completed_sets: i64,
+    pub total_sets: i64,
 }
 
 @derive(sql.Row, Eq, Show)
@@ -1123,7 +1190,7 @@ pub fn get_calendar_month(raw_month: str) -> heem.shared.CalendarMonthResDto nee
     let grid_end = heem.shared.epoch_days_to_ymd(end_ep)
     let goal = get_nutrition_goal()?
 
-    let w_rows = sql"SELECT date(w.completed_at, 'unixepoch', 'localtime') AS date_str, w.id, w.day_slot_id, w.rel_day, w.cycle_number, COALESCE(d.title, 'Workout') AS title, (SELECT count(*) FROM exercise_sessions s JOIN set_entries se ON se.session_id = s.id WHERE s.workout_log_id = w.id AND se.completed = 1) AS completed_sets FROM workout_logs w LEFT JOIN day_slots d ON d.id = w.day_slot_id WHERE w.completed_at > 0 AND date(w.completed_at, 'unixepoch', 'localtime') >= $grid_start AND date(w.completed_at, 'unixepoch', 'localtime') <= $grid_end ORDER BY w.completed_at ASC, w.id ASC".query_as<CalWorkoutRow>()?
+    let w_rows = sql"SELECT date(w.completed_at, 'unixepoch', 'localtime') AS date_str, w.id, w.day_slot_id, w.rel_day, w.cycle_number, COALESCE(d.title, 'Workout') AS title, COALESCE(d.kind, 'training') AS slot_kind, (SELECT count(*) FROM exercise_sessions s JOIN set_entries se ON se.session_id = s.id WHERE s.workout_log_id = w.id AND se.completed = 1) AS completed_sets, (SELECT count(*) FROM exercise_sessions s2 JOIN set_entries se2 ON se2.session_id = s2.id WHERE s2.workout_log_id = w.id) AS total_sets FROM workout_logs w LEFT JOIN day_slots d ON d.id = w.day_slot_id WHERE w.completed_at > 0 AND date(w.completed_at, 'unixepoch', 'localtime') >= $grid_start AND date(w.completed_at, 'unixepoch', 'localtime') <= $grid_end ORDER BY w.completed_at ASC, w.id ASC".query_as<CalWorkoutRow>()?
     let c_rows = sql"SELECT date(completed_at, 'unixepoch', 'localtime') AS date_str, protocol_name, modality, duration_sec FROM cardio_logs WHERE completed_at > 0 AND date(completed_at, 'unixepoch', 'localtime') >= $grid_start AND date(completed_at, 'unixepoch', 'localtime') <= $grid_end ORDER BY completed_at ASC, id ASC".query_as<CalCardioRow>()?
     let f_rows = sql"SELECT log_date, CAST(SUM(calories) AS INTEGER) AS calories, CAST(SUM(protein_x10) AS INTEGER) AS protein_x10, CAST(SUM(carbs_x10) AS INTEGER) AS carbs_x10, CAST(SUM(fat_x10) AS INTEGER) AS fat_x10, COUNT(*) AS entry_count FROM food_log_entries WHERE log_date >= $grid_start AND log_date <= $grid_end GROUP BY log_date ORDER BY log_date ASC".query_as<FoodDayAggRow>()?
     let b_rows = sql"SELECT measured_date, weight_x100 FROM bodyweight_entries WHERE measured_date >= $grid_start AND measured_date <= $grid_end ORDER BY measured_date ASC".query_as<CalBwRow>()?
@@ -1144,6 +1211,9 @@ pub fn get_calendar_month(raw_month: str) -> heem.shared.CalendarMonthResDto nee
         let d_workouts: Vec<heem.shared.CalendarWorkoutItemDto> = []
         for wr in w_rows {
             if wr.date_str == d_str {
+                if wr.slot_kind == "rest" && wr.total_sets == 0 {
+                    continue
+                }
                 let tot_ex = count_slot_prescriptions(wr.day_slot_id)?
                 let log_ex = count_logged_exercises(wr.id)?
                 d_workouts.push(heem.shared.CalendarWorkoutItemDto {

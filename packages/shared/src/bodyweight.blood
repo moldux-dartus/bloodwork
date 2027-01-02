@@ -326,9 +326,9 @@ pub fn format_axis_date(epoch_days: i64, show_year: bool) -> str {
 }
 
 pub fn import_entry_weight_x100(e: BodyweightImportEntry) -> i64 {
-    if e.weight_x100 > 0 {
+    if e.weight_x100 > 0 && e.weight_x100 <= 200000 {
         e.weight_x100
-    } else if e.weight > 0.0 {
+    } else if std.f64.is_finite(e.weight) && e.weight > 0.0 && e.weight <= 2000.0 {
         (e.weight * 100.0 + 0.5).to_i64()
     } else {
         0

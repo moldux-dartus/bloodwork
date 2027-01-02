@@ -9,7 +9,7 @@ struct Slot {
 pub fn open_surface(width: f32, height: f32, reduced: u32) -> u64 {
     let slot = Slot {
         surface: ui.web.Surface.open<heem.ui.Msg>(width, height, reduced != 0u32),
-        model: heem.ui.AppModel.new(""),
+        model: heem.ui.AppModel.new_uninitialized(),
     }
     std.hot.box_new<Slot>(move slot)
 }
@@ -30,7 +30,7 @@ pub fn step_surface(
     header_ptr: std.ffi.MutPtr<u32>,
     header_words: u32,
 ) -> u32 {
-    if handle == 0u64 || header_words.to_u64() < ui.web.HEADER_WORDS { return 0u32 }
+    if handle == 0u64 || header_ptr.is_null() || header_words.to_u64() < ui.web.HEADER_WORDS { return 0u32 }
     let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
     if slot.model.sync_clock(now_ns) {
         slot.surface.win.invalidate()
@@ -272,6 +272,24 @@ pub fn heem_deliver_scan(handle: u64, payload: [u8]) -> u32 {
     if decode_utf8_opt(payload) is .Some(text) && text.len() > 0 {
         heem.ui.apply_scan_result(mut slot.model, text)
         slot.surface.win.invalidate()
+    }
+    std.hot.box_put<Slot>(handle, move slot)
+    1u32
+}
+
+@export("heem_clock_sync")
+pub fn heem_clock_sync(handle: u64, now_ns: u64, payload: [u8]) -> u32 {
+    let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    if decode_utf8_opt(payload) is .Some(text) && text.len() > 0 {
+        try {
+            let cs = std.json.decode<heem.ui.ClockSyncDto>(text)?
+            slot.model.apply_clock_sync(cs.today_date, cs.now_time, now_ns)
+            slot.surface.win.invalidate()
+        } catch {
+            std.json.Bad { .. } => {
+                slot.model.status_note = "Could not parse clock sync"
+            },
+        }
     }
     std.hot.box_put<Slot>(handle, move slot)
     1u32

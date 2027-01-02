@@ -13,8 +13,39 @@ priv enum ApiError {
     Internal(str),
 }
 
+priv fn try_remove_file(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let _ = std.sys.Fs.remove(path)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
 priv fn err_resp(status: u16, msg: str) -> http.Response {
     http.Response.json(status, ErrorBody { error: msg.clone() })
+}
+
+priv fn validate_optional_http_url(raw: str, label: str) fails { ApiError } {
+    let trimmed = raw.trim()
+    if trimmed.len() == 0u64 { return }
+    let rest = if trimmed.starts_with("http://") {
+        trimmed[7u64..trimmed.len()].clone()
+    } else if trimmed.starts_with("https://") {
+        trimmed[8u64..trimmed.len()].clone()
+    } else {
+        fail ApiError.BadRequest("$label must start with http:// or https://")
+    }
+    let host_end = for i in 0u64..rest.len() {
+        let b = rest.byte(i)
+        if b == 47u8 || b == 63u8 || b == 35u8 { break i }
+    } else {
+        rest.len()
+    }
+    let host = rest[0u64..host_end].trim()
+    if host.len() == 0u64 {
+        fail ApiError.BadRequest("$label must include a valid host")
+    }
 }
 
 priv fn req_param_str(req: http.Request, idx: u64, label: str) -> str fails { ApiError } {
@@ -252,7 +283,7 @@ priv fn handle_route(
     paths: ServerPaths,
 ) -> http.Response needs { sql.Db, sql.sqlite.Sqlite, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, tls.Tls, std.Log } fails { ApiError, sql.Error } {
     match req.route_id {
-        1 => http.Response.json(200, HealthResponse { status: "ok", version: "0.5.1" }),
+        1 => http.Response.json(200, HealthResponse { status: "ok", version: "0.5.2" }),
 
         2 => http.Response.json(200, heem.storage.list_programs()?),
 
@@ -332,15 +363,42 @@ priv fn handle_route(
         },
 
         13 => {
-            try {
-                let _ = sql.sqlite.Sqlite.wal_checkpoint_mode(.Truncate)?
+            let snap_path = "${paths.db_path}.export_tmp"
+            let _ = try_remove_file(snap_path)
+            let vacuumed = try {
+                let _ = sql"VACUUM INTO $snap_path".exec()?
+                true
             } catch {
-                e => std.Log.warn("wal checkpoint skipped: $e"),
+                e => {
+                    std.Log.warn("VACUUM INTO unavailable, falling back to checkpoint: $e")
+                    false
+                },
             }
-            let bytes = try {
-                std.sys.Fs.read(paths.db_path)?
-            } catch {
-                std.sys.IoError { kind, .. } => fail ApiError.Internal("db read error: $kind"),
+            let bytes = if vacuumed {
+                let data = try {
+                    std.sys.Fs.read(snap_path)?
+                } catch {
+                    std.sys.IoError { kind, .. } => {
+                        let _ = try_remove_file(snap_path)
+                        fail ApiError.Internal("db snapshot read error: $kind")
+                    },
+                }
+                let _ = try_remove_file(snap_path)
+                data
+            } else {
+                let _ = sql.tx_write<i64>({ mut tx: sql.Tx =>
+                    provide { sql.InTx(tx.id()) } { 0 }
+                })?
+                let _ = try {
+                    sql.sqlite.Sqlite.wal_checkpoint_mode(.Truncate)?
+                } catch {
+                    e => fail ApiError.Internal("db checkpoint failed: $e"),
+                }
+                try {
+                    std.sys.Fs.read(paths.db_path)?
+                } catch {
+                    std.sys.IoError { kind, .. } => fail ApiError.Internal("db read error: $kind"),
+                }
             }
             http.Response.bytes(200, move bytes)
                 .with_content_type("application/x-sqlite3")
@@ -648,6 +706,7 @@ priv fn handle_route(
         },
         53 => {
             let body = req_json<heem.shared.NutritionSettingsDto>(req)?
+            validate_optional_http_url(body.vision_url, "vision_url")?
             http.Response.json(200, heem.storage.save_nutrition_settings(body)?)
         },
         54 => {
@@ -656,6 +715,7 @@ priv fn handle_route(
         },
         55 => {
             let body = req_json<heem.shared.VisionTestReqDto>(req)?
+            validate_optional_http_url(body.vision_url, "vision_url")?
             http.Response.json(200, test_vision_endpoint(body)?)
         },
         56 => {
@@ -772,6 +832,7 @@ priv fn dispatch_route(
             std.Log.error(msg)
             err_resp(500, msg)
         },
+        sql.Error.Usage => err_resp(400, "invalid request"),
         sql.Error.NotFound => err_resp(404, "not found"),
         e => {
             std.Log.error("db error: $e")

@@ -1,6 +1,6 @@
 Package {
     name: "heem_web"
-    version: "0.5.1"
+    version: "0.5.2"
     entry: "heem_web.main"
     caps: []
     deps: [
@@ -34,6 +34,7 @@ Package {
             "heem_online",
             "heem_set_insets",
             "heem_deliver_scan",
+            "heem_clock_sync",
         ]
         links: [
             Link { ld_flags: ["--export-memory"] }

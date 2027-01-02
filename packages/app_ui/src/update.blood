@@ -45,8 +45,12 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             }
         }
         .Refresh => {
-            pump_outbox(mut m)
-            enqueue_initial_sync(mut m)
+            if m.outbox.len() > 0u64 {
+                m.drain_followup = merge_followup(m.drain_followup, .FullSync)
+                pump_outbox(mut m)
+            } else {
+                enqueue_initial_sync(mut m)
+            }
         }
         .ToggleShowInfo => {
             m.show_info = !m.show_info
@@ -76,8 +80,12 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             }
             push_save_storage(mut m, STORAGE_KEY_SERVER_URL, trimmed)
             m.show_settings = false
-            pump_outbox(mut m)
-            enqueue_initial_sync(mut m)
+            if m.outbox.len() > 0u64 {
+                m.drain_followup = merge_followup(m.drain_followup, .FullSync)
+                pump_outbox(mut m)
+            } else {
+                enqueue_initial_sync(mut m)
+            }
         }
         .FlushQueue => {
             pump_outbox(mut m)
@@ -140,7 +148,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             }
         }
         .OpenSwap(ci) => {
-            if ci < m.cards.len() {
+            if ci < m.cards.len() && m.cards[ci].prescription_id > 0 {
                 m.swap_card_idx = .Some(ci)
                 m.swap_search = ""
                 m.swap_muscle = "All"
@@ -163,7 +171,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         }
         .ApplySwap(new_ex_id) => {
             if m.swap_card_idx is .Some(ci) {
-                if ci < m.cards.len() {
+                if ci < m.cards.len() && m.cards[ci].prescription_id > 0 {
                     if find_exercise_meta(m, new_ex_id) is .Some((new_name, new_mode)) {
                         m.cards[ci].exercise_id = new_ex_id
                         m.cards[ci].exercise_name = new_name
@@ -172,8 +180,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                         enqueue_save_session(mut m, ci)
                         let rx_id = m.cards[ci].prescription_id
                         let bm_req = next_id(mut m)
-                        m.pending_swap_bm_req_id = bm_req
-                        m.pending_swap_bm_card_idx = ci
+                        record_swap_bm_target(mut m, bm_req, ci)
                         push_http_get(mut m, bm_req, "/api/exercises/$new_ex_id/benchmark?prescription_id=$rx_id")
                     }
                 }
@@ -196,6 +203,9 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             }
         }
         .CreateAndAddAdhocExercise => {
+            if m.pending_adhoc_create_id != 0 {
+                return move cmds
+            }
             let name = m.swap_search.trim()
             if name.len() == 0u64 {
                 m.status_note = "Enter an exercise name"
@@ -219,11 +229,13 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 let r_idx = c.round_index
                 let slot_id = c.day_slot_id
                 let _ = try { m.cards.remove(ci)? } catch { std.NotFound => c }
+                persist_today_cache(mut m)
                 if m.run_id > 0 && slot_id > 0 {
                     let req = heem.shared.DeleteAdhocSessionReqDto {
                         mutation_id: next_mut_id(mut m),
                         run_id: m.run_id,
                         day_slot_id: slot_id,
+                        rel_day: m.logical_rel_day,
                         cycle_number: m.cycle_number,
                         exercise_id: ex_id,
                         round_index: r_idx,
@@ -370,7 +382,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 rel_day: if is_today { m.logical_rel_day } else { 0 },
                 cycle_number: if is_today { m.cycle_number } else { 0 },
                 protocol_id: 0,
-                protocol_name: title,
+                protocol_name: title.clone(),
                 kind: m.cardio_quick_kind.clone(),
                 modality: m.cardio_modality.clone(),
                 duration_sec: dur,
@@ -379,12 +391,39 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 day_offset: m.cardio_quick_day_offset,
             }
             let body = std.json.encode(req)
+            let tmp_id = next_temp_id(mut m)
+            if is_today {
+                let entry = heem.shared.CardioLogDto {
+                    id: tmp_id,
+                    run_id: m.run_id,
+                    rel_day: m.logical_rel_day,
+                    cycle_number: m.cycle_number,
+                    protocol_id: 0,
+                    protocol_name: title,
+                    kind: m.cardio_quick_kind.clone(),
+                    modality: m.cardio_modality.clone(),
+                    duration_sec: dur,
+                    phases_json: "[]",
+                    completed_at: 0,
+                    notes: m.cardio_notes.clone(),
+                }
+                m.today_cardio_logs.push(entry.clone())
+                m.cardio_logs.push(entry)
+                persist_today_cache(mut m)
+                push_save_storage(mut m, STORAGE_KEY_CACHED_CARDIO_LOGS, std.json.encode(m.cardio_logs))
+            }
+            if m.cardio_running {
+                push_keep_screen_on(mut m, false)
+            }
+            m.cardio_running = false
+            m.cardio_anchor_ns = 0u64
+            m.cardio_timer_gen += 1
             m.cardio_notes = ""
             m.cardio_quick_title = ""
             m.cardio_quick_day_offset = 0
             m.status_note = "Cardio logged"
             m.tab = m.cardio_return_tab
-            enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/cardio/logs", body: body, reload_after: true })
+            enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/cardio/logs", body: body, reload_after: true, temp_ref_id: tmp_id })
         }
         .CloseCardio => {
             if m.cardio_running {
@@ -556,14 +595,13 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             return start_rest_timer(mut m, move cmds, secs, label)
         }
         .AdjustRest(delta) => {
+            if !m.rest_running { return move cmds }
             let next_rem = m.rest_rem_sec + delta
             let clamped = if next_rem < 5 { 5 } else if next_rem > 600 { 600 } else { next_rem }
             m.rest_rem_sec = clamped
             if clamped > m.rest_total_sec { m.rest_total_sec = clamped }
             m.rest_end_ns = if m.now_ns > 0u64 { m.now_ns + clamped.to_u64() * 1_000_000_000u64 } else { 0u64 }
-            if m.rest_running {
-                push_rest_notif(mut m, clamped, m.rest_label.clone())
-            }
+            push_rest_notif(mut m, clamped, m.rest_label.clone())
         }
         .DismissRest => {
             m.rest_running = false
@@ -610,10 +648,29 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                     kind: m.cardio_kind.clone(),
                     modality: m.cardio_modality.clone(),
                     duration_sec: dur,
-                    phases_json,
+                    phases_json: phases_json.clone(),
                     notes: m.cardio_notes.clone(),
                 }
                 let body = std.json.encode(req)
+                let tmp_id = next_temp_id(mut m)
+                let entry = heem.shared.CardioLogDto {
+                    id: tmp_id,
+                    run_id: m.run_id,
+                    rel_day: m.logical_rel_day,
+                    cycle_number: m.cycle_number,
+                    protocol_id: m.cardio_protocol_id,
+                    protocol_name: m.cardio_protocol_name.clone(),
+                    kind: m.cardio_kind.clone(),
+                    modality: m.cardio_modality.clone(),
+                    duration_sec: dur,
+                    phases_json,
+                    completed_at: 0,
+                    notes: m.cardio_notes.clone(),
+                }
+                m.today_cardio_logs.push(entry.clone())
+                m.cardio_logs.push(entry)
+                persist_today_cache(mut m)
+                push_save_storage(mut m, STORAGE_KEY_CACHED_CARDIO_LOGS, std.json.encode(m.cardio_logs))
                 if m.cardio_running { push_keep_screen_on(mut m, false) }
                 m.cardio_running = false
                 m.cardio_anchor_ns = 0u64
@@ -621,7 +678,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 m.cardio_elapsed_sec = 0
                 m.cardio_notes = ""
                 m.tab = m.cardio_return_tab
-                enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/cardio/logs", body: body, reload_after: true })
+                enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/cardio/logs", body: body, reload_after: true, temp_ref_id: tmp_id })
             }
         }
         .DeleteCardioLog(lid) => {
@@ -635,7 +692,15 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 if c.id != lid { next_today.push(c.clone()) }
             }
             m.today_cardio_logs = next_today
-            enqueue_mutation(mut m, MutationSpec { method: "DELETE", path: "/api/cardio/logs/$lid" })
+            persist_today_cache(mut m)
+            push_save_storage(mut m, STORAGE_KEY_CACHED_CARDIO_LOGS, std.json.encode(m.cardio_logs))
+            if lid > 0 {
+                enqueue_mutation(mut m, MutationSpec { method: "DELETE", path: "/api/cardio/logs/$lid", reload_after: true })
+            } else if lid < 0 {
+                if !cancel_pending_outbox_by_temp_id(mut m, lid) {
+                    m.drain_followup = merge_followup(m.drain_followup, .ReloadMutations)
+                }
+            }
         }
         .SetHistoryMode(mode) => {
             m.history_mode = mode
@@ -660,12 +725,24 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         }
         .CalendarPrevMonth => {
             let base = if m.calendar_month.len() == 7u64 { m.calendar_month.clone() } else if m.bw_today_date.len() >= 7u64 { m.bw_today_date[0u64..7u64].clone() } else { "2027-01" }
-            m.calendar_month = heem.shared.shift_ym(base, -1)
+            let next_ym = heem.shared.shift_ym(base, -1)
+            m.calendar_month = next_ym.clone()
+            m.calendar_selected_date = if m.bw_today_date.len() >= 7u64 && m.bw_today_date[0u64..7u64] == next_ym {
+                m.bw_today_date.clone()
+            } else {
+                "${next_ym}-01"
+            }
             enqueue_calendar_refresh(mut m)
         }
         .CalendarNextMonth => {
             let base = if m.calendar_month.len() == 7u64 { m.calendar_month.clone() } else if m.bw_today_date.len() >= 7u64 { m.bw_today_date[0u64..7u64].clone() } else { "2027-01" }
-            m.calendar_month = heem.shared.shift_ym(base, 1)
+            let next_ym = heem.shared.shift_ym(base, 1)
+            m.calendar_month = next_ym.clone()
+            m.calendar_selected_date = if m.bw_today_date.len() >= 7u64 && m.bw_today_date[0u64..7u64] == next_ym {
+                m.bw_today_date.clone()
+            } else {
+                "${next_ym}-01"
+            }
             enqueue_calendar_refresh(mut m)
         }
         .CalendarGoToday => {
@@ -678,8 +755,33 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         .SelectCalendarDate(d) => {
             m.calendar_selected_date = d
         }
+        .OpenCardioForDate(d) => {
+            m.cardio_return_tab = if m.tab == .Cardio { .Training } else { m.tab }
+            if m.cardio_phases.len() == 0 {
+                if m.cardio_protocols.len() > 0 {
+                    load_protocol_into_editor(mut m, m.cardio_protocols[0])
+                } else {
+                    m.cardio_phases = default_liss_phases()
+                }
+            }
+            let off: i64 = 0
+            if m.bw_today_date.len() > 0u64 && d.len() > 0u64 {
+                if heem.shared.parse_ymd_to_epoch_days(d) is .Some(td) {
+                    if heem.shared.parse_ymd_to_epoch_days(m.bw_today_date) is .Some(base_d) {
+                        off = td - base_d
+                    }
+                }
+            }
+            m.cardio_quick_day_offset = off
+            m.cardio_mode = .QuickLog
+            m.tab = .Cardio
+            m.show_settings = false
+            m.swap_card_idx = .None
+        }
         .OpenFoodForDate(d) => {
             m.food_date = d.clone()
+            m.food_entries = []
+            m.food_totals = heem.shared.compute_day_totals(d, m.food_entries.view_of())
             m.food_edit_id = 0
             m.food_copy_open = false
             m.food_picker_open = false
@@ -689,6 +791,8 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         }
         .OpenWeightForDate(d) => {
             m.bw_date_text = d.clone()
+            m.bw_notes_text = ""
+            m.bw_weight_dirty = false
             m.tab = .Weight
             for e in m.bw_entries {
                 if e.measured_date == d {
@@ -708,6 +812,9 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         }
         .ExitEditPastWorkout => {
             m.editing_workout_id = 0
+            if m.cached_today_dto is .Some(dto) {
+                apply_active_day(mut m, dto.clone())
+            }
             enqueue_today_reload(mut m)
         }
         .SetHistorySearch(txt) => {
@@ -846,12 +953,17 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         }
         .AdjustPrescriptionSets(rx_id, delta) => {
             if m.schedule is .Some(sched) {
-                for rx in sched.prescriptions {
-                    if rx.id == rx_id {
+                let next_sched = sched.clone()
+                for i in 0u64..next_sched.prescriptions.len() {
+                    if next_sched.prescriptions[i].id == rx_id {
+                        let rx = next_sched.prescriptions[i].clone()
                         let next_min = rx.sets_min + delta
                         let clamped_min = if next_min < 1 { 1 } else if next_min > 12 { 12 } else { next_min }
                         let next_max = rx.sets_max + delta
                         let clamped_max = if next_max < clamped_min { clamped_min } else if next_max > 12 { 12 } else { next_max }
+                        next_sched.prescriptions[i].sets_min = clamped_min
+                        next_sched.prescriptions[i].sets_max = clamped_max
+                        m.schedule = .Some(next_sched)
                         let body = std.json.encode(heem.shared.UpdatePrescriptionReqDto {
                             primary_exercise_id: 0,
                             sets_min: clamped_min,
@@ -941,17 +1053,22 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             let date_use = if d.len() > 0 { d } else { m.bw_today_date.clone() }
             let note_use = m.bw_notes_text.trim()
             let updated_existing = false
+            let inserted_temp_id: i64 = 0
             if date_use.len() > 0 {
                 for i in 0u64..m.bw_entries.len() {
                     if m.bw_entries[i].measured_date == date_use {
                         m.bw_entries[i].weight_x100 = wx
                         m.bw_entries[i].notes = note_use.clone()
+                        if m.bw_entries[i].id < 0 {
+                            inserted_temp_id = m.bw_entries[i].id
+                        }
                         updated_existing = true
                         break
                     }
                 }
                 if !updated_existing {
-                    let temp_id = -next_id(mut m)
+                    let temp_id = next_temp_id(mut m)
+                    inserted_temp_id = temp_id
                     m.bw_entries.push(heem.shared.BodyweightEntryDto {
                         id: temp_id,
                         measured_date: date_use.clone(),
@@ -974,7 +1091,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             }
             let body = std.json.encode(req)
             let ckey = "bw:$date_use"
-            enqueue_mutation(mut m, MutationSpec { method: "PUT", path: "/api/bodyweight", body: body, coalesce_key: ckey, reload_after: true })
+            enqueue_mutation(mut m, MutationSpec { method: "PUT", path: "/api/bodyweight", body: body, coalesce_key: ckey, reload_after: true, temp_ref_id: inserted_temp_id })
         }
         .ResetBwDate => {
             m.bw_date_text = m.bw_today_date.clone()
@@ -1011,6 +1128,10 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             persist_bw_cache(mut m)
             if eid > 0 {
                 enqueue_mutation(mut m, MutationSpec { method: "DELETE", path: "/api/bodyweight/$eid", reload_after: true })
+            } else if eid < 0 {
+                if !cancel_pending_outbox_by_temp_id(mut m, eid) {
+                    m.drain_followup = merge_followup(m.drain_followup, .ReloadMutations)
+                }
             }
         }
         .SetBwRange(days) => {
@@ -1057,7 +1178,10 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         }
         .FoodPrevDay => {
             if m.food_date.len() > 0u64 {
-                m.food_date = heem.shared.shift_ymd(m.food_date, -1)
+                let next_d = heem.shared.shift_ymd(m.food_date, -1)
+                m.food_date = next_d.clone()
+                m.food_entries = []
+                m.food_totals = heem.shared.compute_day_totals(next_d, m.food_entries.view_of())
                 m.food_edit_id = 0
                 m.food_copy_open = false
                 m.status_note = ""
@@ -1066,7 +1190,10 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         }
         .FoodNextDay => {
             if m.food_date.len() > 0u64 {
-                m.food_date = heem.shared.shift_ymd(m.food_date, 1)
+                let next_d = heem.shared.shift_ymd(m.food_date, 1)
+                m.food_date = next_d.clone()
+                m.food_entries = []
+                m.food_totals = heem.shared.compute_day_totals(next_d, m.food_entries.view_of())
                 m.food_edit_id = 0
                 m.food_copy_open = false
                 m.status_note = ""
@@ -1075,7 +1202,10 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         }
         .FoodGoToday => {
             if m.bw_today_date.len() > 0u64 {
-                m.food_date = m.bw_today_date.clone()
+                let next_d = m.bw_today_date.clone()
+                m.food_date = next_d.clone()
+                m.food_entries = []
+                m.food_totals = heem.shared.compute_day_totals(next_d, m.food_entries.view_of())
                 m.food_edit_id = 0
                 m.food_copy_open = false
                 m.status_note = ""
@@ -1151,7 +1281,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             let name = if m.food_quick_name.trim().len() > 0u64 { m.food_quick_name.trim() } else { "Quick Add" }
             let d = if m.food_date.trim().len() > 0u64 { m.food_date.trim() } else { m.bw_today_date.trim() }
             let now_t = m.current_hhmm()
-            let temp_id = -next_id(mut m)
+            let temp_id = next_temp_id(mut m)
             let entry = heem.shared.FoodLogEntryDto {
                 id: temp_id,
                 log_date: d.clone(),
@@ -1183,7 +1313,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 carbs_x10: carb,
                 fat_x10: fat,
             }
-            enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/nutrition/logs", body: std.json.encode(req), reload_after: true })
+            enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/nutrition/logs", body: std.json.encode(req), reload_after: true, temp_ref_id: temp_id })
         }
         .OpenFoodPicker => {
             m.food_picker_open = true
@@ -1203,6 +1333,8 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         }
         .CloseFoodPicker => {
             m.food_picker_open = false
+            m.food_search = ""
+            m.food_results = m.cached_foods.clone()
             m.food_selected = .None
             m.food_selected_recipe = .None
             m.food_show_custom = false
@@ -1218,6 +1350,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             m.food_search = t
             m.food_online_results = []
             m.food_scan_note = ""
+            m.food_results = filter_cached_foods(m.cached_foods.view_of(), m.food_search)
             enqueue_food_search(mut m)
         }
         .SearchFoodsNow => {
@@ -1262,7 +1395,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 let (kcal, prot, carb, fat) = heem.shared.scale_food_macros(f, grams)
                 let d = if m.food_date.trim().len() > 0u64 { m.food_date.trim() } else { m.bw_today_date.trim() }
                 let now_t = m.current_hhmm()
-                let temp_id = -next_id(mut m)
+                let temp_id = next_temp_id(mut m)
                 m.food_entries.push(heem.shared.FoodLogEntryDto {
                     id: temp_id,
                     log_date: d.clone(),
@@ -1293,7 +1426,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                     quantity_x10: qty,
                     unit_mode: m.food_unit_mode.clone(),
                 }
-                enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/nutrition/logs", body: std.json.encode(req), reload_after: true })
+                enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/nutrition/logs", body: std.json.encode(req), reload_after: true, temp_ref_id: temp_id })
             }
         }
         .DeleteFoodLog(eid) => {
@@ -1306,6 +1439,10 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             persist_food_day_cache(mut m)
             if eid > 0 {
                 enqueue_mutation(mut m, MutationSpec { method: "DELETE", path: "/api/nutrition/logs/$eid", reload_after: true })
+            } else if eid < 0 {
+                if !cancel_pending_outbox_by_temp_id(mut m, eid) {
+                    m.drain_followup = merge_followup(m.drain_followup, .ReloadMutations)
+                }
             }
         }
         .StepFoodLogQty(eid, delta_dir) => {
@@ -1316,7 +1453,11 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                     let step_q: i64 = match e.unit_mode {
                         "g" => 100,
                         "oz" => 10,
-                        _ => if delta_dir < 0 && cur_q <= 10 { 5 } else { 10 },
+                        _ => if delta_dir < 0 {
+                            if cur_q <= 10 { 5 } else { 10 }
+                        } else {
+                            if cur_q < 10 { 5 } else { 10 }
+                        },
                     }
                     let min_q: i64 = match e.unit_mode {
                         "g" => 10,
@@ -1332,18 +1473,19 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                         m.food_entries[i].protein_x10 = (e.protein_x10 * next_q + cur_q / 2) / cur_q
                         m.food_entries[i].carbs_x10 = (e.carbs_x10 * next_q + cur_q / 2) / cur_q
                         m.food_entries[i].fat_x10 = (e.fat_x10 * next_q + cur_q / 2) / cur_q
+                        let updated_entry = m.food_entries[i].clone()
                         m.food_totals = heem.shared.compute_day_totals(m.food_date.clone(), m.food_entries.view_of())
                         persist_food_day_cache(mut m)
                         if eid > 0 {
                             let req = heem.shared.UpdateFoodLogReqDto {
                                 logged_time: e.logged_time.clone(),
                                 food_name: e.food_name.clone(),
-                                quantity_x10: next_q,
+                                quantity_x10: .Some(next_q),
                                 unit_mode: e.unit_mode.clone(),
-                                calories: m.food_entries[i].calories,
-                                protein_x10: m.food_entries[i].protein_x10,
-                                carbs_x10: m.food_entries[i].carbs_x10,
-                                fat_x10: m.food_entries[i].fat_x10,
+                                calories: .Some(updated_entry.calories),
+                                protein_x10: .Some(updated_entry.protein_x10),
+                                carbs_x10: .Some(updated_entry.carbs_x10),
+                                fat_x10: .Some(updated_entry.fat_x10),
                             }
                             enqueue_mutation(mut m, MutationSpec {
                                 method: "PUT",
@@ -1352,6 +1494,8 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                                 coalesce_key: "flog:$eid",
                                 reload_after: false,
                             })
+                        } else if eid < 0 {
+                            let _ = patch_queued_food_log_qty(mut m, eid, next_q, updated_entry)
                         }
                     }
                     break
@@ -1371,6 +1515,11 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             }
         }
         .DeleteFoodCluster(cid) => {
+            for e in m.food_entries {
+                if e.cluster_id == cid && e.id == m.food_edit_id {
+                    m.food_edit_id = 0
+                }
+            }
             let kept = [e.clone() for e in m.food_entries if e.cluster_id != cid]
             m.food_entries = kept
             m.food_collapsed_clusters = [x.clone() for x in m.food_collapsed_clusters if x != cid]
@@ -1378,6 +1527,10 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             persist_food_day_cache(mut m)
             if cid.len() > 0u64 && !cid.starts_with("tmp_") {
                 enqueue_mutation(mut m, MutationSpec { method: "DELETE", path: "/api/nutrition/clusters/$cid", reload_after: true })
+            } else if cid.starts_with("tmp_") {
+                if !cancel_pending_outbox_by_cluster(mut m, cid) {
+                    m.drain_followup = merge_followup(m.drain_followup, .ReloadMutations)
+                }
             }
         }
         .ToggleFoodCustom => {
@@ -1429,6 +1582,8 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         }
         .DeleteFoodItem(fid) => {
             m.food_results = [f.clone() for f in m.food_results if f.id != fid]
+            m.cached_foods = [f.clone() for f in m.cached_foods if f.id != fid]
+            push_save_storage(mut m, STORAGE_KEY_CACHED_FOODS, std.json.encode(m.cached_foods))
             if m.food_selected is .Some(sf) && sf.id == fid {
                 m.food_selected = .None
             }
@@ -1559,6 +1714,13 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                     break
                 }
             }
+            for i in 0u64..m.cached_foods.len() {
+                if m.cached_foods[i].id == fid {
+                    m.cached_foods[i].is_pinned = !m.cached_foods[i].is_pinned
+                    push_save_storage(mut m, STORAGE_KEY_CACHED_FOODS, std.json.encode(m.cached_foods))
+                    break
+                }
+            }
             enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/foods/$fid/pin", body: "{}", reload_after: true })
         }
         .OpenEditFoodLog(eid) => {
@@ -1600,15 +1762,37 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         .SaveEditFoodLog => {
             let eid = m.food_edit_id
             if eid <= 0 { return move cmds }
+            let next_time = m.food_edit_time.trim()
+            let next_name = m.food_edit_name.trim()
+            let next_qty = heem.shared.parse_x10(m.food_edit_qty)
+            let next_kcal = (heem.shared.parse_x10(m.food_edit_kcal) + 5) / 10
+            let next_prot = heem.shared.parse_x10(m.food_edit_prot)
+            let next_carb = heem.shared.parse_x10(m.food_edit_carb)
+            let next_fat = heem.shared.parse_x10(m.food_edit_fat)
+            for i in 0u64..m.food_entries.len() {
+                if m.food_entries[i].id == eid {
+                    if next_time.len() > 0u64 { m.food_entries[i].logged_time = next_time.clone() }
+                    if next_name.len() > 0u64 { m.food_entries[i].food_name = next_name.clone() }
+                    if m.food_edit_food_id > 0 && next_qty > 0 { m.food_entries[i].quantity_x10 = next_qty }
+                    m.food_entries[i].unit_mode = m.food_edit_unit.clone()
+                    m.food_entries[i].calories = next_kcal
+                    m.food_entries[i].protein_x10 = next_prot
+                    m.food_entries[i].carbs_x10 = next_carb
+                    m.food_entries[i].fat_x10 = next_fat
+                    break
+                }
+            }
+            m.food_totals = heem.shared.compute_day_totals(m.food_date.clone(), m.food_entries.view_of())
+            persist_food_day_cache(mut m)
             let req = heem.shared.UpdateFoodLogReqDto {
-                logged_time: m.food_edit_time.trim(),
-                food_name: m.food_edit_name.trim(),
-                quantity_x10: if m.food_edit_food_id > 0 { heem.shared.parse_x10(m.food_edit_qty) } else { 0 },
+                logged_time: next_time,
+                food_name: next_name,
+                quantity_x10: if m.food_edit_food_id > 0 { .Some(next_qty) } else { .None },
                 unit_mode: m.food_edit_unit.clone(),
-                calories: (heem.shared.parse_x10(m.food_edit_kcal) + 5) / 10,
-                protein_x10: heem.shared.parse_x10(m.food_edit_prot),
-                carbs_x10: heem.shared.parse_x10(m.food_edit_carb),
-                fat_x10: heem.shared.parse_x10(m.food_edit_fat),
+                calories: .Some(next_kcal),
+                protein_x10: .Some(next_prot),
+                carbs_x10: .Some(next_carb),
+                fat_x10: .Some(next_fat),
             }
             m.food_edit_id = 0
             enqueue_mutation(mut m, MutationSpec { method: "PUT", path: "/api/nutrition/logs/$eid", body: std.json.encode(req), reload_after: true })
@@ -1628,12 +1812,16 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         .CopyDrawerPrevDay => {
             if m.food_copy_date.trim().len() > 0u64 {
                 m.food_copy_date = heem.shared.shift_ymd(m.food_copy_date, -1)
+                m.food_copy_entries = []
+                m.food_copy_selected_ids = []
                 enqueue_copy_src_refresh(mut m)
             }
         }
         .CopyDrawerNextDay => {
             if m.food_copy_date.trim().len() > 0u64 {
                 m.food_copy_date = heem.shared.shift_ymd(m.food_copy_date, 1)
+                m.food_copy_entries = []
+                m.food_copy_selected_ids = []
                 enqueue_copy_src_refresh(mut m)
             }
         }
@@ -1738,7 +1926,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 let tmp_cid = "tmp_${next_id(mut m)}"
                 let expanded = heem.shared.expand_recipe_cluster_entries(rec, d, now_t, qty, unit_use, tmp_cid)
                 for item in expanded {
-                    let temp_id = -next_id(mut m)
+                    let temp_id = next_temp_id(mut m)
                     let owned = item.clone()
                     m.food_entries.push(heem.shared.FoodLogEntryDto { id: temp_id, ..owned })
                 }
@@ -1756,7 +1944,7 @@ pub fn app_on(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 m.food_selected_recipe = .None
                 m.food_picker_open = false
                 m.status_note = ""
-                enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/nutrition/recipes/${rec.id}/log", body: std.json.encode(req), reload_after: true })
+                enqueue_mutation(mut m, MutationSpec { method: "POST", path: "/api/nutrition/recipes/${rec.id}/log", body: std.json.encode(req), reload_after: true, temp_cluster_id: tmp_cid })
             }
         }
         .DeleteRecipe(rid) => {

@@ -95,13 +95,23 @@ pub fn save_cardio_log(req: SaveCardioLogRequest) -> SaveCardioLogResult needs {
     sql.tx_write<SaveCardioLogResult>({ mut tx: sql.Tx =>
         provide { sql.InTx(tx.id()) } {
             if req.mutation_id.len() > 0 {
-                let seen = sql"SELECT mutation_id FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
-                if seen.is_some() {
-                    return SaveCardioLogResult { id: 0, duplicate: true }
+                let seen_resp = sql"SELECT response_json FROM client_mutations WHERE mutation_id = ${req.mutation_id}".scalar_opt<str>()?
+                if seen_resp is .Some(raw) {
+                    let prev_id = if raw.len() > 0u64 {
+                        try {
+                            std.json.decode<i64>(raw)?
+                        } catch {
+                            std.json.Bad { .. } => 0,
+                        }
+                    } else { 0 }
+                    return SaveCardioLogResult { id: prev_id, duplicate: true }
                 }
-                let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at) VALUES(${req.mutation_id}, 'save_cardio', $ts)".exec()?
             }
             let row = sql"INSERT INTO cardio_logs(run_id, rel_day, cycle_number, protocol_id, protocol_name, kind, modality, duration_sec, phases_json, completed_at, notes) VALUES(${req.run_id}, ${req.rel_day}, ${req.cycle_number}, ${req.protocol_id}, $proto_name, $kind, $modality, $dur, $phases, $completed_ts, $notes) RETURNING id".returning_one<IdRow>()?
+            if req.mutation_id.len() > 0 {
+                let rjson = std.json.encode(row.id)
+                let _ = sql"INSERT INTO client_mutations(mutation_id, kind, applied_at, response_json) VALUES(${req.mutation_id}, 'save_cardio', $ts, $rjson)".exec()?
+            }
             SaveCardioLogResult { id: row.id, duplicate: false }
         }
     })?

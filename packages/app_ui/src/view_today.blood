@@ -252,14 +252,16 @@ priv fn draw_exercise_card(m: AppModel, ci: u64, card: CardDraft, p: serum.Palet
                 serum.components.badge(mut v, "ex_targ_$ci", card.target_label, .Neutral, p)
             }
             v.space()
-            serum.components.button(
-                mut v,
-                "ex_swap_$ci",
-                "Swap",
-                serum.components.ButtonSpec { kind: .Secondary, size: .Sm },
-                p,
-                .OpenSwap(ci),
-            )
+            if card.prescription_id > 0 {
+                serum.components.button(
+                    mut v,
+                    "ex_swap_$ci",
+                    "Swap",
+                    serum.components.ButtonSpec { kind: .Secondary, size: .Sm },
+                    p,
+                    .OpenSwap(ci),
+                )
+            }
             let edit_kind: serum.components.ButtonKind = if card.editing_sets { .Danger } else { .Secondary }
             serum.components.button(
                 mut v,

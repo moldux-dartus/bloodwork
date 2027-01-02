@@ -170,7 +170,10 @@ pub fn parse_usda_search(raw_json: str) -> Vec<heem.storage.ExternalFoodSpec> {
                 let s_unit = json_str_field(f, "servingSizeUnit").trim()
                 let hh = json_str_field(f, "householdServingFullText").trim()
                 let sg_x10 = if s_size is .Some(sz) && sz > 0.0 && sz < 10000.0 {
-                    round_nonneg_x10(sz)
+                    match parse_usda_unit(s_unit) {
+                        .Ounces => round_nonneg_x10(sz * 28.3495),
+                        .Grams | .Milliliters | .Unknown => round_nonneg_x10(sz),
+                    }
                 } else {
                     1000
                 }
@@ -225,6 +228,27 @@ pub fn parse_usda_search(raw_json: str) -> Vec<heem.storage.ExternalFoodSpec> {
     out
 }
 
+@derive(Copy, Eq)
+priv enum UsdaServingUnit {
+    Grams,
+    Milliliters,
+    Ounces,
+    Unknown,
+}
+
+priv fn parse_usda_unit(raw: str) -> UsdaServingUnit {
+    let u = raw.trim()
+    if u == "g" || u == "G" || u == "GRM" || u == "grm" {
+        .Grams
+    } else if u == "ml" || u == "ML" || u == "mL" || u == "MLT" || u == "mlt" {
+        .Milliliters
+    } else if u == "oz" || u == "OZ" || u == "ONZ" || u == "onz" {
+        .Ounces
+    } else {
+        .Unknown
+    }
+}
+
 pub fn parse_models_first_id(raw_json: str) -> Option<str> {
     let root = json_decode_val(raw_json)?
     if json_field(root, "data") is .Some(d) {
@@ -257,20 +281,41 @@ pub fn parse_models_first_id(raw_json: str) -> Option<str> {
 priv fn extract_json_object_slice(raw: str) -> str {
     let bytes: [u8] = raw
     let start: Option<u64> = .None
-    let end: Option<u64> = .None
+    let depth: i64 = 0
+    let in_str = false
+    let escaped = false
     for i in 0u64..bytes.len() {
-        if bytes[i] == 123u8 && start.is_none() {
-            start = .Some(i)
+        let b = bytes[i]
+        if in_str {
+            if escaped {
+                escaped = false
+            } else if b == 92u8 {
+                escaped = true
+            } else if b == 34u8 {
+                in_str = false
+            }
+            continue
         }
-        if bytes[i] == 125u8 {
-            end = .Some(i)
+        if b == 34u8 {
+            if start.is_some() {
+                in_str = true
+            }
+        } else if b == 123u8 {
+            if start.is_none() {
+                start = .Some(i)
+                depth = 1
+            } else {
+                depth += 1
+            }
+        } else if b == 125u8 && start.is_some() {
+            depth -= 1
+            if depth == 0 {
+                let s = start ?? 0u64
+                return raw[s..i + 1u64].clone()
+            }
         }
     }
-    if start is .Some(s) && end is .Some(e) && e > s {
-        raw[s..e + 1u64].clone()
-    } else {
-        raw.trim()
-    }
+    raw.trim()
 }
 
 pub fn parse_vision_label_json(raw_content: str, fallback_barcode: str) -> Option<heem.shared.ScanLabelResDto> {
@@ -475,35 +520,25 @@ pub fn lookup_barcode_waterfall(
     if fetch_public_https(usda_url, 8000) is .Some(body) {
         let items = parse_usda_search(body)
         if items.len() > 0u64 {
-            let chosen = for it in items {
-                if it.barcode == code || it.barcode == "0$code" || (code.len() == 13u64 && code.byte(0u64) == 48u8 && it.barcode == code[1u64..13u64]) {
-                    break it.clone()
+            let chosen_opt: Option<heem.storage.ExternalFoodSpec> = for it in items {
+                if it.barcode.len() > 0u64 && (
+                    it.barcode == code
+                    || it.barcode == "0$code"
+                    || (code.len() == 13u64 && code.byte(0u64) == 48u8 && it.barcode == code[1u64..13u64])
+                ) {
+                    break .Some(it.clone())
                 }
             } else {
-                items[0u64].clone()
+                .None
             }
-            let fixed = if chosen.barcode.len() == 0u64 {
-                heem.storage.ExternalFoodSpec {
-                    name: chosen.name,
-                    brand: chosen.brand,
-                    barcode: code.clone(),
-                    source: chosen.source,
-                    serving_label: chosen.serving_label,
-                    serving_grams_x10: chosen.serving_grams_x10,
-                    kcal_per_100g: chosen.kcal_per_100g,
-                    protein_x10_per_100g: chosen.protein_x10_per_100g,
-                    carbs_x10_per_100g: chosen.carbs_x10_per_100g,
-                    fat_x10_per_100g: chosen.fat_x10_per_100g,
+            if chosen_opt is .Some(chosen) {
+                let saved = heem.storage.upsert_external_food(chosen)?
+                return heem.shared.BarcodeLookupResDto {
+                    found: true,
+                    source: "usda_fdc",
+                    item: .Some(saved),
+                    message: "Found via USDA FDC",
                 }
-            } else {
-                chosen
-            }
-            let saved = heem.storage.upsert_external_food(fixed)?
-            return heem.shared.BarcodeLookupResDto {
-                found: true,
-                source: "usda_fdc",
-                item: .Some(saved),
-                message: "Found via USDA FDC",
             }
         }
     }

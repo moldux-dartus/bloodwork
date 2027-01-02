@@ -4,16 +4,19 @@ extern service Bridge {
     fn register(vm: u64) -> i32 = "blood_android_register_view";
     fn register_bridge(vm: u64) -> i32 = "heem_register_bridge";
     fn push_cmd(data: [u8]) = "heem_push_cmd";
+    fn clear_cmds() = "heem_clear_cmds";
 }
 
 priv const EV_HTTP_RESP: i32 = 1001i32
 priv const EV_INIT_STATE: i32 = 1003i32
 priv const EV_ONLINE: i32 = 1004i32
 priv const EV_SCAN_RESULT: i32 = 1005i32
+priv const EV_CLOCK_SYNC: i32 = 1006i32
 
 struct Slot {
     surface: ui.android.Surface<heem.ui.Msg>,
     model: heem.ui.AppModel,
+    initialized: bool = false,
     editor: ui.android.Editor = ui.android.Editor {},
     editor_id: ui.Id = ui.Id.none(),
     editor_text_rev: Option<u64> = .None,
@@ -41,13 +44,14 @@ pub fn jni_on_load(vm: u64, reserved: u64) -> i32 needs { Bridge } {
 pub fn blood_android_open(_snapshot: [u8]) -> u64 {
     let slot = Slot {
         surface: ui.android.Surface.new<heem.ui.Msg>(512u64, ui.tokens.Theme.Dark),
-        model: heem.ui.AppModel.new(""),
+        model: heem.ui.AppModel.new_uninitialized(),
     }
     std.hot.box_new<Slot>(move slot)
 }
 
 @export("blood_android_close")
-pub fn blood_android_close(handle: u64) -> bool {
+pub fn blood_android_close(handle: u64) -> bool needs { Bridge } {
+    Bridge.clear_cmds()
     std.hot.try_box_drop<Slot>(handle)
 }
 
@@ -241,7 +245,7 @@ pub fn blood_android_event(
     now_ns: u64,
     reduce_motion: bool,
     text: [u8],
-) -> u32 needs { ui.WindowHost, Bridge } {
+) -> u32 needs { ui.WindowHost, ui.AndroidViewHost, Bridge } {
     if handle == 0u64 { return 0u32 }
     let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
     slot.surface.inner.window.motion.pref = if reduce_motion { .Reduced } else { .Full }
@@ -276,24 +280,26 @@ pub fn blood_android_event(
         let prev_val = slot.editor.value.clone()
         if slot.editor_id != ui.Id.none() && slot.editor.receive(slot.editor_id, ev, text) {
             let next_val = slot.editor.value.clone()
-            let changed = next_val != prev_val
+            let prev_clean = ui.field_single_line(prev_val)
+            let next_clean = ui.field_single_line(next_val)
+            let changed = next_clean != prev_clean
             if changed {
                 let basis = slot.editor_text_rev
-                let op: ui.FieldOperation = if next_val.len() > 0u64 { .Paste } else { .Cut }
+                let op: ui.FieldOperation = if next_clean.len() > 0u64 { .Paste } else { .Cut }
                 let edited = slot.surface.inner.window.edit_field_with(
                     mut slot.model,
                     slot.editor_id,
                     ui.FieldChange {
                         operation: op,
                         selection: ui.doc.Selection { anchor: 0u64, caret: std.u32.MAX.to_u64() },
-                        text: next_val,
+                        text: next_clean.clone(),
                         time_ns: now_ns,
                         basis,
                     },
                     heem.ui.app_draw,
                     heem.ui.app_on,
                 )
-                if edited && basis is .Some(rev) {
+                if edited && basis is .Some(rev) && (next_clean.len() > 0u64 || prev_clean.len() > 0u64) {
                     slot.editor_text_rev = .Some(rev + 1u64)
                 }
             }
@@ -310,11 +316,32 @@ pub fn blood_android_event(
                 heem.ui.app_draw,
                 heem.ui.app_on,
             )
-            slot.editor_edited = true
+            if changed {
+                slot.editor_edited = true
+            }
             slot.surface.inner.window.invalidate()
         }
-    } else if kind == ui.android.EV_SUBMIT || kind == ui.android.EV_EDITOR_DISMISS {
-        ui.engine.clear_focus_state(mut slot.surface.inner.window.eph)
+    } else if kind == ui.android.EV_SUBMIT {
+        if slot.editor_id != ui.Id.none()
+            && text.len() >= 16u64
+            && std.bytes.load_u64_le(text, 0u64) == slot.editor_id.bits
+            && std.bytes.load_u64_le(text, 8u64) == slot.editor.revision
+        {
+            ui.engine.clear_focus_state(mut slot.surface.inner.window.eph)
+            slot.editor_id = ui.Id.none()
+            slot.editor_text_rev = .None
+            slot.editor_edited = false
+            slot.editor_dirty = true
+            slot.surface.inner.window.invalidate()
+        }
+    } else if kind == ui.android.EV_EDITOR_DISMISS {
+        ui.android.route_with(
+            mut slot.surface.inner.window,
+            mut slot.model,
+            ev,
+            heem.ui.app_draw,
+            heem.ui.app_on,
+        )
         slot.editor_id = ui.Id.none()
         slot.editor_text_rev = .None
         slot.editor_edited = false
@@ -344,11 +371,24 @@ pub fn blood_android_event(
                 heem.ui.apply_scan_result(mut slot.model, payload)
                 slot.surface.inner.window.invalidate()
             }
+        } else if a == EV_CLOCK_SYNC {
+            if decode_utf8_opt(text) is .Some(payload) && payload.len() > 0 {
+                try {
+                    let cs = std.json.decode<heem.ui.ClockSyncDto>(payload)?
+                    slot.model.apply_clock_sync(cs.today_date, cs.now_time, now_ns)
+                    slot.surface.inner.window.invalidate()
+                } catch {
+                    std.json.Bad { .. } => {
+                        slot.model.status_note = "Could not parse clock sync"
+                    },
+                }
+            }
         } else if a == EV_INIT_STATE {
             if decode_utf8_opt(text) is .Some(payload) && payload.len() > 0 {
                 try {
                     let init = std.json.decode<heem.ui.InitStateDto>(payload)?
                     slot.model.apply_init_state(init)
+                    slot.initialized = true
                     slot.surface.inner.window.invalidate()
                 } catch {
                     std.json.Bad { .. } => {
@@ -370,6 +410,7 @@ pub fn blood_android_event(
             slot.surface.inner.window.invalidate()
             slot.surface.step(slot.model, handle)
         }
+        slot.editor_edited = false
         sync_android_editor(mut slot, true)
         let _ = slot.surface.overlay(slot.editor_id)
         slot.surface.show(handle)
@@ -382,7 +423,9 @@ pub fn blood_android_event(
             heem.ui.app_on,
         )
     }
-    drain_cmds(mut slot.model)
+    if slot.initialized {
+        drain_cmds(mut slot.model)
+    }
     sync_android_editor(mut slot, false)
     let editor_bytes: u32 = if slot.editor_id != ui.Id.none() {
         let est = slot.editor.value.len() + slot.editor.placeholder.len() + 256u64
@@ -391,9 +434,8 @@ pub fn blood_android_event(
     } else {
         0u32
     }
-    let dirty = slot.editor_dirty
     slot.editor_dirty = false
-    let req = slot.surface.requests(editor_bytes, dirty)
+    let req = slot.surface.view_requests(handle, editor_bytes, false)
     if slot.model.has_back_target() {
         req = req | ui.android.REQ_BACK
     }

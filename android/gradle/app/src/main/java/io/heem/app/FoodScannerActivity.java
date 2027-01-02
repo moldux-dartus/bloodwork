@@ -66,7 +66,9 @@ public final class FoodScannerActivity extends ComponentActivity {
     private ImageCapture imageCapture;
     private ExecutorService cameraExec;
     private BarcodeScanner barcodeScanner;
-    private TextRecognizer textRecognizer;
+    private volatile TextRecognizer textRecognizer;
+    private final Object mlLock = new Object();
+    private volatile boolean destroyed = false;
     private final AtomicBoolean finished = new AtomicBoolean(false);
     private final AtomicBoolean capturing = new AtomicBoolean(false);
 
@@ -236,30 +238,73 @@ public final class FoodScannerActivity extends ComponentActivity {
     }
 
     private void analyzeBarcodeFrame(@NonNull ImageProxy proxy) {
-        if (finished.get() || proxy.getImage() == null) {
+        if (finished.get() || destroyed || proxy.getImage() == null) {
             proxy.close();
             return;
         }
-        InputImage img = InputImage.fromMediaImage(proxy.getImage(), proxy.getImageInfo().getRotationDegrees());
-        barcodeScanner.process(img)
-                .addOnSuccessListener(barcodes -> {
-                    if (finished.get()) return;
-                    for (Barcode bc : barcodes) {
-                        String val = bc.getRawValue();
-                        if (val != null && !val.trim().isEmpty()) {
-                            String digits = val.replaceAll("\\D+", "");
-                            if (!digits.isEmpty() && finished.compareAndSet(false, true)) {
-                                Intent res = new Intent();
-                                res.putExtra(RES_KIND, "barcode");
-                                res.putExtra(RES_BARCODE, digits);
-                                setResult(RESULT_OK, res);
-                                finish();
-                                return;
+        try {
+            InputImage img = InputImage.fromMediaImage(proxy.getImage(), proxy.getImageInfo().getRotationDegrees());
+            BarcodeScanner scanner;
+            synchronized (mlLock) {
+                if (destroyed || barcodeScanner == null) {
+                    proxy.close();
+                    return;
+                }
+                scanner = barcodeScanner;
+            }
+            scanner.process(img)
+                    .addOnSuccessListener(barcodes -> {
+                        if (finished.get()) return;
+                        for (Barcode bc : barcodes) {
+                            String val = bc.getRawValue();
+                            if (val != null && !val.trim().isEmpty()) {
+                                String digits = val.replaceAll("\\D+", "");
+                                if (!digits.isEmpty() && finished.compareAndSet(false, true)) {
+                                    runOnUiThread(() -> {
+                                        Intent res = new Intent();
+                                        res.putExtra(RES_KIND, "barcode");
+                                        res.putExtra(RES_BARCODE, digits);
+                                        setResult(RESULT_OK, res);
+                                        finish();
+                                    });
+                                    return;
+                                }
                             }
                         }
-                    }
-                })
-                .addOnCompleteListener(t -> proxy.close());
+                    })
+                    .addOnCompleteListener(t -> proxy.close());
+        } catch (Throwable t) {
+            proxy.close();
+        }
+    }
+
+    private static Bitmap decodeScaledAndRotated(byte[] bytes, int rotDeg, int maxSide) {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+        int sample = 1;
+        while (bounds.outWidth / (sample * 2) >= maxSide || bounds.outHeight / (sample * 2) >= maxSide) {
+            sample *= 2;
+        }
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = sample;
+        Bitmap decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+        if (decoded == null) return null;
+
+        int w = decoded.getWidth();
+        int h = decoded.getHeight();
+        float scale = (w > maxSide || h > maxSide)
+                ? (float) maxSide / (float) Math.max(w, h)
+                : 1.0f;
+        if (rotDeg == 0 && scale >= 0.999f) {
+            return decoded;
+        }
+        Matrix m = new Matrix();
+        if (scale < 0.999f) m.postScale(scale, scale);
+        if (rotDeg != 0) m.postRotate(rotDeg);
+        Bitmap out = Bitmap.createBitmap(decoded, 0, 0, w, h, m, true);
+        if (out != decoded) decoded.recycle();
+        return out;
     }
 
     private void captureLabel() {
@@ -269,6 +314,9 @@ public final class FoodScannerActivity extends ComponentActivity {
         imageCapture.takePicture(cameraExec, new ImageCapture.OnImageCapturedCallback() {
             @Override
             public void onCaptureSuccess(@NonNull ImageProxy image) {
+                File outFile = null;
+                Bitmap scaled = null;
+                boolean handedOff = false;
                 try {
                     ByteBuffer buf = image.getPlanes()[0].getBuffer();
                     byte[] bytes = new byte[buf.remaining()];
@@ -276,31 +324,50 @@ public final class FoodScannerActivity extends ComponentActivity {
                     int rot = image.getImageInfo().getRotationDegrees();
                     image.close();
 
-                    Bitmap raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                    if (raw == null) {
+                    scaled = decodeScaledAndRotated(bytes, rot, 1024);
+                    if (scaled == null) {
                         finishError("Could not decode captured photo");
                         return;
                     }
-                    Bitmap rotated = rotateIfNeeded(raw, rot);
-                    Bitmap scaled = scaleMax(rotated, 1024);
 
-                    File outFile = new File(getCacheDir(), "scan_label_tmp.jpg");
+                    outFile = new File(getCacheDir(), "scan_label_" + System.currentTimeMillis() + ".jpg");
                     try (FileOutputStream fos = new FileOutputStream(outFile)) {
                         scaled.compress(Bitmap.CompressFormat.JPEG, 82, fos);
                     }
 
-                    if (textRecognizer == null) {
-                        textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+                    final File finalFile = outFile;
+                    TextRecognizer recognizer;
+                    synchronized (mlLock) {
+                        if (destroyed) {
+                            //noinspection ResultOfMethodCallIgnored
+                            finalFile.delete();
+                            return;
+                        }
+                        if (textRecognizer == null) {
+                            textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+                        }
+                        recognizer = textRecognizer;
                     }
                     InputImage mlImg = InputImage.fromBitmap(scaled, 0);
-                    textRecognizer.process(mlImg)
+                    final Bitmap toRecycle = scaled;
+                    scaled = null;
+                    handedOff = true;
+                    recognizer.process(mlImg)
                             .addOnSuccessListener(text -> {
                                 String ocr = text != null && text.getText() != null ? text.getText() : "";
-                                finishLabel(outFile.getAbsolutePath(), ocr);
+                                finishLabel(finalFile, ocr);
                             })
-                            .addOnFailureListener(err -> finishLabel(outFile.getAbsolutePath(), ""));
-                } catch (Exception e) {
+                            .addOnFailureListener(err -> finishLabel(finalFile, ""))
+                            .addOnCompleteListener(t -> toRecycle.recycle());
+                } catch (Throwable e) {
+                    if (outFile != null && !handedOff) {
+                        //noinspection ResultOfMethodCallIgnored
+                        outFile.delete();
+                    }
                     finishError("Label capture failed: " + e.getMessage());
+                } finally {
+                    try { image.close(); } catch (Throwable ignored) {}
+                    if (scaled != null) scaled.recycle();
                 }
             }
 
@@ -311,57 +378,61 @@ public final class FoodScannerActivity extends ComponentActivity {
         });
     }
 
-    private static Bitmap rotateIfNeeded(Bitmap bmp, int deg) {
-        if (deg == 0) return bmp;
-        Matrix m = new Matrix();
-        m.postRotate(deg);
-        Bitmap out = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
-        if (out != bmp) bmp.recycle();
-        return out;
-    }
-
-    private static Bitmap scaleMax(Bitmap bmp, int maxSide) {
-        int w = bmp.getWidth();
-        int h = bmp.getHeight();
-        if (w <= maxSide && h <= maxSide) return bmp;
-        float s = (float) maxSide / (float) Math.max(w, h);
-        int nw = Math.max(1, Math.round(w * s));
-        int nh = Math.max(1, Math.round(h * s));
-        Bitmap out = Bitmap.createScaledBitmap(bmp, nw, nh, true);
-        if (out != bmp) bmp.recycle();
-        return out;
-    }
-
-    private void finishLabel(String imagePath, String ocrText) {
-        if (!finished.compareAndSet(false, true)) return;
-        Intent res = new Intent();
-        res.putExtra(RES_KIND, "label");
-        res.putExtra(RES_IMAGE_FILE, imagePath);
-        res.putExtra(RES_OCR_TEXT, ocrText);
-        setResult(RESULT_OK, res);
-        finish();
+    private void finishLabel(File imageFile, String ocrText) {
+        if (!finished.compareAndSet(false, true)) {
+            if (imageFile != null) {
+                //noinspection ResultOfMethodCallIgnored
+                imageFile.delete();
+            }
+            return;
+        }
+        final String path = imageFile != null ? imageFile.getAbsolutePath() : "";
+        runOnUiThread(() -> {
+            Intent res = new Intent();
+            res.putExtra(RES_KIND, "label");
+            res.putExtra(RES_IMAGE_FILE, path);
+            res.putExtra(RES_OCR_TEXT, ocrText);
+            setResult(RESULT_OK, res);
+            finish();
+        });
     }
 
     private void finishCancel() {
         if (!finished.compareAndSet(false, true)) return;
-        setResult(RESULT_CANCELED);
-        finish();
+        runOnUiThread(() -> {
+            setResult(RESULT_CANCELED);
+            finish();
+        });
     }
 
     private void finishError(String msg) {
         if (!finished.compareAndSet(false, true)) return;
-        Intent res = new Intent();
-        res.putExtra(RES_KIND, "error");
-        res.putExtra(RES_MESSAGE, msg != null ? msg : "Scan error");
-        setResult(RESULT_OK, res);
-        finish();
+        final String safeMsg = msg != null ? msg : "Scan error";
+        runOnUiThread(() -> {
+            Intent res = new Intent();
+            res.putExtra(RES_KIND, "error");
+            res.putExtra(RES_MESSAGE, safeMsg);
+            setResult(RESULT_OK, res);
+            finish();
+        });
     }
 
     @Override
     protected void onDestroy() {
-        if (barcodeScanner != null) barcodeScanner.close();
-        if (textRecognizer != null) textRecognizer.close();
-        if (cameraExec != null) cameraExec.shutdownNow();
+        destroyed = true;
+        if (cameraExec != null) {
+            cameraExec.shutdownNow();
+        }
+        synchronized (mlLock) {
+            if (barcodeScanner != null) {
+                barcodeScanner.close();
+                barcodeScanner = null;
+            }
+            if (textRecognizer != null) {
+                textRecognizer.close();
+                textRecognizer = null;
+            }
+        }
         super.onDestroy();
     }
 }

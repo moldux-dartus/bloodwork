@@ -967,7 +967,7 @@ test "Phase 3 nutrition: pin foods, edit log entry, selective copy, recipes, and
         })?
         let upd_opt = update_food_log(entry.id, heem.shared.UpdateFoodLogReqDto {
             logged_time: "13:15",
-            quantity_x10: 2000,
+            quantity_x10: .Some(2000),
             unit_mode: "g",
         })?
         assert upd_opt is .Some(u) && u.logged_time == "13:15" && u.grams_x10 == 2000 && u.calories >= entry.calories * 2 - 2
@@ -1417,5 +1417,64 @@ test "calendar month aggregates workouts, cardio, food, and bodyweight across gr
         assert heem.shared.epoch_days_to_ymd(ge) == "2027-01-31"
         assert heem.shared.shift_ym("2027-01", -1) == "2026-12"
         assert heem.shared.shift_ym("2026-12", 1) == "2027-01"
+    }
+}
+
+test "pass c: user_customized survives normalization, copy cluster ids stay unique, start_run validates block ordinals" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.Random.Live, sql.sqlite.Memory } {
+        init_db("seeds")?
+
+        // 1. User-customized exercise name/muscle survives normalize_exercise_catalog()
+        let ex = create_custom_exercise("weird bench press", "Chest", "", 0)?
+        let updated = update_exercise(ex.id, UpdateExerciseRequest {
+            name: "My Special Press",
+            primary_muscle: "Shoulders",
+            default_load_mode: 0,
+        })?
+        assert updated is .Some(_)
+        normalize_exercise_catalog()?
+        let det_opt = get_exercise_detail(ex.id)?
+        assert det_opt is .Some(det) && det.exercise.primary_muscle == "Shoulders" && det.exercise.name == "My Special Press"
+
+        // 2. Copied food cluster gets a fresh cluster_id distinct from source day
+        let rec = create_food_recipe(heem.shared.SaveRecipeReqDto {
+            mutation_id: "pc-rec-1",
+            name: "Test Bowl",
+            servings_x10: 10,
+            items: [
+                heem.shared.SaveRecipeItemInput { food_name: "Rice", quantity_x10: 1000, unit_mode: "g", calories: 130, protein_x10: 27, carbs_x10: 280, fat_x10: 3 },
+                heem.shared.SaveRecipeItemInput { food_name: "Beef", quantity_x10: 1000, unit_mode: "g", calories: 250, protein_x10: 260, carbs_x10: 0, fat_x10: 150 },
+            ],
+        })?
+        let logged = log_food_recipe(rec.id, heem.shared.LogRecipeReqDto {
+            mutation_id: "pc-log-1",
+            log_date: "2027-01-01",
+            logged_time: "12:00",
+            recipe_id: rec.id,
+            servings_x10: 10,
+        })? ?? []
+        assert logged.len() == 2u64
+        let src_cid = logged[0].cluster_id.clone()
+        assert src_cid.len() > 0u64
+        let _ = copy_food_items(heem.shared.CopyFoodItemsReqDto {
+            mutation_id: "pc-cp-1",
+            from_date: "2027-01-01",
+            to_date: "2027-01-02",
+        })?
+        let dst = get_food_day("2027-01-02")?
+        assert dst.entries.len() == 2u64
+        assert dst.entries[0].cluster_id != src_cid
+        assert dst.entries[0].cluster_id == dst.entries[1].cluster_id
+
+        // 3. start_run rejects nonexistent block ordinals
+        let bad_order: Vec<i64> = [99]
+        let rejected = try {
+            let _ = start_run("generic-bulking-routine", bad_order.view_of())?
+            false
+        } catch {
+            sql.Error.Usage => true,
+            e => fail e,
+        }
+        assert rejected
     }
 }

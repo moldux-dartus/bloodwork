@@ -123,6 +123,7 @@ pub struct RunRow {
     pub program_slug: str,
     pub program_name: str,
     pub cycle_days: i64,
+    pub repeatable: bool = true,
     pub allow_block_reorder: bool,
     pub cycle_number: i64,
     pub current_rel_day: i64,

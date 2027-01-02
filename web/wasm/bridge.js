@@ -11,6 +11,14 @@ const KEY_THEME_PACK = 'heem_theme_pack'
 const KEY_CACHED_BODYWEIGHT = 'heem_cached_bodyweight'
 const KEY_CACHED_FOOD_DAY = 'heem_cached_food_day'
 const KEY_CACHED_FOOD_14D = 'heem_cached_food_14d'
+const KEY_CACHED_EXERCISES = 'heem_cached_exercises'
+const KEY_CACHED_PROGRAMS = 'heem_cached_programs'
+const KEY_CACHED_CARDIO_PROTOS = 'heem_cached_cardio_protos'
+const KEY_CACHED_FOODS = 'heem_cached_foods'
+const KEY_CACHED_RECIPES = 'heem_cached_recipes'
+const KEY_CACHED_CALENDAR = 'heem_cached_calendar'
+const KEY_CACHED_RECENT_WORKOUTS = 'heem_cached_recent_workouts'
+const KEY_CACHED_CARDIO_LOGS = 'heem_cached_cardio_logs'
 
 function localTodayYmd() {
   const d = new Date()
@@ -27,9 +35,25 @@ function localNowHm() {
   return `${h}:${m}`
 }
 
+const CACHED_KEYS = [
+  KEY_CACHED_TODAY,
+  KEY_CACHED_BODYWEIGHT,
+  KEY_CACHED_FOOD_DAY,
+  KEY_CACHED_FOOD_14D,
+  KEY_CACHED_EXERCISES,
+  KEY_CACHED_PROGRAMS,
+  KEY_CACHED_CARDIO_PROTOS,
+  KEY_CACHED_FOODS,
+  KEY_CACHED_RECIPES,
+  KEY_CACHED_CALENDAR,
+  KEY_CACHED_RECENT_WORKOUTS,
+  KEY_CACHED_CARDIO_LOGS,
+]
+
 let serverUrl = ''
 let draining = false
 let drainAgain = false
+let activeScannerCleanup = null
 
 function readStorage(key) {
   try {
@@ -40,12 +64,83 @@ function readStorage(key) {
 }
 
 function writeStorage(key, value) {
+  const isCritical = key === KEY_OUTBOX || key === KEY_SERVER_URL
   try {
     window.localStorage?.setItem(key, value)
-  } catch {
+  } catch (err) {
+    if (isCritical && err && (err.name === 'QuotaExceededError' || err.code === 22)) {
+      for (const ck of CACHED_KEYS) {
+        try { window.localStorage?.removeItem(ck) } catch {}
+      }
+      try {
+        window.localStorage?.setItem(key, value)
+      } catch {}
+    }
   }
   if (key === KEY_SERVER_URL) {
     serverUrl = (value || '').trim()
+  }
+}
+
+function isAllowedOpenUrl(raw) {
+  if (!raw || typeof raw !== 'string') return false
+  const t = raw.trim()
+  return t.startsWith('http://') || t.startsWith('https://') || (t.startsWith('/') && !t.startsWith('//'))
+}
+
+function fetchTimeoutMs(target) {
+  if (!target) return 15000
+  if (
+    target.includes('/scan-label') ||
+    target.includes('/vision-test') ||
+    target.includes('/import/backup') ||
+    target.includes('/bodyweight/import')
+  ) {
+    return 90000
+  }
+  return 15000
+}
+
+function sendClockSync(ui, triggerRender) {
+  if (!ui || ui.dead || typeof ui.exports.heem_clock_sync !== 'function') return
+  const payload = JSON.stringify({ today_date: localTodayYmd(), now_time: localNowHm() })
+  const bytes = encoder.encode(payload)
+  const allocLen = Math.max(bytes.length, 1)
+  const ptr = ui.alloc(allocLen)
+  const nowNs = BigInt(Math.round(Math.max(0, performance.now()) * 1e6))
+  try {
+    if (bytes.length > 0) {
+      new Uint8Array(ui.exports.memory.buffer, ptr, bytes.length).set(bytes)
+    }
+    ui.callExport(() => ui.exports.heem_clock_sync(ui.handle, nowNs, ptr, bytes.length))
+  } finally {
+    if (!ui.dead) ui.free(ptr, allocLen)
+  }
+  if (!ui.dead) {
+    triggerRender()
+    drainCommands(ui, triggerRender)
+  }
+}
+
+function sendViewportInsets(ui, triggerRender) {
+  if (!ui || ui.dead || typeof ui.exports.heem_set_insets !== 'function') return
+  const vv = window.visualViewport
+  const imeBottom = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0
+  let safeTop = 0
+  let safeBottom = 0
+  try {
+    const probe = document.createElement('div')
+    probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);'
+    document.body.appendChild(probe)
+    const cs = window.getComputedStyle(probe)
+    safeTop = parseFloat(cs.paddingTop) || 0
+    safeBottom = parseFloat(cs.paddingBottom) || 0
+    probe.remove()
+  } catch {}
+  const bottom = Math.max(safeBottom, imeBottom)
+  ui.callExport(() => ui.exports.heem_set_insets(ui.handle, safeTop, bottom))
+  if (!ui.dead) {
+    triggerRender()
   }
 }
 
@@ -74,6 +169,14 @@ function initState(ui, triggerRender) {
     cached_food_day_json: readStorage(KEY_CACHED_FOOD_DAY),
     cached_food_14d_json: readStorage(KEY_CACHED_FOOD_14D),
     now_time: localNowHm(),
+    cached_exercises_json: readStorage(KEY_CACHED_EXERCISES),
+    cached_programs_json: readStorage(KEY_CACHED_PROGRAMS),
+    cached_cardio_protos_json: readStorage(KEY_CACHED_CARDIO_PROTOS),
+    cached_foods_json: readStorage(KEY_CACHED_FOODS),
+    cached_recipes_json: readStorage(KEY_CACHED_RECIPES),
+    cached_calendar_json: readStorage(KEY_CACHED_CALENDAR),
+    cached_recent_workouts_json: readStorage(KEY_CACHED_RECENT_WORKOUTS),
+    cached_cardio_logs_json: readStorage(KEY_CACHED_CARDIO_LOGS),
   })
   const bytes = encoder.encode(payload)
   const allocLen = Math.max(bytes.length, 1)
@@ -82,7 +185,7 @@ function initState(ui, triggerRender) {
     if (bytes.length > 0) {
       new Uint8Array(ui.exports.memory.buffer, ptr, bytes.length).set(bytes)
     }
-    ui.exports.heem_init_state(ui.handle, ptr, bytes.length)
+    ui.callExport(() => ui.exports.heem_init_state(ui.handle, ptr, bytes.length))
   } finally {
     if (!ui.dead) ui.free(ptr, allocLen)
   }
@@ -96,7 +199,7 @@ function pollOneCommand(ui) {
     const curCap = cap
     const ptr = ui.alloc(curCap)
     try {
-      const n = ui.exports.heem_poll_cmd(ui.handle, ptr, curCap) >>> 0
+      const n = ui.callExport(() => ui.exports.heem_poll_cmd(ui.handle, ptr, curCap)) >>> 0
       if (n === 0) return null
       if (n <= curCap) {
         const bytes = new Uint8Array(ui.exports.memory.buffer, ptr, n).slice()
@@ -117,14 +220,14 @@ function deliverHttp(ui, reqId, ok, status, bytes) {
     if (bytes.length > 0) {
       new Uint8Array(ui.exports.memory.buffer, ptr, bytes.length).set(bytes)
     }
-    ui.exports.heem_deliver_http(
+    ui.callExport(() => ui.exports.heem_deliver_http(
       ui.handle,
       BigInt(reqId),
       ok ? 1 : 0,
       status >>> 0,
       ptr,
       bytes.length,
-    )
+    ))
   } finally {
     if (!ui.dead) ui.free(ptr, allocLen)
   }
@@ -133,7 +236,9 @@ function deliverHttp(ui, reqId, ok, status, bytes) {
 async function runHttpReq(ui, cmd, triggerRender) {
   const method = (cmd.method || 'GET').toUpperCase()
   const url = resolveTarget(cmd.target)
-  const opts = { method }
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), fetchTimeoutMs(cmd.target))
+  const opts = { method, signal: controller.signal }
   if (method !== 'GET' && method !== 'HEAD') {
     opts.headers = { 'Content-Type': 'application/json' }
     if (typeof cmd.body === 'string' && cmd.body.length > 0) {
@@ -147,6 +252,8 @@ async function runHttpReq(ui, cmd, triggerRender) {
     deliverHttp(ui, cmd.req_id, true, res.status, bytes)
   } catch {
     deliverHttp(ui, cmd.req_id, false, 0, new Uint8Array(0))
+  } finally {
+    clearTimeout(timeoutId)
   }
   if (!ui.dead) {
     triggerRender()
@@ -176,7 +283,9 @@ function drainCommands(ui, triggerRender) {
       } else if (cmd.kind === 'save_storage' && typeof cmd.target === 'string') {
         writeStorage(cmd.target, typeof cmd.body === 'string' ? cmd.body : '')
       } else if (cmd.kind === 'open_url' && typeof cmd.target === 'string') {
-        window.open(resolveTarget(cmd.target), '_blank', 'noopener')
+        if (isAllowedOpenUrl(cmd.target)) {
+          window.open(resolveTarget(cmd.target), '_blank', 'noopener')
+        }
       } else if (cmd.kind === 'scan_barcode') {
         openBarcodeScanner(ui, triggerRender)
       } else if (cmd.kind === 'scan_label') {
@@ -203,7 +312,7 @@ function deliverScan(ui, obj, triggerRender) {
     if (bytes.length > 0) {
       new Uint8Array(ui.exports.memory.buffer, ptr, bytes.length).set(bytes)
     }
-    ui.exports.heem_deliver_scan(ui.handle, ptr, bytes.length)
+    ui.callExport(() => ui.exports.heem_deliver_scan(ui.handle, ptr, bytes.length))
   } finally {
     if (!ui.dead) ui.free(ptr, allocLen)
   }
@@ -256,17 +365,24 @@ function openLabelCapture(ui, triggerRender) {
   input.type = 'file'
   input.accept = 'image/*'
   input.setAttribute('capture', 'environment')
+  let handled = false
+  const finish = (obj) => {
+    if (handled) return
+    handled = true
+    deliverScan(ui, obj, triggerRender)
+  }
+  input.addEventListener('cancel', () => finish({ kind: 'cancel' }))
   input.onchange = () => {
     const file = input.files?.[0]
     if (!file) {
-      deliverScan(ui, { kind: 'cancel' }, triggerRender)
+      finish({ kind: 'cancel' })
       return
     }
     const reader = new FileReader()
-    reader.onerror = () => deliverScan(ui, { kind: 'error', message: 'Could not read image file' }, triggerRender)
+    reader.onerror = () => finish({ kind: 'error', message: 'Could not read image file' })
     reader.onload = () => {
       const img = new Image()
-      img.onerror = () => deliverScan(ui, { kind: 'error', message: 'Invalid image format' }, triggerRender)
+      img.onerror = () => finish({ kind: 'error', message: 'Invalid image format' })
       img.onload = () => {
         const maxSide = 1024
         let w = img.naturalWidth || img.width
@@ -280,12 +396,16 @@ function openLabelCapture(ui, triggerRender) {
         canvas.width = w
         canvas.height = h
         const ctx = canvas.getContext('2d')
+        if (!ctx) {
+          finish({ kind: 'error', message: 'Canvas unavailable' })
+          return
+        }
         ctx.fillStyle = '#ffffff'
         ctx.fillRect(0, 0, w, h)
         ctx.drawImage(img, 0, 0, w, h)
         const dataUrl = canvas.toDataURL('image/jpeg', 0.82)
         const b64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl
-        deliverScan(ui, { kind: 'label', image_base64: b64, mime_type: 'image/jpeg', ocr_text: '' }, triggerRender)
+        finish({ kind: 'label', image_base64: b64, mime_type: 'image/jpeg', ocr_text: '' })
       }
       img.src = String(reader.result || '')
     }
@@ -295,12 +415,20 @@ function openLabelCapture(ui, triggerRender) {
 }
 
 function openBarcodeScanner(ui, triggerRender) {
+  if (activeScannerCleanup) {
+    activeScannerCleanup()
+    activeScannerCleanup = null
+  }
   const existing = document.getElementById('heem-scan-overlay')
   if (existing) existing.remove()
 
   let stream = null
   let timer = null
+  let closed = false
   const cleanup = () => {
+    if (closed) return
+    closed = true
+    if (activeScannerCleanup === cleanup) activeScannerCleanup = null
     if (timer) clearInterval(timer)
     timer = null
     if (stream) {
@@ -309,6 +437,7 @@ function openBarcodeScanner(ui, triggerRender) {
     }
     overlay.remove()
   }
+  activeScannerCleanup = cleanup
 
   const overlay = document.createElement('div')
   overlay.id = 'heem-scan-overlay'
@@ -365,7 +494,7 @@ function openBarcodeScanner(ui, triggerRender) {
 
   if ('BarcodeDetector' in window && navigator.mediaDevices?.getUserMedia) {
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }).then((s) => {
-      if (!document.body.contains(overlay)) {
+      if (closed || !document.body.contains(overlay)) {
         s.getTracks().forEach((t) => t.stop())
         return
       }
@@ -377,11 +506,11 @@ function openBarcodeScanner(ui, triggerRender) {
       const detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] })
       let busy = false
       timer = setInterval(async () => {
-        if (busy || !video.videoWidth) return
+        if (closed || busy || !video.videoWidth) return
         busy = true
         try {
           const hits = await detector.detect(video)
-          if (hits && hits.length > 0 && hits[0].rawValue) {
+          if (!closed && hits && hits.length > 0 && hits[0].rawValue) {
             const val = String(hits[0].rawValue).replace(/\D+/g, '')
             if (val) {
               cleanup()
@@ -394,7 +523,9 @@ function openBarcodeScanner(ui, triggerRender) {
         }
       }, 220)
     }).catch(() => {
-      statusEl.textContent = 'Camera unavailable — enter the barcode manually below.'
+      if (!closed) {
+        statusEl.textContent = 'Camera unavailable — enter the barcode manually below.'
+      }
     })
   }
 }
@@ -411,13 +542,21 @@ start({
   wasmUrl: '/wasm/heem.wasm',
   onReady: (ui, triggerRender) => {
     initState(ui, triggerRender)
+    sendViewportInsets(ui, triggerRender)
     window.addEventListener('online', () => {
       if (!ui.dead && typeof ui.exports.heem_online === 'function') {
-        ui.exports.heem_online(ui.handle)
+        ui.callExport(() => ui.exports.heem_online(ui.handle))
         triggerRender()
         drainCommands(ui, triggerRender)
       }
     })
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        sendClockSync(ui, triggerRender)
+      }
+    })
+    window.visualViewport?.addEventListener('resize', () => sendViewportInsets(ui, triggerRender))
+    window.addEventListener('resize', () => sendViewportInsets(ui, triggerRender))
   },
   onFrame: drainCommands,
 }).catch(showError)

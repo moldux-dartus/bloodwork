@@ -441,7 +441,7 @@ pub fn normalize_exercise_catalog() needs { sql.Db } fails { sql.Error } {
             }
 
             // Pass D: normalize display titles, canonical body-part categories, and default load modes.
-            let rows_d = sql"SELECT id, slug, name, primary_muscle, equipment_note, default_load_mode, custom_notes, custom_video_url FROM exercises ORDER BY id".query_as<ExerciseRow>()?
+            let rows_d = sql"SELECT id, slug, name, primary_muscle, equipment_note, default_load_mode, custom_notes, custom_video_url FROM exercises WHERE user_customized = 0 ORDER BY id".query_as<ExerciseRow>()?
             for r in rows_d {
                 let clean_title = format_exercise_title(r.name)
                 if clean_title != r.name {
@@ -534,7 +534,7 @@ pub fn update_exercise(
     } else {
         cur.custom_video_url.clone()
     }
-    let _ = sql"UPDATE exercises SET slug = $new_slug, name = $new_name, primary_muscle = $new_muscle, default_load_mode = $new_mode, custom_notes = $new_notes, custom_video_url = $new_video WHERE id = $exercise_id".exec()?
+    let _ = sql"UPDATE exercises SET slug = $new_slug, name = $new_name, primary_muscle = $new_muscle, default_load_mode = $new_mode, custom_notes = $new_notes, custom_video_url = $new_video, user_customized = 1 WHERE id = $exercise_id".exec()?
     sql"SELECT id, slug, name, primary_muscle, equipment_note, default_load_mode, custom_notes, custom_video_url FROM exercises WHERE id = $exercise_id".query_opt<ExerciseRow>()?
 }
 pub fn list_exercises() -> Vec<ExerciseCatalogRow> needs { sql.Db } fails { sql.Error } {
